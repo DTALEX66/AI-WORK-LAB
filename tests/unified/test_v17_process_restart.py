@@ -41,6 +41,8 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from tests.conftest import (Client, LIVE_WORK_ROOT, produced_after, seed_issue,
                             write_grants)
 from tests.unified.test_v03_work_loop import COLLECTOR, _result_document
@@ -419,8 +421,7 @@ def test_paths_that_can_never_be_a_workspace_are_named_and_untouched(tmp_path):
         (a_file, "WORKSPACE_IS_A_FILE"),
         (REPO, "WORKSPACE_CONTAINS_REPOSITORY"),
         (REPO.parent, "WORKSPACE_CONTAINS_REPOSITORY"),
-        (Path("D:/"), "WORKSPACE_IS_A_DRIVE_ROOT"),
-        (Path("\\\\server\\share\\workspace"), "WORKSPACE_IS_A_NETWORK_PATH"),
+        (Path(tmp_path.anchor), "WORKSPACE_IS_A_DRIVE_ROOT"),
     ]
     for workspace, reason in cases:
         marker = workspace / "AGENTS.md"
@@ -432,3 +433,26 @@ def test_paths_that_can_never_be_a_workspace_are_named_and_untouched(tmp_path):
         assert after == before, (
             "a refused --init changed %s: it wrote, replaced or removed a marker it was told not "
             "to touch" % marker)
+
+
+def test_network_workspace_is_refused_without_probing_a_share(monkeypatch):
+    from backend import workspace
+
+    network_path = Path(r"\\127.0.0.1\unused-share\workspace")
+
+    def unexpected_io(path, *args, **kwargs):
+        pytest.fail(f"refusing a network workspace attempted filesystem access at {path}")
+
+    # A before/after marker read would itself contact the share. Assert the
+    # stronger requirement directly, then check the real CLI's refusal.
+    with monkeypatch.context() as patch:
+        for operation in ("stat", "open", "mkdir"):
+            patch.setattr(Path, operation, unexpected_io)
+        with pytest.raises(workspace.WorkspaceRefused) as caught:
+            workspace.init(network_path, REPO)
+    assert caught.value.reason == "WORKSPACE_IS_A_NETWORK_PATH"
+
+    completed = _cli("--init", "--workspace", str(network_path))
+    assert completed.returncode == 2
+    payload = _first_json(completed)
+    assert (payload["status"], payload["reason"]) == ("ERROR", caught.value.reason)

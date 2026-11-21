@@ -106,12 +106,12 @@ def init(workspace_root, repo_root) -> dict:
     Returns what it did -- including the ``already`` case, which writes nothing at all -- and raises
     :class:`WorkspaceRefused` for the paths that can never be workspaces.
     """
-    target = _target(workspace_root)
-    verdict = guard(target, repo_root)
+    verdict = guard(workspace_root, repo_root)
     if verdict is not None and not verdict["fixable"]:
         raise WorkspaceRefused(verdict["reason"], verdict["workspace"], verdict["detail"],
                                next_action="choose a directory you own, or a directory inside this "
                                            "checkout, and re-run --init")
+    target = _target(workspace_root)
     target.mkdir(parents=True, exist_ok=True)
     marker = target / MARKER
     if marker.is_file():
