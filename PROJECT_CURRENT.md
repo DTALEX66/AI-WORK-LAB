@@ -7,7 +7,8 @@
 登记表，不在这里复制维护；本文件的每个数字都由 `scripts/check_project_current.py` 与寄存器
 现值比对，对不上即为红。
 
-- 最近核验：本批（云端审计后端批 + 第六批续，分支 `audit/backend-closure-20261103`）的本地读数以**逐条记录**为准，
+- 最近核验：Windows 修复提交的正式全量收据、登记与干净树终端审计见 `docs/CODEX-AUDIT-ENTRY.md` §15.69。当前业务验收阻断以 `config/blocker-register.json` 为准。
+- 历史核验：云端审计后端批和第六批续（分支 `audit/backend-closure-20261103`）的本地读数以**逐条记录**为准，
   不在这里用"全绿"一句话盖过去：收据的 `passed/failed/deselected` 看下面「- 依托提交：」那一行（派生，
   不手抄），16 条判据的 verdict 与逐条 rc 看 `docs/CODEX-AUDIT-ENTRY.md` §15.53（六块读数由
   `collect_readings.py` 现填）与 §15.57（第六批续的四件事，读数由 `collect_1557_readings.py` 从收据、
@@ -37,7 +38,7 @@
   pre-push 守卫逐条核（blob 上限、危害扫描现跑），不用 `--no-verify`。合并前专门为"要被并入的那一格"
   跑了一次终端闭环审计（CLOSED 14/14 @ `f77ceac`），落地过程见 docs/CODEX-AUDIT-ENTRY.md §15.39。
   上一次"已推送到 origin 并被公开克隆独立复跑"的核验仍是 2026-11-02，见 §15.27——那条不描述本批。
-- 依托提交：全量收据所测的那棵树是 `11ed231390de`（624 passed, 3 subtests passed in 2909.47s (0:48:29)，该收据自己的候选摘要 `d274050fec6769c9…`、7328 个文件；两个来源仓在测量期间逐字节未变）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。
+- 依托提交：全量收据所测的那棵树是 `987428364fdc`（679 passed, 3 subtests passed in 1698.72s (0:28:18)，该收据自己的候选摘要 `ec87f6b3021c58db…`、7339 个文件；两个来源仓在测量期间逐字节未变）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。
   本分支与 `main` 的真实 SHA 一律用 `git rev-parse HEAD` / `git rev-parse main` 自读，不要抄本文件任何数字
 - 远程：`DTALEX66/AI-WORK-LAB`（public），**默认分支是 `main`**；2026-11-04 起远端多一条
   `audit/backend-closure-20261103`（`git branch -r` 现读两条：`origin/main` 与它，`origin/HEAD` 仍指 main）。
@@ -367,10 +368,10 @@ workbench_verdict_count = 11
      回收读数：190 个目录 1011.55 MiB → 剩余 0，拒绝 0、失败 0、回收 100.0%。
       后续复核发现克隆退出回调及其他清理出口曾绕开检查，现已接入同一拒绝门；新克隆使用唯一目录，
       不清理旧同名目录。会话清扫还要求目录由当前进程创建且文件系统身份未变，避免选中并发进程的目录。
-   - 🟡 SQLite 长路径诊断已在存储层实现并做局部反例验证；已有数据库不会再因普通路径不可达而被当成空列表。
+   - SQLite 长路径诊断已在存储层实现，Windows 长路径与拒写场景已纳入正式全量回归；已有数据库不会再因普通路径不可达而被当成空列表。
      错误分类依据同一路径的系统访问对照与权限探测，不在派发层按长度猜。长路径与短路径拒写的实测和
      错误实现的反例见审计入口最新追加条目；统一后端启动时也对长路径和存储不可用分别给出具名错误。
-     **本批全量收据与改绑尚未完成，不能称为终验闭合。**
+     修复提交与全量收据见本页「依托提交」；验收登记与终端审计记录见审计入口 §15.69。
    - 🚫 本机一次合成权限测试留下拒绝恢复的隔离文件；这是本轮执行造成的，不是用户数据库。
       具名阻断和后续处理条件在 `config/operational-blockers.json`，验收门必须如实挡住；不得绕过权限拒绝。
    操作顺序上的硬规则保留并且又救了一次：**开跑全量收据之前先跑 `preflight_receipt.py`**

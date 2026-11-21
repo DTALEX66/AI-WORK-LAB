@@ -1,12 +1,12 @@
 {
   "schema": "ai-work-lab/audit-state/v1",
   "purpose": "Which commit was audited, what the audit said, who reviewed it and what the first upload actually produced. This is the audit state the closure clause requires to be reproducible from a clone: the audited HEAD is re-read with `git rev-parse HEAD` by tests/unified/test_v20_inrepo_evidence.py, and a hand-typed SHA cannot survive that comparison.",
-  "generated_at": "2026-11-14T15:54:26.810900+00:00",
+  "generated_at": "2026-11-21T15:40:17.633225+00:00",
   "observed_from": "git and the filesystem, read by scripts/build_audit_state.py",
-  "audited_head_sha": "11ed231390de1ffd83a2c5384348ea22f5d034c3",
-  "audited_head_tree": "68b34f349ed424b9c4897d4b0f8e39af400ba752",
+  "audited_head_sha": "987428364fdcb6c3d366d50411940e91e31faa4b",
+  "audited_head_tree": "e71d35d1c2e624dcfc17c00c04cae7ec4f2e669c",
   "branch": "audit/backend-closure-20261103",
-  "commit_count_observed": 235,
+  "commit_count_observed": 237,
   "previous_independent_audit": {
     "evidence_directory": ".project-local/audit/20261030-codex-independent",
     "evidence_directory_is_gitignored": true,
@@ -47,7 +47,7 @@
     "authorization": "INTEGRATION_POLICY.md §6 (owner 2026-10-31): first commit + first push to the owner's own empty remote + repository description only",
     "remote": "git@github.com:DTALEX66/AI-WORK-LAB.git",
     "pushed_branch": "main",
-    "remote_ref_observed": "9144f8c97805eb70266818b5194f4db50bd08bbc",
+    "remote_ref_observed": "6105076ab798d43916c933a232fbc650e62549c6",
     "remote_blob_count_observed": 1226,
     "files_in_head_commit_observed": 1226,
     "prepush_hook": {
@@ -95,9 +95,9 @@
     "D:\\All projects\\AI-WORK-LAB\\.git\\hooks\\pre-push",
     "D:\\All projects\\AI-WORK-LAB\\tests\\unified\\test_v20_inrepo_evidence.py"
   ],
-  "audited_candidate_files": 7328,
-  "audited_candidate_digest": "fe4eb1c61f19877554d137a9ab34c0c2907a02d35ac82fe225dae39b09294f47",
-  "head_sha_now": "8092e88bdcbfa101a10aaf058bb28c74416e0961",
+  "audited_candidate_files": 7339,
+  "audited_candidate_digest": "bf457ccbece4a69f9f44d3dbd20015e92b2163ab7af3b4895ab33ca836daf108",
+  "head_sha_now": "987428364fdcb6c3d366d50411940e91e31faa4b",
   "registers": {
     "migration/task-acceptance.csv": {
       "rows": 48
@@ -142,5 +142,5 @@
   },
   "audited_candidate_digest_口径": "git ls-tree -r -z of the audited commit, path -> full object id; deliberately not the content digest of this checkout",
   "working_tree_candidate_files_observed": 7339,
-  "working_tree_candidate_digest_observed": "8930b5e932a4c31e98170627aad17837a9b3fce64e3dbc5a8d29fee73c6871ce"
+  "working_tree_candidate_digest_observed": "bf76d89da4be6890a3166b1f746c4b5c32ae6a188003b89202040560f20c0863"
 }
