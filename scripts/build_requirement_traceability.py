@@ -733,9 +733,8 @@ def ui_claims() -> dict[str, dict]:
                                 "basis": "loopback 读回探测存在且只绑定当前候选版本；" + no_ui + "缺口：「工具/受控试用/读回」视图未生成。"},
     }
 
-    def design_row(nav_line: int, status: str, basis: str, evidence: str = NO_EVIDENCE,
-                   location: str | None = None) -> dict:
-        return {"location": location or ("apps/workbench/shell.ts:%d" % nav_line),
+    def design_row(status: str, basis: str, evidence: str = NO_EVIDENCE) -> dict:
+        return {
                 "evidence": evidence, "status": status,
                 "basis": "[判定] 入口已落在 apps/workbench/shell.ts 的导航表内（该行的 view id 与来源表 04 的原入口ID 同名）"
                          + basis
@@ -751,86 +750,86 @@ def ui_claims() -> dict[str, dict]:
     design_loop = "tests/unified/test_v04_design_loop.py::test_design_loop_keeps_professional_acceptance_pending"
 
     design = {
-        "design:workbench": design_row(346, "IMPLEMENTED_UNVERIFIED",
+        "design:workbench": design_row("IMPLEMENTED_UNVERIFIED",
                                         "；默认视图真实存在，但本仓 pytest 不断言工作台渲染，故不标 VERIFIED。"),
-        "design:assistant": design_row(349, "IMPLEMENTED_VERIFIED",
+        "design:assistant": design_row("IMPLEMENTED_VERIFIED",
                                        "；其后端合同（辅助方案存/读回/修订）由具名测试断言。", plan_test),
-        "design:dashboard": design_row(350, "IMPLEMENTED_UNVERIFIED",
+        "design:dashboard": design_row("IMPLEMENTED_UNVERIFIED",
                                        "；「总览/设计摘要」无专门聚合端点，本仓无对应断言。"),
-        "design:intake": design_row(351, "PARTIAL",
+        "design:intake": design_row("PARTIAL",
                                     "；briefs 读写路由在兼容面存在，且写入/回读/修订三份一致、旧版被标记 "
                                     "superseded_by、另一项目仍为空（具名断言 + 植入反证）" + PARTIAL_MARKER
                                     + "「#/intake」渲染与专业质量/rights 判定未证明。",
                                     V02_INTAKE_TEST),
-        "design:analysis": design_row(352, "IMPLEMENTED_VERIFIED",
+        "design:analysis": design_row("IMPLEMENTED_VERIFIED",
                                       "；分析与方案的修订冲突按真实数字拒绝，由具名测试断言。", revision_test),
-        "design:prompt-intelligence": design_row(353, "PARTIAL",
+        "design:prompt-intelligence": design_row("PARTIAL",
                                                  "；该行分期「P1既有；P3复杂新增」，入口与既有提示词面在，" + PARTIAL_MARKER
                                                  + "P3 复杂新增（模型执行）未做（09 分期表 L32 为 P3）；提示词路由在本仓无 pytest 断言。",
                                                  NO_EVIDENCE),
-        "design:research": design_row(354, "PARTIAL",
+        "design:research": design_row("PARTIAL",
                                       "；该行分期「P1保留；外部检索本批不调用」，" + PARTIAL_MARKER
                                       + "外部检索按 INTEGRATION_POLICY §1 与 00 §四 的本地执行边界不调用；"
                                         "读写路由有本仓断言：只回读我提交的那条、提交者不替人署名、"
                                         "supersedes 链与逐字节一致性都现算（植入反证已咬住），"
                                         "但 research_verdict 恒为 null 是有意的（不据本地台账下判断）。",
                                       V02_RESEARCH_TEST),
-        "design:capabilities": design_row(355, "IMPLEMENTED_VERIFIED",
+        "design:capabilities": design_row("IMPLEMENTED_VERIFIED",
                                           "；「工具/能力目录/设计筛选」读的是已实测的能力目录端点，诚实性与派生由具名测试断言。",
                                           caps),
-        "design:design-domains": design_row(356, "IMPLEMENTED_UNVERIFIED",
+        "design:design-domains": design_row("IMPLEMENTED_UNVERIFIED",
                                             "；/api/domains 路由在，本仓无 pytest 断言 13 领域包可加载。"),
-        "design:brand-systems": design_row(357, "IMPLEMENTED_UNVERIFIED",
+        "design:brand-systems": design_row("IMPLEMENTED_UNVERIFIED",
                                            "；设计系统与 tokens 读写路由在，本仓无对应断言（P1保留既有）。"),
-        "design:creative-tools": design_row(358, "PARTIAL",
+        "design:creative-tools": design_row("PARTIAL",
                                             "；该行分期「P1档案；P2真实调用」，" + PARTIAL_MARKER
                                             + "P2 真实宿主调用-保存-重开-读回仍 BLOCKED（需逐次 Human Gate，见 docs/CODEX-AUDIT-ENTRY.md §5；09 分期表 L20 为 P2）。",
                                             "tests/unified/test_v14_registers.py::test_host_bridge_script_is_reachable_where_the_adapter_probes"),
-        "design:knowledge": design_row(360, "IMPLEMENTED_VERIFIED",
+        "design:knowledge": design_row("IMPLEMENTED_VERIFIED",
                                        "；「知识/设计知识与提示词」的条目存读、修订与索引重建均有本仓断言。",
                                        knowledge_test + ";" + knowledge + ";" + unified_search),
-        "design:projects": design_row(362, "IMPLEMENTED_VERIFIED",
+        "design:projects": design_row("IMPLEMENTED_VERIFIED",
                                       "；「项目/设计筛选」读的是统一项目端点，两域来源同表注册并读回由具名测试断言。", projects),
-        "design:plan": design_row(363, "IMPLEMENTED_VERIFIED",
+        "design:plan": design_row("IMPLEMENTED_VERIFIED",
                                   "；「设计/目标生成包与任务关联」走统一设计闭环，专业验收在真人门前保持 pending 由具名测试断言。",
                                   design_loop + ";" + design_read),
-        "design:records": design_row(365, "PARTIAL",
+        "design:records": design_row("PARTIAL",
                                      "；「设计/我的方案与任务记录」入口在，聚合读面复用方案列表路由，"
                                      "该路由现已被断言：空表 total=0，创建后 total=1 且 plan_id/objective/"
                                      "revision 就是我创建的那条，统一聚合面读到同一 id（具名断言 + 植入反证）"
                                      + PARTIAL_MARKER + "记录视图本身的渲染与筛选未证明。",
                                      V03_RECORDS_TEST),
-        "design:deliverables": design_row(366, "PARTIAL",
+        "design:deliverables": design_row("PARTIAL",
                                          "；交付路由（bundles/receipt/preflight）在兼容面存在，bundle 列表已被断言："
                                          "空表到登记一条后 id/version_id/sha256/byte_size 全等于写入值，"
                                          "同 kind 的非 bundle 前缀被正确排除（具名断言 + 植入反证）"
                                          + PARTIAL_MARKER + "宿主真实导出（Human Gate 与冻结范围）未证明。",
                                          V03_DELIVERABLES_TEST),
-        "design:evidence": design_row(367, "PARTIAL",
+        "design:evidence": design_row("PARTIAL",
                                       "；证据投影路由在，其缺席拒绝已被断言为点名缺失账本路径的 409 "
                                       "EVIDENCE_LEDGER_ABSENT 且不携带 receipts（具名断言 + 植入反证）"
                                       + PARTIAL_MARKER + "有账本时的 receipts 读回无法经此路由证明——"
                                       "融合检出有意不带该账本，属 owner 的打包决定；视图渲染同样未证明。",
                                       V03_EVIDENCE_TEST),
-        "design:preflight-qa": design_row(368, "PARTIAL",
+        "design:preflight-qa": design_row("PARTIAL",
                                           "；该行分期「P1保留既有；P2宿主；P3复杂新增」，" + PARTIAL_MARKER
                                           + "宿主 preflight 的真调用属 P2（09 分期表 L20），复杂 Jury 属 P3（L31）；预检路由无本仓断言。",
                                           NO_EVIDENCE),
-        "design:settings": design_row(370, "PARTIAL",
+        "design:settings": design_row("PARTIAL",
                                       "；设置视图入口在，其实际读取的三个端点已被断言：模型 counts 与逐行字段"
                                        "等于按产品路径重读的两份台账、知识索引 0→1 就是我写的那条、"
                                        "POST→404 与 PUT/PATCH/DELETE→405 之后三份读回逐字段不变（写面确实不写；"
                                        "具名断言 + 植入反证）" + PARTIAL_MARKER
                                       + "模型被加载/运行/许可裁定未证明，#/settings 渲染未证明。",
                                       V02_SETTINGS_TEST),
-        "design:model-selection": design_row(374, "PARTIAL",
+        "design:model-selection": design_row("PARTIAL",
                                              "；该行分期「P1档案；P2真实连接」：模型选择档案与 choose 记录在（选择不等于连接和执行），"
                                              + PARTIAL_MARKER + "P2 真实连接未接线；用户显式选择只记录动作、不改合格状态。",
                                              NO_EVIDENCE),
-        "design:target-profiles": design_row(378, "IMPLEMENTED_VERIFIED",
+        "design:target-profiles": design_row("IMPLEMENTED_VERIFIED",
                                              "；「设计/目标组合」的软件×模型×入口种子由具名测试断言（无数据库副本、逐轴原因保留）。",
                                              target_test),
-        "design:automation-connectors": design_row(381, "PARTIAL",
+        "design:automation-connectors": design_row("PARTIAL",
                                                    "；该行分期「P1档案；P2真实连接」，连接器档案路由在，" + PARTIAL_MARKER
                                                    + "P2 真实连接未接线，本仓无该路由断言。", NO_EVIDENCE),
         "design:collaboration": {"location": "apps/workbench/shell.ts:382", "evidence": NO_EVIDENCE,
@@ -839,11 +838,18 @@ def ui_claims() -> dict[str, dict]:
                                  "basis": "owner 在本行的分期列写明「范围复核：个人评审归设计；企业团队不进入主导航」，并与 11_需求追溯.csv 的 P06"
                                           "「个人使用，不扩手机或企业团队平台」一致：企业团队协作平台是被明确排除的范围，不是缺口也不是待办。"
                                           "注意：该行原入口仍留在 workbench 导航里（来源保留），本登记只裁范围，不声称该能力已交付。"},
-        "design:ui-states": design_row(383, "IMPLEMENTED_UNVERIFIED",
+        "design:ui-states": design_row("IMPLEMENTED_UNVERIFIED",
                                        "；该行分期「P1工程交接」：界面状态规范作为交接文档在 workbench 内，本仓无自动断言（人工交接物，不算运行能力）。"),
-        "design:ui-components": design_row(384, "IMPLEMENTED_UNVERIFIED",
+        "design:ui-components": design_row("IMPLEMENTED_UNVERIFIED",
                                            "；同上，组件规范是工程交接物，本仓无自动断言。"),
     }
+    shell = "apps/workbench/shell.ts"
+    for number, line in enumerate((REPO_ROOT / shell).read_text(encoding="utf-8").splitlines(), 1):
+        nav = re.match(r"\s*\{ hash: '[^']*', view: '([^']+)', label:", line)
+        if nav and (key := "design:" + nav[1]) in design:
+            design[key]["location"] = f"{shell}:{number}"
+    for row in design.values():
+        row.setdefault("location", ABSENT)
     claims = {}
     claims.update(work)
     claims.update(design)
@@ -1109,9 +1115,13 @@ def family_claims() -> dict[str, dict]:
                          "status": "PARTIAL",
                          "basis": "桥接脚本在适配层实际探测的包内路径且与真值逐字节一致（漂移由守卫拦截）；" + PARTIAL_MARKER
                                  + "P2「已可用宿主的真调用/保存/重开/读回」仍 BLOCKED（需逐次 Human Gate），P3 多宿主未做（09 分期表 L20/L31）——登记不算连接。"},
-        "desktop": {"location": "apps/workbench/shell.ts:346", "evidence": NO_EVIDENCE,
+        "desktop": {"location": "apps/workbench/handoffs.ts:" + str(next(
+                        line_no for line_no, line in enumerate(
+                            (REPO_ROOT / "apps/workbench/handoffs.ts").read_text(encoding="utf-8").splitlines(), 1)
+                        if line.startswith("export async function renderHandoffs("))),
+                    "evidence": "tests/unified/test_v04_design_loop.py::test_returned_image_is_bound_to_the_original_version_and_verified_bytes",
                     "status": "PARTIAL",
-                    "basis": "现有 workbench 导航与逐视图读回渲染在（未重画 UI，符合「不默认重画」）；" + PARTIAL_MARKER
+                    "basis": "工作台已有设计任务人工交接、原件按版本读回、退回意见及本机签字回执入口。" + PARTIAL_MARKER
                             + "「56 旧入口有去向」这一验收由本次生成的 ui-entry-disposition.csv 满足；"
                             "统一桌面壳与合成首页属 STITCH 前端，本轮实测登记为 NOT_RUN（evidence:delivery-summary.json#outstanding）。"},
         "contracts": {

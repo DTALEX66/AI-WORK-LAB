@@ -7,7 +7,8 @@
 登记表，不在这里复制维护；本文件的每个数字都由 `scripts/check_project_current.py` 与寄存器
 现值比对，对不上即为红。
 
-- 最近核验：Windows 修复提交的正式全量收据、登记与干净树终端审计见 `docs/CODEX-AUDIT-ENTRY.md` §15.69。当前业务验收阻断以 `config/blocker-register.json` 为准。
+- 本地工作台的设计任务人工交接已接通。两版原件、退回、测试签字与服务重启的验证范围见 `docs/CODEX-AUDIT-ENTRY.md` §15.70，使用入口见 `README.md`。完整融合首页及真人专业签字仍待验收。
+- 最近正式全量核验：Windows 修复提交的收据、登记与干净树终端审计见 `docs/CODEX-AUDIT-ENTRY.md` §15.69。这张收据覆盖上批后端。当前业务验收阻断以 `config/blocker-register.json` 为准。
 - 历史核验：云端审计后端批和第六批续（分支 `audit/backend-closure-20261103`）的本地读数以**逐条记录**为准，
   不在这里用"全绿"一句话盖过去：收据的 `passed/failed/deselected` 看下面「- 依托提交：」那一行（派生，
   不手抄），16 条判据的 verdict 与逐条 rc 看 `docs/CODEX-AUDIT-ENTRY.md` §15.53（六块读数由
@@ -87,7 +88,7 @@ source_rows_work = 2734
 spdx_claimed_files = 233
 spdx_malformed_lines = 0
 suite_test_files = 41
-suite_test_nodes = 668
+suite_test_nodes = 670
 task_acceptance_clauses = 48
 unsettled_files = 237
 workbench_verdict_cases = 11
@@ -220,6 +221,8 @@ workbench_verdict_count = 11
 | 统一归档原件 | `D:\All projects\Project Archiving`（**只读**） | 只引摘要，不整包复制、不反向清理 |
 
 ## 五、下一步
+
+上批 Windows 全量收据与改绑已在 §15.69 完成。以下第 1 项保留历轮取证说明；本次工作台改动的验证范围见审计入口 §15.70。
 
 1. **本批仍需重取全量收据并改绑登记表。** 每一轮收紧都要再来一遍，因为收紧本身就是活代码。收据所测的那棵树只写在两处：本文开头「- 依托提交：」那一行（由 `scripts/check_project_current.py::receipt_line` 从收据现算）和 `migration/audit-item-closure.csv` 的 运行收据 / 受测候选摘要 / 测量时刻UTC 三列。本节从前抄过第三份，抄的那份在两次改绑之后就成了假陈述——外部复审在 `f616fb5` 抓到的是同类（散文抄件 与派生块 不符），这一格是它没看到但同一形状的另一处，见 §15.51。
    判据口径沿用上一轮定下的那条并且仍然成立：收据不要求点名 HEAD，只要求「收据的提交是 HEAD 的祖先，且其间每个动过的跟踪文件都是文档或生成登记表，逐个点名」；代码或测试出现在那个区间就是 `FAIL`。

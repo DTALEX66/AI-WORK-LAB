@@ -764,6 +764,9 @@ INIT_FILES = [
 #: 本仓新增、不是来源树复制件的文件。迁移器不写它；只有实际字节与声明匹配时才认领，
 #: 否则仍列入 unmanaged，不能用路径白名单掩盖后续漂移。
 LOCAL_ADDITIONS = {
+    "apps/workbench/handoffs.ts": (
+        "c6e06ce16117d0067cd05bd5157fe541faf8efd3b771df1a118475f2b430bba6", 21996,
+        "融合工作台的人工任务包、版本原件及评阅入口。"),
     "domains/design/design_lab/runtime/sqlite_open.py": (
         "1f761daa72a0cdf1e917c76ca7c09fb60b60918ccdbb60cfbc021a4e22570c41", 4661,
         "本仓的 SQLite 路径诊断；不是来源文件，迁移器不能重建或覆盖"),
@@ -796,6 +799,12 @@ PATCHED_TARGETS = frozenset(rel for rel, _old, _new, _reason in PATCHES)
 #: these files; the attestation only distinguishes *declared* rework from *unexplained*
 #: rework, which is the thing the plan used to lump together.
 DECLARED_REWORK = {
+    "apps/workbench/style.css": (
+        "e748958315636bd547771a7b0e77660bbfdfeefe926d027e5c27ea343be70242", 127707, 21,
+        "为任务交接增加项目列表、版本评阅、原件预览与窄屏布局。"),
+    "domains/design/design_lab/image_assets.py": (
+        "60293144cc381f619a28095218e3a7e6f18a6b55458c1a46bb52f6ed71b6029f", 9249, 17,
+        "任务交接可按项目、资产及固定版本号复用原件的字节校验，原有内容入口默认读取当前版。"),
     "domains/design/design_lab/runtime/audit_trail.py": (
         "e45a738740caa33c7e7a5af5e6ca043aea8612aa1ef34257ee13ac3d6c56a944", 4633, 7,
         "审计日志读面使用共享 SQLite 路径判据，不把不可达的已有数据库当成缺席；来源原件保留在历史区，反例见 tests/unified/test_v38_project_store_paths.py。"),
@@ -821,10 +830,8 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "1a2d735c338da30d40a95f9aef5b5760882f654d6abbd8305dba26fe00b7ac12", 632622, 7,
-        "D003 Build Output Truth 恢复：通用 build/ 忽略规则把该产物挡在 Git 视野外，"
-        "旧字节与本源不符；改为本仓 apps/workbench/*.ts 的现构建，判据见 "
-        "scripts/check_workbench_bundle_drift.py 与 tests/unified/test_v33_workbench_bundle_truth.py"),
+        "0af27e19662450806ddae6c27edb35a1bdbc8ad2e4fc823e2b29dde97a13013b", 653973, 435,
+        "本仓工作台 TypeScript 源码构建，包含目录三态和统一任务交接页。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "fcf1fa721945cd80c2e159aacd3a8960ce89ad76a39e0270a2cab90376e6b0bb", 15746, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
@@ -876,8 +883,8 @@ DECLARED_REWORK = {
         "9ea0f4edd2917a818e8445a2a64d2b303d729371d1de8048db8eaa5ededcf0c8", 24425, 6,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "5ff7486515cade7ca443247d300b60c48db1b7c2668e8c8438d053d0dcc034d2", 759392, 13,
-        "本轮 I-a: 目录行按三态渲染标签，空目录计数显示「未说明」而不是被抹平"),
+        "8d12b984c8734e25d271f600faa4b6847710156ad67fee9de8fb33a583f31d8d", 759983, 18,
+        "保留目录行的三态读回，导航表与渲染器增加统一任务交接入口。"),
     "packages/contracts/schemas/workflow/software-update-postflight.schema.json": (
         "af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86", 3399, 2,
         "本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 "

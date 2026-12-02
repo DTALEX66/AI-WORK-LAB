@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: MIT
 """``python -m backend`` — the AI-WORK-LAB unified local backend entry.
 
-The service token is read from stdin (one line, 64 hex chars), never from argv,
-files or URLs — the same handshake the migrated DESIGN-LAB launcher uses. The
-server binds 127.0.0.1 only and prints one LISTENING json line, then serves.
+The service reads its launcher token from stdin, or generates an in-memory token
+in personal --workbench mode. It binds loopback only and prints the listening
+address without credentials.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import secrets
 import sys
 import threading
 from pathlib import Path
@@ -23,6 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workspace", default=str(Path(__file__).resolve().parents[1] / "workspace"),
                         help="workspace root (runtime state lives in its .project-local)")
     parser.add_argument("--port", type=int, default=0, help="loopback port (0 = pick a free one)")
+    parser.add_argument("--workbench", action="store_true",
+                        help="start the personal workbench with a same-origin local browser session")
     parser.add_argument("--init", action="store_true",
                         help="create the workspace marker and exit; never overwrites an existing one")
     args = parser.parse_args(argv)
@@ -38,20 +41,23 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(refused.as_payload()), flush=True)
             return 2
         return 0
-    if sys.stdin.isatty():
+    if not args.workbench and sys.stdin.isatty():
         print(json.dumps({"status": "ERROR",
                           "reason": "SERVICE_REQUIRES_LAUNCHER_STDIN"}), flush=True)
         return 2
-    token = sys.stdin.readline(66).rstrip("\r\n")
+    token = secrets.token_hex(32) if args.workbench else sys.stdin.readline(66).rstrip("\r\n")
     if not re.fullmatch(r"[0-9a-f]{64}", token):
         print(json.dumps({"status": "ERROR", "reason": "INVALID_SERVICE_TOKEN"}), flush=True)
         return 2
     try:
-        httpd, context = build_server(Path(args.workspace), token, args.port)
+        httpd, context = build_server(Path(args.workspace), token, args.port,
+                                      local_session=args.workbench)
     except WorkspaceRefused as refused:
         print(json.dumps(refused.as_payload()), flush=True)
         return 2
     print(json.dumps({"status": "LISTENING", "host": "127.0.0.1", "port": httpd.server_port,
+                      **({"workbench": f"http://127.0.0.1:{httpd.server_port}/workbench#/handoffs"}
+                         if args.workbench else {}),
                       "workspace": str(Path(args.workspace).resolve()),
                       "reconciled_attempts": len(context["reconciled"]),
                       "unified_store": str(context["unified"].path)}), flush=True)

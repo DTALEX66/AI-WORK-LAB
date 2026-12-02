@@ -45,7 +45,7 @@ class ImageAssets:
         if not re.fullmatch(r'[0-9a-f]{32}', project_id) or self.service.get_project(project_id) is None:
             raise ImageAssetError(404, 'PROJECT_NOT_FOUND')
 
-    def _read(self, project_id, asset_id=None):
+    def _read(self, project_id, asset_id=None, version_id=None):
         self.require_project(project_id)
         self.paths.database_path(self.service.database)
         with closing(sqlite3.connect(self.service.database.as_uri() + '?mode=ro', uri=True)) as conn:
@@ -57,8 +57,8 @@ class ImageAssets:
                 # whole revision history: without this the same asset listed twice, and
                 # content() -- which requires exactly one row -- answered 404 for an asset
                 # that exists. Same current-version rule native_assets and jury_store use.
-                "AND v.version_no=(SELECT MAX(b.version_no) FROM asset_version b "
-                "WHERE b.asset_id=v.asset_id AND b.state='ACTIVE') "
+                "AND v.version_id=COALESCE(?, (SELECT b.version_id FROM asset_version b "
+                "WHERE b.asset_id=v.asset_id AND b.state='ACTIVE' ORDER BY b.version_no DESC LIMIT 1)) "
                 # A version may register several artifacts, and the join would emit one row
                 # per artifact -- which breaks the same one-row promise twice over: the
                 # library repeats the asset, and content() reports 404 for an asset that is
@@ -67,7 +67,7 @@ class ImageAssets:
                 "WHERE g.version_id=v.version_id ORDER BY "
                 "CASE g.role WHEN 'deliverable' THEN 0 ELSE 1 END, g.path LIMIT 1) "
                 "AND (? IS NULL OR a.asset_id=?) ORDER BY a.created_at,a.asset_id",
-                (project_id, asset_id, asset_id)).fetchall()
+                (project_id, version_id, asset_id, asset_id)).fetchall()
 
     def _verified(self, project_id, row):
         path = self.paths.checked_path(row[2])
@@ -87,11 +87,14 @@ class ImageAssets:
     def list(self, project_id):
         return [self._verified(project_id, row)[0] for row in self._read(project_id)]
 
-    def content(self, project_id, asset_id):
-        rows = self._read(project_id, asset_id)
+    def verified_asset(self, project_id, asset_id, version_id=None):
+        rows = self._read(project_id, asset_id, version_id)
         if len(rows) != 1:
             raise ImageAssetError(404, 'ASSET_NOT_FOUND')
-        record, data = self._verified(project_id, rows[0])
+        return self._verified(project_id, rows[0])
+
+    def content(self, project_id, asset_id):
+        record, data = self.verified_asset(project_id, asset_id)
         return {'asset': record, 'content_base64': base64.b64encode(data).decode('ascii')}
 
     def import_image(self, project_id, content_base64, idempotency_key):

@@ -1983,3 +1983,79 @@ def test_the_import_receipt_says_whether_freshness_was_judged_at_all(server):
     assert status == 422, refused
     assert refused["error"] == "RESULT_STALE", refused
 
+
+def test_returned_image_is_bound_to_the_original_version_and_verified_bytes(server):
+    ctx = _handed_off_attempt(server, "image-return")
+    project = ctx["design_project_id"]
+    pixels = _synthetic_png(5, 4, (80, 90, 110))
+    asset = _import_asset(server, project, pixels, "return-v1")["asset"]
+    ref = {key: asset[key] for key in ("id", "version_id", "sha256")}
+    doc = _design_result_document(ctx, "cover-v1", returnedAsset={**ref, "sha256": "sha256:" + "a" * 64})
+    route = f"/api/v1/attempts/{ctx['attempt_id']}/results"
+    status, refusal = server.client.post(route, {"result": doc, "data_origin": "test"})
+    assert (status, refusal["error"]) == (422, "RETURNED_ASSET_VERSION_MISMATCH")
+    doc["returnedAsset"] = ref
+    status, imported = server.client.post(route, {"result": doc, "data_origin": "test"})
+    assert status == 201, imported
+    result = "/api/v1/results/" + imported["result"]["result_id"]
+    _publish_next_version(server, project, asset["id"], kind="raster",
+                          data=_synthetic_png(6, 4, (10, 80, 90)), idempotency_key="return-v2",
+                          artifact_name="reference.png", scope="image-import")
+    status, original = server.client.get(result + "?view=original")
+    assert status == 200 and base64.b64decode(original["content_base64"]) == pixels
+    status, check = server.client.post(result + "/verifications", {"axis": "technical"})
+    assert status == 201 and check["checks"]["returned_asset_matches_readback"] is True
+    # Corrupt only the first file in this test's private workspace.
+    Path(_artifact_paths(server.design_service, asset["id"])[0]).write_bytes(b"broken")
+    status, check = server.client.post(result + "/verifications", {"axis": "technical"})
+    assert status == 201 and check["outcome"] == "FAIL"
+    assert check["checks"]["returned_asset_matches_readback"] is False
+
+
+
+def test_explicit_plan_revision_survives_new_revision_before_pack(server):
+    from design_lab.assistance_plan import AssistancePlans
+
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "固定修订交接", "source": "design", "data_origin": "test"})
+    assert status == 201, project
+    design_project_id = project["root_path"]
+    created = _create_plan(server, design_project_id)
+    plan_id = created["plan"]["plan_id"]
+    revision = created["revision"]
+    request = {
+        "project_id": project["project_id"], "kind": "design", "title": "固定原方案",
+        "input_refs": [{"kind": "design_plan_ref", "design_project_id": design_project_id, "plan_id": plan_id}],
+        "acceptance": {"data_origin": "test", "revision_policy": "IMMUTABLE_PIN", "plan_revision": True},
+    }
+    status, refusal = server.client.post("/api/v1/tasks", request)
+    assert (status, refusal["error"]) == (400, "DESIGN_PLAN_REVISION_INVALID")
+    request["acceptance"]["plan_revision"] = revision + 1
+    status, refusal = server.client.post("/api/v1/tasks", request)
+    assert (status, refusal["error"]) == (404, "ASSISTANCE_PLAN_REVISION_NOT_FOUND")
+    request["acceptance"]["plan_revision"] = revision
+    ref = request["input_refs"][0]
+    ref["design_project_id"] = "wrong-project"
+    status, refusal = server.client.post("/api/v1/tasks", request)
+    assert (status, refusal["error"]) == (400, "DESIGN_PLAN_PROJECT_MISMATCH")
+    status, listing = server.client.get("/api/v1/tasks?project_id=" + project["project_id"])
+    assert status == 200 and listing["tasks"] == []
+    ref["design_project_id"] = design_project_id
+    status, task = server.client.post("/api/v1/tasks", request)
+    assert status == 201, task
+
+    plans = AssistancePlans(server.design_service)
+    original = plans.revision(design_project_id, plan_id, revision)
+    revised = plans.revise(design_project_id, plan_id, {
+        "expected_revision": revision, "objective": "新版本不能替换原要求",
+        "output_type": PLAN_OUTPUT_TYPE, "created_by": "owner",
+    })
+    assert revised["revision"] == revision + 1
+    status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
+                                         {"idempotency_key": "explicit-revision"})
+    assert status == 201, attempt
+    status, pack = server.client.post(f"/api/v1/attempts/{attempt['attempt_id']}/pack", {})
+    assert status == 201, pack
+    ref = pack["pack_ref"]
+    assert (ref["plan_revision"], ref["plan_content_sha256"], ref["revision_policy"]) == (
+        revision, original["content_sha256"], "IMMUTABLE_PIN")

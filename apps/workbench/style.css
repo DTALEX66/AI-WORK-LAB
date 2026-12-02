@@ -2250,3 +2250,24 @@ body[data-local-session="auto"] #connect-form details { display: none; }
 .tp-dimension-name{display:flex;flex-wrap:wrap;align-items:center;
   gap:var(--uif-space-1);min-width:0;overflow-wrap:anywhere}
 .tp-dimension .input{width:100%;min-width:0}
+
+.handoff-page {max-width: 78rem; margin-inline: auto;}
+.handoff-board {border: 0; padding: 0; margin: 0; min-width: 0; display: grid;
+  grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: 1.25rem;}
+.handoff-index, .handoff-detail {min-width: 0;}
+.handoff-card {border: 1px solid var(--line, #788493); border-radius: .65rem;
+  padding: 1rem; margin: 0 0 .85rem; overflow-wrap: anywhere;}
+.handoff-card h3, .handoff-card p {margin: 0 0 .7rem;}
+.handoff-card summary {cursor: pointer; font-weight: 600;}
+.handoff-card details {margin: .65rem 0;}
+.handoff-field {display: grid; gap: .3rem; margin-block: .75rem; font-weight: 550;}
+.handoff-page :is(input, textarea, select) {display: block; width: 100%; min-width: 0;
+  box-sizing: border-box; padding: .55rem; font: inherit;}
+.handoff-action {margin: .25rem .5rem .25rem 0; padding: .45rem .75rem; cursor: pointer;}
+.handoff-tasks {display: grid; gap: .35rem;}
+.handoff-tasks a {display: flex; justify-content: space-between; gap: .6rem; padding: .5rem;}
+.handoff-tasks a[aria-current="page"] {border-inline-start: .2rem solid currentColor; font-weight: 650;}
+.handoff-review {padding-block: .45rem; border-bottom: 1px solid var(--line, #788493);}
+.handoff-preview {display: block; width: auto; max-width: 100%; max-height: 33rem; margin-block: .75rem;}
+.handoff-notice:empty {display: none;}
+@media (max-width: 760px) { .handoff-board {grid-template-columns: minmax(0, 1fr); gap: 0;} }

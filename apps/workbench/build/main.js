@@ -1155,18 +1155,18 @@ function normaliseShape(live, template, prefix = "") {
   if (template === null || typeof template !== "object") return [];
   const missing = [];
   for (const [key, want] of Object.entries(template)) {
-    const field = prefix ? `${prefix}.${key}` : key;
+    const field2 = prefix ? `${prefix}.${key}` : key;
     if (Array.isArray(want)) {
       if (!Array.isArray(live[key])) {
         live[key] = [];
-        missing.push(field);
+        missing.push(field2);
       }
     } else if (want !== null && typeof want === "object") {
       if (live[key] === null || typeof live[key] !== "object") {
         live[key] = {};
-        missing.push(field);
+        missing.push(field2);
       }
-      missing.push(...normaliseShape(live[key], want, field));
+      missing.push(...normaliseShape(live[key], want, field2));
     }
   }
   return missing;
@@ -1179,9 +1179,9 @@ function shapeNotice(value) {
   const missing = value?.[SHAPE_MISSING];
   return Array.isArray(missing) && missing.length ? `未读回：响应缺少 ${missing.join("、")}` : "";
 }
-function shapeFieldMissing(value, field) {
+function shapeFieldMissing(value, field2) {
   const missing = value?.[SHAPE_MISSING];
-  return Array.isArray(missing) && missing.includes(field);
+  return Array.isArray(missing) && missing.includes(field2);
 }
 function markDisconnected(payload) {
   const mark = (target) => {
@@ -1207,6 +1207,417 @@ function emptyLi(value, noun, hint) {
 function emptyTd(value, noun, hint, colspan) {
   const [head, note] = emptyWording(value, noun, hint);
   return el("td", { colspan: String(colspan) }, `${head} ${note}`);
+}
+const field = (name, input) => el("label", { class: "handoff-field" }, name, input);
+const textBox = (placeholder, max = 2e3) => el("textarea", { placeholder, maxlength: max, rows: 2 });
+const needed = (value, message) => {
+  if (!value.trim()) throw new Error(message);
+  return value.trim();
+};
+const section = (label, ...nodes) => el("section", { class: "handoff-card" }, el("h3", {}, label), ...nodes);
+const fold = (label, ...nodes) => el("details", { class: "handoff-card" }, el("summary", {}, label), ...nodes);
+const option = (value, label) => el("option", { value }, label);
+const pageLink = (project2, task = "") => "#/handoffs?" + new URLSearchParams({ project: project2, ...task ? { task } : {} }).toString();
+const terminalLabels = {
+  COMPLETED: "已完成",
+  CANCELLED: "已取消",
+  ARCHIVED: "已归档"
+};
+const taskIsClosed = (task) => Object.hasOwn(terminalLabels, task.lifecycle);
+function handoffQueue() {
+  const queue = el("div", { "aria-live": "polite" });
+  const load = el("button", { type: "button", class: "ghost-btn", onclick: async () => {
+    load.disabled = true;
+    queue.replaceChildren(el("p", {}, "正在读取交接待办…"));
+    try {
+      const [registry, ledger] = await Promise.all([
+        api("/v1/projects"),
+        api("/v1/tasks")
+      ]);
+      if (!Array.isArray(registry.unified) || !Array.isArray(ledger.tasks))
+        throw new Error("服务返回的项目或任务列表不完整。");
+      const designProjects = new Map(registry.unified.filter((p) => p.source === "design").map((p) => [p.project_id, p]));
+      const rows = ledger.tasks.filter((task) => task.kind === "design" && !taskIsClosed(task) && designProjects.has(task.project_id));
+      queue.replaceChildren(rows.length ? el("ul", { class: "list" }, ...rows.reverse().map((task) => el("li", { class: "list-item" }, el(
+        "div",
+        {},
+        el("a", { href: pageLink(task.project_id, task.task_id) }, task.title),
+        el("small", {}, designProjects.get(task.project_id).display_name)
+      )))) : el("p", {}, "当前没有设计交接待办。"));
+    } catch (error) {
+      queue.replaceChildren(el("p", {}, "交接待办未读回。" + errMsg(error)));
+    } finally {
+      load.disabled = false;
+    }
+  } }, "读取跨项目待办");
+  return el("section", { class: "panel" }, el("h3", {}, "设计交接待办"), load, queue);
+}
+function downloadFile(blob, filename) {
+  const href = URL.createObjectURL(blob);
+  const link = el("a", { href, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 3e4);
+}
+async function importImage(project2, file) {
+  if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 32 * 1024 * 1024)
+    throw new Error("请选择 32 MiB 以内的 PNG 或 JPEG 原件。");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const key = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  const { asset } = await api(
+    `/projects/${project2.root_path}/assets`,
+    { idempotency_key: key, content_base64: btoa(binary) }
+  );
+  if (asset.sha256 !== "sha256:" + key) throw new Error("保存后的原件与所选文件摘要不一致。");
+  return asset;
+}
+async function renderHandoffs(target) {
+  const params = new URLSearchParams(window.location.hash.split("?")[1]);
+  const { unified } = await api("/v1/projects");
+  if (!Array.isArray(unified)) {
+    target.append(el("h2", {}, "任务交接"), ...shapeNoticeRows({ [SHAPE_MISSING]: ["unified"] }));
+    return;
+  }
+  const projects2 = unified.filter((row) => row.source === "design");
+  const projectId = params.get("project");
+  const designProject = params.get("designProject");
+  const project2 = projectId !== null ? projects2.find((row) => row.project_id === projectId) : designProject !== null ? projects2.find((row) => row.root_path === designProject) : projects2[0];
+  const notice = el("p", { role: "status", "aria-live": "polite", class: "handoff-notice" });
+  const panel = el("fieldset", { class: "handoff-board", "aria-label": "任务交接" });
+  const left = el("div", { class: "handoff-index" });
+  const right = el("div", { class: "handoff-detail" });
+  panel.append(left, right);
+  target.append(el("div", { class: "handoff-page" }, el("h2", {}, "任务交接"), notice, panel));
+  function refresh2(projectId2 = project2?.project_id ?? "", taskId = params.get("task") ?? "") {
+    if (!panel.isConnected) return;
+    const next = pageLink(projectId2, taskId);
+    if (window.location.hash === next) window.dispatchEvent(new Event("hashchange"));
+    else window.location.hash = next;
+  }
+  const action = (label, run) => el("button", {
+    type: "button",
+    class: "handoff-action",
+    onclick: async () => {
+      if (panel.disabled) return;
+      panel.disabled = true;
+      notice.textContent = "正在处理…";
+      try {
+        await run();
+        if (notice.textContent === "正在处理…") notice.textContent = "";
+      } catch (error) {
+        notice.textContent = errMsg(error);
+        notice.scrollIntoView({ block: "nearest" });
+      } finally {
+        panel.disabled = false;
+      }
+    }
+  }, label);
+  const name = el("input", { maxlength: 120, placeholder: "项目名称" });
+  const createProject = action("创建项目", async () => {
+    const created = await api("/v1/projects", { source: "design", name: needed(name.value, "请填写项目名称。") });
+    refresh2(created.project_id, "");
+  });
+  const projectBox = el(
+    "select",
+    { "aria-label": "选择设计项目", onchange: () => refresh2(projectBox.value, "") },
+    ...projects2.map((p) => option(p.project_id, p.display_name))
+  );
+  left.append(section(
+    "设计项目",
+    ...projects2.length ? [projectBox] : [],
+    fold("新建设计项目", field("项目名称", name), createProject)
+  ));
+  if (!project2) {
+    if (projects2.length) projectBox.selectedIndex = -1;
+    right.append(el("p", {}, designProject !== null ? "未找到本项目的统一交接记录。" : projects2.length ? "请选择现有项目。" : "创建一个设计项目，开始第一次任务交接。"));
+    if (!projects2.length) left.querySelector("details").open = true;
+    return;
+  }
+  projectBox.value = project2.project_id;
+  const [listing, planList, types] = await Promise.all([
+    api("/v1/tasks?project_id=" + encodeURIComponent(project2.project_id)),
+    api(`/projects/${project2.root_path}/assistance-plans?limit=100`),
+    api("/assistance-plan-output-types")
+  ]);
+  const missing = Object.entries({ tasks: listing.tasks, plans: planList.plans, output_types: types.output_types }).filter(([, rows]) => !Array.isArray(rows)).map(([key]) => key);
+  if (missing.length) {
+    right.append(...shapeNoticeRows({ [SHAPE_MISSING]: missing }));
+    return;
+  }
+  const tasks2 = listing.tasks.filter((row) => row.kind === "design");
+  const unfinished = tasks2.filter((row) => !taskIsClosed(row));
+  const completed = tasks2.filter((row) => taskIsClosed(row));
+  const selected = tasks2.find((row) => row.task_id === params.get("task")) ?? (params.has("task") ? void 0 : unfinished.at(-1) ?? completed.at(-1));
+  const list = el("nav", { "aria-label": "项目任务", class: "handoff-tasks" }, ...[...unfinished].reverse().concat([...completed].reverse()).map((task2) => el(
+    "a",
+    { href: pageLink(project2.project_id, task2.task_id), "aria-current": selected === task2 ? "page" : null },
+    task2.title,
+    el("small", {}, taskIsClosed(task2) ? terminalLabels[task2.lifecycle] : "进行中")
+  )));
+  left.append(section("项目待办与历史", tasks2.length ? list : el("p", {}, "这个项目还没有交接任务。")));
+  const plans = el(
+    "select",
+    { "aria-label": "交接方案" },
+    ...planList.plans.map((p) => option(p.plan_id, p.objective))
+  );
+  const requestedPlan = params.get("plan");
+  const requestedRevision = params.get("revision");
+  let pin;
+  if (requestedPlan !== null) {
+    try {
+      const detail = await api(
+        `/projects/${project2.root_path}/assistance-plans/${encodeURIComponent(requestedPlan)}`
+      );
+      if (!detail.current) throw new Error("方案正文未读回。");
+      if (!Array.from(plans.options).some((item) => item.value === requestedPlan))
+        plans.append(option(requestedPlan, detail.current.objective));
+      if (requestedRevision !== null) {
+        const revision = Number(requestedRevision);
+        if (!/^[1-9][0-9]*$/.test(requestedRevision) || !Number.isSafeInteger(revision))
+          throw new Error("方案修订编号无效。");
+        await api(`/v1/design/plans/${encodeURIComponent(requestedPlan)}/revisions/${revision}`);
+        pin = { plan: requestedPlan, revision };
+      }
+      plans.value = requestedPlan;
+    } catch (error) {
+      plans.selectedIndex = -1;
+      notice.textContent = "无法选择链接中的方案。请重新选择。" + errMsg(error);
+    }
+  }
+  let nextOffset = planList.next_offset;
+  const morePlans = action("加载更多方案", async () => {
+    if (nextOffset === null) return;
+    const page = await api(
+      `/projects/${project2.root_path}/assistance-plans?limit=100&offset=${nextOffset}`
+    );
+    const listed = new Set(Array.from(plans.options, (item) => item.value));
+    for (const row of page.plans) if (!listed.has(row.plan_id)) plans.append(option(row.plan_id, row.objective));
+    nextOffset = page.next_offset;
+    morePlans.hidden = nextOffset === null;
+  });
+  morePlans.hidden = nextOffset === null;
+  const objective = textBox("希望完成什么");
+  const output = el("select", {}, ...types.output_types.map((t) => option(t.value, t.label)));
+  const planForm = fold(
+    "新建方案",
+    field("方案目标", objective),
+    field("输出类型", output),
+    action("保存方案", async () => {
+      const saved = await api(
+        `/projects/${project2.root_path}/assistance-plans`,
+        {
+          objective: needed(objective.value, "请填写方案目标。"),
+          output_type: output.value,
+          created_by: "user",
+          neutral_creative: null,
+          brand_constraints: [],
+          role_constraints: [],
+          lens: null,
+          sound: null,
+          references: [],
+          external_steps: [],
+          known_gaps: [],
+          limits: []
+        }
+      );
+      plans.append(option(saved.plan.plan_id, objective.value.trim()));
+      plans.value = saved.plan.plan_id;
+      objective.value = "";
+      planForm.open = false;
+      notice.textContent = "方案已保存，可创建任务。";
+    })
+  );
+  const title = el("input", { maxlength: 180, placeholder: "例如：修改启动页视觉" });
+  const criteria = textBox("收到成果时，你会检查什么");
+  const materials = textBox("写下供执行者参考的材料、要求或说明");
+  const newTask = fold(
+    "新建交接任务",
+    planForm,
+    field("交接方案", plans),
+    el("p", {}, pin ? `链接中的方案将固定使用 r${pin.revision}；改选其他方案时，生成任务包使用该方案的最新修订。` : "生成任务包时绑定该方案的最新修订。"),
+    morePlans,
+    field("任务名称", title),
+    field("交接材料", materials),
+    field("验收要求", criteria),
+    action("创建任务", async () => {
+      const id = needed(plans.value, "请先创建或选择方案。");
+      const created = await api("/v1/tasks", {
+        project_id: project2.project_id,
+        kind: "design",
+        title: needed(title.value, "请填写任务名称。"),
+        input_refs: [{ kind: "design_plan_ref", design_project_id: project2.root_path, plan_id: id }],
+        acceptance: {
+          professional_required: true,
+          returned_asset_required: true,
+          materials: materials.value.trim(),
+          ...pin?.plan === id ? { revision_policy: "IMMUTABLE_PIN", plan_revision: pin.revision } : {},
+          delivery: needed(criteria.value, "请填写验收要求。"),
+          data_origin: project2.data_origin
+        }
+      });
+      refresh2(project2.project_id, created.task_id);
+    })
+  );
+  newTask.open = requestedPlan !== null || !tasks2.length;
+  planForm.open = !planList.plans.length;
+  left.append(newTask);
+  if (!selected) {
+    right.append(el("p", {}, "创建或选择任务后，可以导出交接包并接回原件。"));
+    return;
+  }
+  const task = await api("/v1/tasks/" + selected.task_id);
+  const attempt = task.attempts.find((a) => a.attempt_id === task.current_attempt_id);
+  const current = task.results.find((result) => result.attempt_id === attempt?.attempt_id);
+  const reload = () => refresh2(project2.project_id, task.task_id);
+  const finished = taskIsClosed(task);
+  const origin = project2.data_origin === "test" ? "测试项目" : project2.data_origin === "demo" ? "演示项目" : "本机项目";
+  const change = current?.verifications.filter((v) => v.checks?.revision_requested).at(-1);
+  const technical = current?.verifications.filter((v) => v.axis === "technical").at(-1);
+  let nextStep = "查看当前尝试的记录。";
+  if (finished) nextStep = "可查看历次交付。";
+  else if (change) nextStep = "根据退回意见，生成下一轮任务包。";
+  else if (current && technical?.outcome === "FAIL") nextStep = "查看核验失败原因，再决定复核或退回修改。";
+  else if (current && technical?.outcome !== "PASS") nextStep = "运行当前返回版本的技术核验。";
+  else if (current && task.acceptance.professional_required) nextStep = "登记评阅人的签字，或退回修改。";
+  else if (!attempt || attempt.execution_state === "PREPARED") nextStep = "生成任务包，准备人工交接。";
+  else if (attempt.execution_state === "WAITING_HANDOFF") nextStep = "下载任务包，交给执行者后确认交接。";
+  else if (attempt.execution_state === "HANDOFF_DECLARED") nextStep = "收到原件后，导入文件并填写交付说明。";
+  right.append(section(
+    task.title,
+    el("p", {}, task.acceptance.delivery || "未填写交付要求"),
+    el("small", {}, (finished ? terminalLabels[task.lifecycle] : "人工交接") + " · " + origin),
+    el("p", {}, el("strong", {}, "下一步　"), nextStep)
+  ));
+  if (!finished && (!attempt || attempt.execution_state === "PREPARED" || change)) {
+    right.append(section(change ? "再次交接" : "准备交接", action(change ? "生成下一轮任务包" : "生成任务包", async () => {
+      const prepared = attempt?.execution_state === "PREPARED" ? attempt : await api(
+        `/v1/tasks/${task.task_id}/attempts`,
+        {
+          idempotency_key: change?.verification_id ?? "initial-handoff",
+          base_fingerprint: change?.verification_id ?? ""
+        }
+      );
+      await api(`/v1/attempts/${prepared.attempt_id}/pack`, {});
+      reload();
+    })));
+  }
+  const pack = attempt?.pack_ref;
+  if (!finished && attempt && pack && (attempt.execution_state === "WAITING_HANDOFF" || attempt.execution_state === "HANDOFF_DECLARED")) {
+    const prefix = "/v1/attempts/" + attempt.attempt_id;
+    const revision = pack.plan_revision;
+    const version = "plan-r" + revision;
+    const lastReview = task.results.flatMap((r) => r.verifications).find((v) => v.verification_id === attempt.base_fingerprint);
+    const exportPack = action("下载任务包", async () => {
+      const pinned = await api(`/v1/design/plans/${pack.plan_id}/revisions/${revision}`);
+      if (pinned.content_sha256 !== pack.plan_content_sha256) throw new Error("方案修订与交接包记录不符。");
+      const body = {
+        title: task.title,
+        plan_document: pinned.document,
+        acceptance: task.acceptance,
+        requested_changes: lastReview?.detail,
+        target_version: version,
+        pack_ref: pack,
+        return_instructions: "请交回 PNG 或 JPEG 原件，并说明本次修改。"
+      };
+      downloadFile(new Blob([JSON.stringify(body, null, 2)], { type: "application/json" }), "AIWORKLAB-" + attempt.attempt_id + ".json");
+      notice.textContent = "任务包已导出。";
+    });
+    if (attempt.execution_state === "WAITING_HANDOFF") {
+      right.append(section("等待人工交接", exportPack, action("我已交给执行者", async () => {
+        await api(prefix + "/handoff-declarations", {
+          claim: "userDeclaredHandoff",
+          actor: attempt.data_origin === "test" ? "test-user" : "user",
+          channel: "manual-file",
+          target_version: version
+        });
+        reload();
+      })));
+    } else {
+      const file = el("input", { type: "file", accept: "image/png,image/jpeg" });
+      const summary = textBox("这次交回了什么");
+      right.append(section(
+        "等待外部结果",
+        exportPack,
+        field("返回原件（PNG / JPEG）", file),
+        field("交付说明", summary),
+        action("导入这一版", async () => {
+          const selectedFile = file.files?.[0];
+          if (!selectedFile) throw new Error("请选择返回的原件。");
+          const description = needed(summary.value, "请填写交付说明。");
+          const asset = await importImage(project2, selectedFile);
+          await api(prefix + "/results", { data_origin: attempt.data_origin, result: {
+            schemaVersion: "ai-work-lab/design-result/v1",
+            resultId: "image-" + attempt.attempt_id,
+            taskId: task.task_id,
+            attemptId: attempt.attempt_id,
+            designProjectId: pack.design_project_id,
+            planId: pack.plan_id,
+            planRevision: revision,
+            targetVersion: version,
+            filename: selectedFile.name,
+            summary: description,
+            returnedAsset: { id: asset.id, version_id: asset.version_id, sha256: asset.sha256 },
+            evidenceRefs: [asset.sha256]
+          } });
+          reload();
+        })
+      ));
+    }
+  }
+  for (const [index, result] of task.results.entries()) {
+    const asset = result.raw.returnedAsset;
+    const history = section("返回版本 v" + (index + 1), el("p", {}, result.raw.summary));
+    right.append(history);
+    if (asset) {
+      const preview2 = el("div");
+      history.append(action("查看原件 · " + (result.raw.filename || asset.id), async () => {
+        const read = await api(`/v1/results/${result.result_id}?view=original`);
+        if (read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
+          throw new Error("当前原件与收到的版本不符。");
+        const src = "data:" + read.asset.media_type + ";base64," + read.content_base64;
+        preview2.replaceChildren(
+          el("img", { src, alt: result.raw.summary, class: "handoff-preview" }),
+          el("a", { href: src, download: result.raw.filename || "原件" }, "保存原件")
+        );
+      }), preview2);
+    }
+    for (const review of result.verifications) {
+      const label = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? "技术核验" : "专业验收") + " · " + review.outcome;
+      history.append(el("p", { class: "handoff-review" }, el("strong", {}, label), "　" + (review.detail || "")));
+    }
+    if (result !== current || finished || change) continue;
+    const path = "/v1/results/" + result.result_id + "/verifications";
+    history.append(action("运行技术核验", async () => {
+      await api(path, { axis: "technical" });
+      reload();
+    }));
+    const reason = textBox("需要改哪里，下一版怎样才算合格");
+    history.append(fold("退回此版本", field("修改意见", reason), action("保存退回意见", async () => {
+      await api(path, {
+        axis: "professional",
+        professional_verdict: "REQUEST_CHANGES",
+        statement: needed(reason.value, "请填写修改意见。")
+      });
+      reload();
+    })));
+    if (task.acceptance.professional_required && technical?.outcome === "PASS") {
+      const approval = el("input", { placeholder: "本机签字回执编号" });
+      history.append(fold(
+        "登记专业验收",
+        el("p", {}, "请在本机运行 scripts/human_approval.py，为此版本签字。"),
+        el("code", {}, result.result_id),
+        field("签字回执编号", approval),
+        action("登记通过", async () => {
+          await api(path, { axis: "professional", professional_verdict: "PASS", approval_ref: needed(approval.value, "请填写回执编号。") });
+          reload();
+        })
+      ));
+    }
+  }
 }
 const PROJECT_DETAIL_RE = /^#\/projects\/([^/?#]+)$/;
 const PROJECT_ID_RE = /^[0-9a-f]{32}$/;
@@ -1575,8 +1986,8 @@ const ROUTE_VIEWS = [
   { hash: "#/knowledge", view: "knowledge", label: "知识与提示词库", entry: "知识与提示词库" },
   // 我的方案：从项目到交付与证据，找回工作也在这里。
   { hash: "#/projects", view: "projects", label: "项目", entry: "我的方案" },
+  { hash: "#/handoffs", view: "handoffs", label: "任务交接", entry: "我的方案" },
   { hash: "#/plan", view: "plan", label: "目标生成包", entry: "我的方案" },
-  // R2 §2 把「制作记录与待继续」放在方案入口下：它是找回工作的入口，不是成果面。
   { hash: "#/records", view: "records", label: "制作记录与待继续", entry: "我的方案" },
   { hash: "#/deliverables", view: "deliverables", label: "交付中心", entry: "我的方案" },
   { hash: "#/evidence", view: "evidence", label: "证据系统", entry: "我的方案" },
@@ -1950,7 +2361,8 @@ async function renderDashboard(target) {
         onclick: () => {
           window.location.hash = "";
         }
-      }, "+ 新建项目")
+      }, "+ 新建项目"),
+      el("a", { href: "#/handoffs", class: "ghost-btn" }, "查看项目待办与任务交接")
     )
   );
   const grid = el(
@@ -2122,6 +2534,7 @@ async function renderDashboard(target) {
   );
   target.replaceChildren(
     pageHead,
+    handoffQueue(),
     grid,
     el("div", { class: "two-col spaced-top" }, recentPanel, trendPanel),
     modulePanels,
@@ -5062,7 +5475,7 @@ function showCopyFallback(text, note) {
   area.select();
 }
 function kbTypeLabel(vocabulary, value) {
-  return vocabulary.find((option) => option.value === value)?.label ?? value;
+  return vocabulary.find((option2) => option2.value === value)?.label ?? value;
 }
 function kbTagList(raw) {
   return raw.split(/[,，、;；]/).map((value) => value.trim()).filter(Boolean);
@@ -5489,7 +5902,7 @@ function knowledgeEntryFields(prefix, vocabulary, licenseStates, initial) {
   const entryType = el(
     "select",
     { id: `${prefix}-entry-type`, class: "input" },
-    ...vocabulary.length ? vocabulary.map((option) => el("option", { value: option.value }, option.label)) : [el("option", { value: "" }, "类型清单未读回")]
+    ...vocabulary.length ? vocabulary.map((option2) => el("option", { value: option2.value }, option2.label)) : [el("option", { value: "" }, "类型清单未读回")]
   );
   const title = el("input", {
     id: `${prefix}-title`,
@@ -5616,7 +6029,7 @@ function knowledgeEntryFields(prefix, vocabulary, licenseStates, initial) {
     setIf(license, initial.source.license);
     setIf(allowedUsage, initial.source.allowedUsage);
     setIf(citationScope, initial.source.citationScope);
-    if (vocabulary.some((option) => option.value === initial.entry_type))
+    if (vocabulary.some((option2) => option2.value === initial.entry_type))
       entryType.value = initial.entry_type;
     if (licenseStates.includes(initial.source.licenseStatus))
       licenseStatus.value = initial.source.licenseStatus;
@@ -6067,7 +6480,7 @@ async function renderKnowledgeLibrary(target) {
   }
   const rowFor = (row, showMatch) => {
     const targets = row.target_tools.length ? row.target_tools.join("、") : "UNKNOWN";
-    const why = showMatch && row.matched_fields.length ? `命中：${row.matched_fields.map((field) => KB_FIELD_LABELS[field] ?? field).join("、")}（检索词 ${row.matched_terms.join("、")}）` : "";
+    const why = showMatch && row.matched_fields.length ? `命中：${row.matched_fields.map((field2) => KB_FIELD_LABELS[field2] ?? field2).join("、")}（检索词 ${row.matched_terms.join("、")}）` : "";
     const recommendedIsLatest = row.recommended_is_latest && row.recommended_revision !== null;
     const badges = [
       recommendedIsLatest ? el("span", { class: "tag info" }, `最新 r${row.revision} · 推荐版本`) : el("span", { class: "tag info" }, `r${row.revision}`),
@@ -6118,9 +6531,9 @@ async function renderKnowledgeLibrary(target) {
         const selected = type.value;
         type.replaceChildren(
           el("option", { value: "" }, "全部类型"),
-          ...vocabulary.map((option) => el("option", { value: option.value }, option.label))
+          ...vocabulary.map((option2) => el("option", { value: option2.value }, option2.label))
         );
-        type.value = vocabulary.some((option) => option.value === selected) ? selected : "";
+        type.value = vocabulary.some((option2) => option2.value === selected) ? selected : "";
       }
     }
     if (data.licenseStates.length) licenseStates = data.licenseStates;
@@ -6816,7 +7229,7 @@ async function renderDesignAssistant(target) {
     fillAssets();
     renderReferences();
   }
-  const labelOf = (value) => outputTypes.find((option) => option.value === value)?.label ?? value;
+  const labelOf = (value) => outputTypes.find((option2) => option2.value === value)?.label ?? value;
   const notices = () => [
     vocabularyNotice,
     workspaceNotice,
@@ -6837,7 +7250,7 @@ async function renderDesignAssistant(target) {
     return el(
       "optgroup",
       { label },
-      ...options.length ? options.map((option) => el("option", { value: `${kind}:${option.id}` }, option.text)) : [el("option", { value: "" }, emptyText)]
+      ...options.length ? options.map((option2) => el("option", { value: `${kind}:${option2.id}` }, option2.text)) : [el("option", { value: "" }, emptyText)]
     );
   }
   const ofKind = (kind) => projectChoices.filter((choice) => choice.kind === kind);
@@ -7285,7 +7698,12 @@ async function renderDesignAssistant(target) {
       materialSelect,
       copyButton,
       downloadButton,
-      duplicateButton
+      duplicateButton,
+      el("a", { class: "ghost-btn", href: "#/handoffs?" + new URLSearchParams({
+        designProject: selected,
+        plan: answer.plan_id,
+        revision: String(doc.revision)
+      }) }, "用此方案创建交接任务")
     );
     const sections = [
       el(
@@ -7756,13 +8174,13 @@ async function renderDesignAssistant(target) {
           `/projects/${answer.project_id}/assistance-plans/${answer.plan_id}/revisions/${revision}`
         );
         const [older, newer] = await Promise.all([read(left), read(right)]);
-        const rows = fields.map((field) => {
-          const before = field.read(older.document);
-          const after = field.read(newer.document);
+        const rows = fields.map((field2) => {
+          const before = field2.read(older.document);
+          const after = field2.read(newer.document);
           return el(
             "li",
             { class: "list-item value-row" },
-            el("span", {}, field.label),
+            el("span", {}, field2.label),
             el(
               "span",
               { class: "tag " + (before === after ? "neutral" : "info") },
@@ -8235,11 +8653,11 @@ async function renderDesignAssistant(target) {
   materials = types.export_formats ?? [];
   fillPlanTypeFilter();
   outputType.replaceChildren(
-    ...outputTypes.length ? outputTypes.map((option) => el(
+    ...outputTypes.length ? outputTypes.map((option2) => el(
       "label",
       { class: "as-chip" },
-      el("input", { type: "radio", name: "as-output-type", value: option.value }),
-      el("span", {}, option.label)
+      el("input", { type: "radio", name: "as-output-type", value: option2.value }),
+      el("span", {}, option2.label)
     )) : [el("span", { class: "as-chips-empty" }, "输出类型未读回")]
   );
   submit.disabled = outputTypes.length === 0;
@@ -8325,10 +8743,10 @@ const TP_DEFAULT_ASK = {
   parameter: "seed"
 };
 const TP_DEFAULT_DIMENSIONS = ["modality", "reference_role", "negative_input", "parameter"];
-function tpFieldText(field) {
-  if (!field) return "这一项没有读回来";
-  if (field.value !== null && field.value !== void 0) return field.value;
-  return field.reason ?? "没有值，也没有说明为什么没有值（这是档案的缺陷，不是一种支持声明）";
+function tpFieldText(field2) {
+  if (!field2) return "这一项没有读回来";
+  if (field2.value !== null && field2.value !== void 0) return field2.value;
+  return field2.reason ?? "没有值，也没有说明为什么没有值（这是档案的缺陷，不是一种支持声明）";
 }
 function tpSupportBadge(state) {
   return el("span", {
@@ -8359,10 +8777,10 @@ async function renderTargetProfiles(target) {
   let listOffline = disconnectedNotice(listRead);
   const axes = axesRead;
   let profiles = listRead.profiles;
-  const axisLabel = new Map(axes.axes.map((option) => [option.key, option.label]));
-  const fieldLabel = new Map(axes.capability_fields.map((option) => [option.key, option.label]));
+  const axisLabel = new Map(axes.axes.map((option2) => [option2.key, option2.label]));
+  const fieldLabel = new Map(axes.capability_fields.map((option2) => [option2.key, option2.label]));
   const provenanceLabel = new Map(
-    axes.provenance_kinds.map((option) => [option.key, option.label])
+    axes.provenance_kinds.map((option2) => [option2.key, option2.label])
   );
   const measuredFields = axesOffline || typeof axes.measured_fields !== "number" ? null : axes.measured_fields;
   const histogramCount = (kind) => {
@@ -8540,10 +8958,10 @@ async function renderTargetProfiles(target) {
     }
     return `两条始终成立的限制：左栏「官方支持」只是别人的页面或实现里写了什么，右栏「本项目未测试」才是我们自己的状态（实测字段 ${numberOr(measuredFields)} 项）；并且本轮不运行任何外部产品或模型（读到的 executable=${String(resolved.executable)}）。`;
   }
-  function fieldRow2(labelText, field) {
-    const state = field?.state ?? "UNKNOWN";
+  function fieldRow2(labelText, field2) {
+    const state = field2?.state ?? "UNKNOWN";
     const tag = state === "DOCUMENTED" ? "info" : state === "NOT_DOCUMENTED" ? "warn" : "bad";
-    const provenance = field?.provenance ?? "";
+    const provenance = field2?.provenance ?? "";
     return el(
       "li",
       { class: "list-item value-row" },
@@ -8558,11 +8976,11 @@ async function renderTargetProfiles(target) {
           provenanceLabel.get(provenance) ?? "出处不在服务词表里"
         )
       ),
-      el("small", { class: "tp-name" }, tpFieldText(field)),
-      ...field?.source ? [el(
+      el("small", { class: "tp-name" }, tpFieldText(field2)),
+      ...field2?.source ? [el(
         "small",
         { class: "value-mono" },
-        `${field.source}${field.observed_at ? ` · 读到日 ${field.observed_at}` : ""}`
+        `${field2.source}${field2.observed_at ? ` · 读到日 ${field2.observed_at}` : ""}`
       )] : []
     );
   }
@@ -8841,7 +9259,7 @@ async function renderTargetProfiles(target) {
       return;
     }
     const reasons = Object.entries(document2.axis_reasons);
-    const keys = axes.capability_fields.length ? axes.capability_fields.map((option) => option.key) : Object.keys(document2.fields);
+    const keys = axes.capability_fields.length ? axes.capability_fields.map((option2) => option2.key) : Object.keys(document2.fields);
     fieldHost.replaceChildren(
       el(
         "h4",
@@ -11485,7 +11903,11 @@ async function renderProjectDetail(id, target) {
         onclick: () => {
           window.location.hash = "#/projects";
         }
-      }, "返回项目列表")
+      }, "返回项目列表"),
+      ...named ? [el("a", {
+        href: "#/handoffs?" + new URLSearchParams({ designProject: id }),
+        class: "primary-btn"
+      }, "打开本项目的任务交接")] : []
     )
   );
   const kpis = el(
@@ -11560,6 +11982,9 @@ async function renderRoute(view, target) {
   cancelPendingReads();
   target.replaceChildren();
   switch (view) {
+    case "handoffs":
+      await renderHandoffs(target);
+      return;
     case "dashboard":
       await renderDashboard(target);
       return;
@@ -13277,7 +13702,7 @@ async function renderRecords(target) {
   );
 }
 function runtimeObservation(data, unread) {
-  const word = (section, present, absent) => section.table === "NOT_READ" || unread ? "未读回：没有问到，因此既不是占用也不是空闲" : section.table === "ABSENT" ? absent : present;
+  const word = (section2, present, absent) => section2.table === "NOT_READ" || unread ? "未读回：没有问到，因此既不是占用也不是空闲" : section2.table === "ABSENT" ? absent : present;
   const held = (data.host_guard.rows ?? []).map((row) => `${String(row.host)}→${String(row.attempt_id)}`).join("、");
   const guardPresent = data.counts.hosts_held === 0 ? "表存在且为空：当前没有尝试持有宿主" : `当前 ${String(data.counts.hosts_held)} 个宿主被持有：${held}`;
   const quiescencePresent = `已记录 ${String((data.quiescence.rows ?? []).length)} 条，其中带回执 ${String(data.counts.attempts_quiescent_receipted ?? 0)} 条`;
@@ -13577,8 +14002,8 @@ function knowledgeCreateForm(projectId, data, tasks2, reload, outcome) {
     select.append(new Option("我来填写", "fill"));
     select.append(new Option("不使用（发送字面量 UNUSED）", "unused"));
   }
-  const syncProvenance = (mode, field) => {
-    field.disabled = mode.value === "unused";
+  const syncProvenance = (mode, field2) => {
+    field2.disabled = mode.value === "unused";
   };
   jobMode.onchange = () => syncProvenance(jobMode, job);
   operationMode.onchange = () => syncProvenance(operationMode, operation);
@@ -13608,7 +14033,7 @@ function knowledgeCreateForm(projectId, data, tasks2, reload, outcome) {
       const domains = appliesTo.value.split(/[,\n\s]+/).map((part) => part.trim()).filter(Boolean);
       const text = statement.value.trim();
       const name = title.value.trim();
-      const provenanceError = (label, mode, field) => !mode.value ? `未声明 ${label} 的来源：选「我来填写」或「不使用」，页面不替你选` : mode.value === "unused" && field.value.trim() ? `${label} 冲突：已选择「不使用」，但填写框里还有内容——清空它或改选「我来填写」，页面不会替你丢掉已经打进去的东西` : mode.value === "fill" && !field.value.trim() ? `${label} 为空：选了「我来填写」就得真的填；这次确实没有编号请改选「不使用」` : "";
+      const provenanceError = (label, mode, field2) => !mode.value ? `未声明 ${label} 的来源：选「我来填写」或「不使用」，页面不替你选` : mode.value === "unused" && field2.value.trim() ? `${label} 冲突：已选择「不使用」，但填写框里还有内容——清空它或改选「我来填写」，页面不会替你丢掉已经打进去的东西` : mode.value === "fill" && !field2.value.trim() ? `${label} 为空：选了「我来填写」就得真的填；这次确实没有编号请改选「不使用」` : "";
       const jobError = provenanceError("job_id", jobMode, job);
       const operationError = provenanceError("operation_id", operationMode, operation);
       const jobId = jobMode.value === "unused" ? "UNUSED" : job.value.trim();
@@ -14650,12 +15075,12 @@ function promptHonestyBlocks(document2) {
 }
 function compositionReadbackPanel(readback) {
   const doc = readback.document;
-  const sectionRows = doc.sections.map((section) => el(
+  const sectionRows = doc.sections.map((section2) => el(
     "tr",
     {},
-    el("th", { scope: "row" }, section.kind),
-    el("td", {}, section.text),
-    el("td", {}, el("span", { class: "mono" }, promptSourceProvenance(section.source)))
+    el("th", { scope: "row" }, section2.kind),
+    el("td", {}, section2.text),
+    el("td", {}, el("span", { class: "mono" }, promptSourceProvenance(section2.source)))
   ));
   return el(
     "div",

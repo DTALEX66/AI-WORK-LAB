@@ -115,9 +115,9 @@ def build_workspace(workspace_root: Path) -> dict:
             "reconciled": reconciled, "local_root": local_root}
 
 
-def build_server(workspace_root: Path, token: str, port: int = 0):
+def build_server(workspace_root: Path, token: str, port: int = 0, *, local_session=False):
     """Caller owns the returned HTTPServer's lifetime (serve_forever / shutdown)."""
     context = build_workspace(workspace_root)
     httpd = make_server(context["service"], token, port,
-                        extra_routes=V1_ROUTES, delegates=(context["api"],))
+                        local_session=local_session, extra_routes=V1_ROUTES, delegates=(context["api"],))
     return httpd, context

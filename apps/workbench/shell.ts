@@ -56,7 +56,7 @@ import type {
   TokenDocumentListResponse,
   TokenDocumentRecord,
 } from './contracts.js';
-
+import { handoffQueue, renderHandoffs } from './handoffs.js';
 import { api, byId, cancelPendingReads, connected, errMsg, projects, setStatus, token } from './workbench.js';
 // W03 reuses the SAME pure domain helpers the legacy single-page brief flow uses
 // (design.ts): one validation rule, one error vocabulary, one idempotency key
@@ -361,8 +361,8 @@ export const ROUTE_VIEWS = [
   { hash: '#/knowledge', view: 'knowledge', label: '知识与提示词库', entry: '知识与提示词库' },
   // 我的方案：从项目到交付与证据，找回工作也在这里。
   { hash: '#/projects', view: 'projects', label: '项目', entry: '我的方案' },
+  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '我的方案' },
   { hash: '#/plan', view: 'plan', label: '目标生成包', entry: '我的方案' },
-  // R2 §2 把「制作记录与待继续」放在方案入口下：它是找回工作的入口，不是成果面。
   { hash: '#/records', view: 'records', label: '制作记录与待继续', entry: '我的方案' },
   { hash: '#/deliverables', view: 'deliverables', label: '交付中心', entry: '我的方案' },
   { hash: '#/evidence', view: 'evidence', label: '证据系统', entry: '我的方案' },
@@ -847,7 +847,8 @@ export async function renderDashboard(target: HTMLElement): Promise<void> {
       el('button', {
         type: 'button', class: 'primary-btn',
         onclick: () => { window.location.hash = ''; },
-      }, '+ 新建项目')));
+      }, '+ 新建项目'),
+      el('a', { href: '#/handoffs', class: 'ghost-btn' }, '查看项目待办与任务交接')));
   const grid = el('div', { class: 'kpi-grid' },
     kpiCard(String(projCount), '项目', '服务端项目台账读回，非统计猜测'),
     kpiCard(String(sysCount), '设计系统', '资源登记的设计系统总数 · 服务端目录读回'),
@@ -955,6 +956,7 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
           el('small', {}, '在本机打开过某个项目后，这里会显示最近打开的那一个。')))));
   target.replaceChildren(
     pageHead,
+    handoffQueue(),
     grid,
     el('div', { class: 'two-col spaced-top' }, recentPanel, trendPanel),
     modulePanels,
@@ -5647,7 +5649,10 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
           onclick: () => { void startEditing(answer, false); } }, '修订方案')
       : null;
     actions.replaceChildren(primary, ...(reviseGhost ? [reviseGhost] : []),
-      materialSelect, copyButton, downloadButton, duplicateButton);
+      materialSelect, copyButton, downloadButton, duplicateButton,
+      el('a', { class: 'ghost-btn', href: '#/handoffs?' + new URLSearchParams({
+        designProject: selected, plan: answer.plan_id, revision: String(doc.revision),
+      }) }, '用此方案创建交接任务'));
 
     const sections: HTMLElement[] = [
       el('div', { class: 'as-detail-head' },
@@ -9542,7 +9547,9 @@ export async function renderProjectDetail(id: string, target: HTMLElement): Prom
       el('button', {
         type: 'button', class: 'ghost-btn',
         onclick: () => { window.location.hash = '#/projects'; },
-      }, '返回项目列表')));
+      }, '返回项目列表'),
+      ...(named ? [el('a', { href: '#/handoffs?' + new URLSearchParams({ designProject: id }),
+        class: 'primary-btn' }, '打开本项目的任务交接')] : [])));
 
   const kpis = el('div', { class: 'kpi-grid' },
     kpiCard(String(tasks.tasks.length), '任务', '读回 /tasks 台账'),
@@ -9605,6 +9612,7 @@ export async function renderRoute(view: AppView, target: HTMLElement): Promise<v
   cancelPendingReads();
   target.replaceChildren();
   switch (view) {
+    case 'handoffs': await renderHandoffs(target); return;
     case 'dashboard': await renderDashboard(target); return;
     case 'brand-systems': await renderBrandSystems(target); return;
     case 'preflight-qa': await renderPreflight(target); return;

@@ -6,8 +6,7 @@
 > 项目级执行规则见 [AGENTS.md](AGENTS.md)，执行边界与授权沿革见 [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md)。
 
 本仓库是本地融合后端：统一信封 + 统一存储 + 只读验收门，把 WORK-LAB 的工作循环与 DESIGN-LAB
-的专业视觉智能接在同一套对象和合同上。它不是一个"把两个旧应用塞进两个标签页"的界面工程，
-前端（STITCH）尚未做，也不在本轮范围里。
+的专业视觉智能接在同一套对象和合同上。现有工作台提供设计任务的人工交接入口。
 
 ## 五分钟跑起来（本地，不联网）
 
@@ -31,6 +30,26 @@ python -m pytest tests/unified tests/legacy -q
 
 Windows 上本仓自带解释器在 `.venv\Scripts\python.exe`；把它替换掉上面每一行的 `python` 即可，
 不要假设 `python` 在 PATH 里。
+
+### 打开任务交接工作台
+
+在仓库根目录运行以下 PowerShell 命令，打开启动输出中 `workbench` 给出的本机地址。
+
+```powershell
+.\.venv\Scripts\python.exe -m backend --init
+.\.venv\Scripts\python.exe -m backend --workbench
+```
+
+在「任务交接」选择或创建设计项目和方案，填写任务材料与验收要求。下载任务包并亲自交出后，点「我已交给执行者」。
+收到 PNG 或 JPEG 原件后导入对应任务，运行技术核验。退回意见会随下一轮任务包导出。再次启动服务后，使用同一工作区即可打开历次交付。
+
+专业验收由评阅人在本机终端签字。运行下面的命令，按提示填写界面「登记专业验收」显示的结果编号，再把输出的 `APPROVAL_MINTED` 编号填回同一版本。如使用了自选工作区，请将第一行的 `workspace` 换成该目录。
+
+```powershell
+$approvalRoot = Join-Path 'workspace' '.project-local/ai-work-lab'
+$resultId = Read-Host '结果编号'
+.\.venv\Scripts\python.exe scripts/human_approval.py --store (Join-Path $approvalRoot 'unified.sqlite3') --ledger (Join-Path $approvalRoot 'human-approvals.json') --result-id $resultId
+```
 
 ## 权威在哪里（不要在这里找状态）
 

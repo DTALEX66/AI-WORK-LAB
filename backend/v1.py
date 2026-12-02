@@ -36,6 +36,7 @@ audit's F02/F03/F05/F07/F08/F10 rework):
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sys
@@ -67,6 +68,7 @@ from backend.core.workpacks import WorkPacks, WorkPackError
 
 
 from design_lab.http_service import RequestError
+from design_lab.image_assets import ImageAssets
 
 #: Where a file reference in a result is allowed to resolve. The workspace's own
 #: local root and its ``exports`` directory — never an arbitrary absolute path
@@ -175,7 +177,7 @@ def _routes():
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/handoff-declarations",
               "_v1_declare_handoff"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/results", "_v1_import_result"),
-        Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN, "_v1_get_result"),
+        Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN, "_v1_get_result", path_only=True),
         Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/verifications",
               "_v1_verify_result"),
         Route("GET", "/api/v1/knowledge/search", "_v1_knowledge_search", exact=True,
@@ -664,10 +666,28 @@ class V1API:
         if policy not in binding_rules.REVISION_POLICIES:
             _reject(400, "REVISION_POLICY_UNKNOWN")
             return
+        revision = acceptance.get("plan_revision")
+        if "plan_revision" in acceptance and (
+                kind != "design" or policy != "IMMUTABLE_PIN" or type(revision) is not int
+                or not 1 <= revision <= 2**53 - 1):
+            _reject(400, "DESIGN_PLAN_REVISION_INVALID")
+            return
+        refs = _input_refs(value)
+        if revision is not None:
+            design_project_id, plan_id = self._design_ref({"input_refs": refs})
+            if not design_project_id or not plan_id:
+                _reject(400, "DESIGN_PLAN_REF_MISSING")
+            if project["source"] != "design" or design_project_id != project["root_path"]:
+                _reject(400, "DESIGN_PLAN_PROJECT_MISMATCH")
+            try:
+                self._plans_factory(self.design_service).revision(design_project_id, plan_id, revision)
+            except ValueError as exc:
+                code = getattr(exc, "code", "DESIGN_PLAN_REVISION_UNAVAILABLE")
+                _reject(404 if code.endswith("NOT_FOUND") else 409, code)
         try:
             task = self.unified.create_task(
                 project_id=project_id, kind=kind, title=title,
-                input_refs=_input_refs(value),
+                input_refs=refs,
                 acceptance=acceptance, professional_required=professional_required,
                 data_origin=declared, candidate_version=self.candidate()["digest"])
         except StoreError as exc:
@@ -798,7 +818,7 @@ class V1API:
             code = getattr(exc, "code", "DESIGN_PLAN_UNAVAILABLE")
             _reject(404 if code == "ASSISTANCE_PLAN_NOT_FOUND" else 400, code)
             return
-        revision = detail.get("latest_revision") or detail.get("revision")
+        revision = task["acceptance"].get("plan_revision", detail.get("latest_revision") or detail.get("revision"))
         # Pin the *stored revision row*, read back through the revision route that
         # itself refuses to serve bytes that no longer hash to their published
         # digest. This is the digest the pack binds; detail()'s newest row is not
@@ -1017,6 +1037,8 @@ class V1API:
         if problems:
             _reject(422, problems[0].split(" ")[0])
             return
+        if task["kind"] == "design" and ("returnedAsset" in result_doc or task["acceptance"].get("returned_asset_required")):
+            self._read_returned_asset(result_doc, attempt["pack_ref"])
         content_sha256 = binding_rules.canonical_digest(result_doc)
         binding = {
             "task_id": facts["task_id"], "attempt_id": facts["attempt_id"],
@@ -1070,6 +1092,15 @@ class V1API:
         result = self.unified.get_result(match[1])
         if result is None:
             _reject(404, "RESULT_NOT_FOUND")
+        query = _query_pairs(handler)
+        if query:
+            if query != [("view", "original")]:
+                _reject(400, "RESULT_VIEW_UNKNOWN")
+            attempt = self._attempt_or_404(result["attempt_id"])
+            if (attempt["pack_ref"] or {}).get("flavor") != "design_task_pack" or "returnedAsset" not in result["raw"]:
+                _reject(404, "RESULT_ORIGINAL_ABSENT")
+            record, data = self._read_returned_asset(result["raw"], attempt["pack_ref"])
+            return handler.send_json(200, {"asset": record, "content_base64": base64.b64encode(data).decode("ascii")})
         return handler.send_json(200, result)
 
     def _v1_verify_result(self, handler, match):
@@ -1126,6 +1157,17 @@ class V1API:
         verdict = value.get("professional_verdict")
         approval_ref = value.get("approval_ref")
         verifier_ref = value.get("verifier_ref")
+        if verdict == "REQUEST_CHANGES":
+            statement = value.get("statement")
+            if not isinstance(statement, str) or not 0 < len(statement.strip()) <= 2000:
+                _reject(400, "REVISION_REASON_REQUIRED")
+            if task["lifecycle"] == "COMPLETED" or task["current_attempt_id"] != attempt["attempt_id"]:
+                _reject(409, "REVIEW_SUBJECT_NOT_CURRENT")
+            review = self.unified.record_verification(
+                result_id=result["result_id"], axis="professional", outcome="PENDING",
+                subject_fingerprint=result["content_sha256"], detail=statement.strip(),
+                checks={"revision_requested": True}, data_origin=result["data_origin"])
+            return handler.send_json(201, {**review, "task_lifecycle_after": task["lifecycle"]})
         if verdict != "PASS":
             verification = self.unified.record_verification(
                 result_id=result["result_id"], axis="professional", outcome="PENDING",
@@ -1209,6 +1251,20 @@ class V1API:
             return self._design_technical(result, attempt, task, pack_ref)
         return ("BLOCKED", "无可执行技术规则", [], {"rule_present": False}, "UNVERIFIABLE")
 
+    def _read_returned_asset(self, document, pack_ref):
+        asset = document.get("returnedAsset")
+        if not isinstance(asset, dict) or not all(isinstance(asset.get(key), str) and asset[key]
+                                                   for key in ("id", "version_id", "sha256")):
+            _reject(422, "RETURNED_ASSET_REQUIRED")
+        try:
+            record, data = ImageAssets(self.design_service).verified_asset(
+                pack_ref["design_project_id"], asset["id"], asset["version_id"])
+        except (OSError, ValueError):
+            _reject(422, "RETURNED_ASSET_UNREADABLE")
+        if any(record[key] != asset[key] for key in ("version_id", "sha256")):
+            _reject(422, "RETURNED_ASSET_VERSION_MISMATCH")
+        return record, data
+
     def _design_technical(self, result, attempt, task, pack_ref):
         plans = self._plans_factory(self.design_service)
         pinned_revision = pack_ref.get("plan_revision")
@@ -1249,6 +1305,14 @@ class V1API:
         profiles_state = self._verify_target_profiles(pack_ref.get("target_bindings") or [])
         checks["target_profiles_reread"] = profiles_state
         evidence = ["design-plan-readback:" + str(plan_id) + ":r" + str(pinned_revision)]
+        if "returnedAsset" in result["raw"] or task["acceptance"].get("returned_asset_required"):
+            try:
+                self._read_returned_asset(result["raw"], pack_ref)
+            except RequestError as exc:
+                checks["returned_asset_matches_readback"] = False
+                return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
+            checks["returned_asset_matches_readback"] = True
+            evidence.append(result["raw"]["returnedAsset"]["sha256"])
         validity = binding_rules.current_validity(
             pinned_matches=matches and binding_matches,
             superseded=not readback.get("is_latest"),

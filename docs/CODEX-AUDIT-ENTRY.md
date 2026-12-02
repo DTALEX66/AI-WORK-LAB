@@ -4867,3 +4867,31 @@ MATCHES、检出分支等于默认分支是合法情形不被误判、离线无�
 测量从干净树开始，跟踪字节变化列表为空，两份只读来源摘要均与基线一致。启动探针返回 `OK`；迁移计划的未登记目标为 0。验收项登记使用 `receipt-archive/CLOSURE-STATE-ec87f6b3021c58db.json`，命名归档与实测收据逐字节一致。受审提交由 `docs/AUDIT-STATE.json` 绑定，顶层入口从绑定记录派生。验收子句和阻断登记由各自生成器按同一批输入重算。
 
 本次业务验收门为 `REFUSED`，阻断项为 `L10#0`, `LOCAL_ACL_TEST_RESIDUE_20261109`。登记提交之后的干净树工程闭环判定取自 `.project-local/runs/backend-final-91a60ef1/closure-final.json`，其中保留头提交、所有判据及其结果。
+
+### 15.70 设计任务的工作台人工交接与原件版本读回
+
+2026-11-22 在 Windows 上通过 `python -m backend --workbench` 启动统一服务。Chromium 从工作台创建方案和任务、下载任务包、声明人工交接、导入两次 PNG 原件。第一版的退回原因随第二轮任务包导出，两版从界面下载的原件分别与导入字节一致。第二版通过技术核验并登记测试签字。停止服务后用同一工作区启动新进程，按项目和任务重新打开，读回两份成果、退回原因、验收记录及第二版原件。
+
+过程使用独立测试项目、合成图片和本机签字脚本的测试模式。截图与读回结果保存在本机 `.project-local/runs/hfTKcfhR/workbench.png`、`browser-readback.json`。真实外部执行、用户作品、专业签字和整套融合首页仍待验证。PNG 经过浏览器往返，JPEG 走同一入口，本次浏览器场景使用 PNG。
+
+后端原件回归节点 `tests/unified/test_v04_design_loop.py::test_returned_image_is_bound_to_the_original_version_and_verified_bytes` 验证了三种情况：错误摘要被拒，资产发布新版后仍可取回原交付版本，旧版字节损坏会使技术核验失败。设计闭环测试文件通过 16 项，迁移与追溯测试合计通过 49 项，真实 HTTP 启动探针为 OK。TypeScript 类型检查、Vite 构建、工作台脚本与界面回归通过。迁移预检的未登记目标为 0。本节为本地改动的定向证据，全量收据仍绑定 §15.69 的受测提交。
+
+### 15.71 总览、项目详情与 JPEG 交接浏览器复验
+
+在隔离测试工作区用本机 Chromium 实测。总览入口有已完成与未完成任务时，未完成任务置顶并默认打开。设计项目详情按项目 ID 进入对应交接页。第一轮 PNG、第二轮 JPEG 均完成技术核验，浏览器下载与输入原件逐字节相同。退回意见进入下一轮任务包，测试评阅签字后重启进程，原任务链接仍能打开已验收任务并解码 JPEG 原件。截图见 .project-local/runs/hflSaUON/restart.png，复验脚本见 .project-local/handoff-overview-jpeg.cjs。试用只使用测试数据与测试签字。
+
+任务详情新增「下一步」，按当前尝试、退回意见与技术核验读回结果提示后续动作。复跑 PNG/JPEG、入口与重启浏览器流程，验证生成任务包、等待交接、等待原件、登记签字与退回后的提示。最新重启截图位于 .project-local/runs/hfvYhC6Y/restart.png。
+
+总览「设计交接待办」按需读取统一项目与任务接口，按项目名和任务标题提供直达链接。已完成、已取消及已归档任务留在项目历史，读回失败与空台账独立显示。Chromium 测试从总览打开待办并复验交接、原件下载、项目详情跳转与重启读回，截图位于 .project-local/runs/hf2QbkeZ/restart.png。
+
+方案详情增加进入交接表单的入口。Chromium 测试访问带指定方案的交接地址，确认服务读回并选中方案，再完成带原方案正文、验收条件和材料要求的两轮 PNG/JPEG 交付。当前沿用生成任务包时绑定最新修订的规则。截图见 .project-local/runs/hfTMWaGs/restart.png。
+
+从方案详情发起交接时携带当前正在查看的修订，生成任务包按明确修订读回并校验。无指定修订的任务继续使用原有规则。Chromium 测试在创建绑定 r1 的任务之后、首次生成任务包之前发布 r2，实际导出的任务包仍含 r1 正文，两轮原件核验及重启读回通过。设计闭环测试 16 项通过。截图见 .project-local/runs/hfxkkquo/restart.png。
+
+### 15.72 工作台集成回归与登记修复
+
+Chromium 在两个测试项目同时存在待办时，确认总览按项目显示任务、已完成任务不进入队列，随后直达第一项目待办。两轮原件交付与重启读回复验通过，截图见 .project-local/runs/hfAQh6OA/restart.png。前端工作台回归通过。迁移与追溯回归发现能力登记引用的固定行号随交接页变动，生成器现从 renderHandoffs 声明定位实际行号。登记重建后迁移与追溯测试 49 项通过，项目入口检查通过。以上为工作树定向证据。
+
+方案入口浏览器验证完成。Chromium 从「设计辅助」打开已有方案，点击「用此方案创建交接任务」，确认表单预选原方案。创建任务后发布 r2，导出的任务包仍绑定 r1。双项目待办、PNG/JPEG、测试签字和重启读回继续通过。截图见 .project-local/runs/hfkIxaRt/restart.png。
+
+固定修订任务创建前验证项目对应关系和指定修订可读性，拒绝请求不写入任务。设计闭环测试 17 项通过。当前工作树的 Chromium 集成复验通过，重启截图见 .project-local/runs/hfzoS8q7/restart.png。同一测试库的业务门实测 REFUSED（无 live 任务、具名阻断仍在），输出见同目录 acceptance-gate.json。
