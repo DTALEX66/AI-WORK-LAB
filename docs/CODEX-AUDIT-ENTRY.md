@@ -4895,3 +4895,9 @@ Chromium 在两个测试项目同时存在待办时，确认总览按项目显�
 方案入口浏览器验证完成。Chromium 从「设计辅助」打开已有方案，点击「用此方案创建交接任务」，确认表单预选原方案。创建任务后发布 r2，导出的任务包仍绑定 r1。双项目待办、PNG/JPEG、测试签字和重启读回继续通过。截图见 .project-local/runs/hfkIxaRt/restart.png。
 
 固定修订任务创建前验证项目对应关系和指定修订可读性，拒绝请求不写入任务。设计闭环测试 17 项通过。当前工作树的 Chromium 集成复验通过，重启截图见 .project-local/runs/hfzoS8q7/restart.png。同一测试库的业务门实测 REFUSED（无 live 任务、具名阻断仍在），输出见同目录 acceptance-gate.json。
+
+### 15.73 工作台全量收据的首轮失败与登记修复
+
+干净提交 a08d875 的首轮全量结果为 667 passed、3 subtests passed、8 failed、6 errors。跟踪字节未变，两来源摘要与基线一致。原始收据见 .project-local/runs/workbench-final-a08d875/CLOSURE-STATE.json，本次失败收据不改绑登记。
+
+故障涉及三处：返工后的样式和图像资产模块仍被历史登记作原件唯一去向，工作台重建产物登记仍引用旧摘要，顶层入口的 Git 跟踪计数在新增文件提交后过时。将两份旧提交中与来源摘要完全一致的原件归入本仓历史区并重建来源覆盖，刷新重建产物的期望摘要，在 Git 索引包含新增文件后重算入口数据。
