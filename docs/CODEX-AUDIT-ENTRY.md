@@ -4901,3 +4901,7 @@ Chromium 在两个测试项目同时存在待办时，确认总览按项目显�
 干净提交 a08d875 的首轮全量结果为 667 passed、3 subtests passed、8 failed、6 errors。跟踪字节未变，两来源摘要与基线一致。原始收据见 .project-local/runs/workbench-final-a08d875/CLOSURE-STATE.json，本次失败收据不改绑登记。
 
 故障涉及三处：返工后的样式和图像资产模块仍被历史登记作原件唯一去向，工作台重建产物登记仍引用旧摘要，顶层入口的 Git 跟踪计数在新增文件提交后过时。将两份旧提交中与来源摘要完全一致的原件归入本仓历史区并重建来源覆盖，刷新重建产物的期望摘要，在 Git 索引包含新增文件后重算入口数据。
+
+### 15.74 工作台全量通过并绑定正式收据
+
+Windows 正式测量覆盖干净提交 37adb870c6f9c2e2beb5bdc5e7a55838e2cf789e。完整 tests/unified tests/legacy 得到 681 passed、3 subtests passed，0 失败、错误、跳过或筛除。测量期间跟踪字节未动，两来源仓摘要与基线一致。原始收据与日志在 .project-local/runs/workbench-final-37adb87；改绑的正式收据见 receipt-archive/CLOSURE-STATE-e1a1cad2ff322211.json。业务验收门仍为 REFUSED。
