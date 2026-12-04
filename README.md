@@ -1,12 +1,10 @@
 # AIWORKLAB / AI-WORK-LAB
 
-> **WORK-LAB + DESIGN-LAB 已合并为本项目 AIWORKLAB / AI-WORK-LAB。**
-> 当前状态、能力、迁移去向与未完成项**只有一个入口**：
+> 当前状态、能力和未完成项**只有一个入口**：
 > **[PROJECT_CURRENT.md](PROJECT_CURRENT.md)** — 先读它，再读其他任何文件。
 > 项目级执行规则见 [AGENTS.md](AGENTS.md)，执行边界与授权沿革见 [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md)。
 
-本仓库是本地融合后端：统一信封 + 统一存储 + 只读验收门，把 WORK-LAB 的工作循环与 DESIGN-LAB
-的专业视觉智能接在同一套对象和合同上。现有工作台提供设计任务的人工交接入口。
+AIWORKLAB 是本地个人 AI 工作台。设计与维护工作流合并在同一工作区，可交接材料、回收结果、评阅版本并保存验收证据。
 
 ## 五分钟跑起来（本地，不联网）
 
@@ -33,7 +31,7 @@ Windows 上本仓自带解释器在 `.venv\Scripts\python.exe`；把它替换掉
 
 ### 打开任务交接工作台
 
-在仓库根目录运行以下 PowerShell 命令，打开启动输出中 `workbench` 给出的本机地址。
+在仓库根目录运行以下 PowerShell 命令，打开启动输出中 `workbench` 给出的本机地址，进入 AIWORKLAB 总览。从总览可新建设计任务或维护任务，侧栏的「任务交接」可打开已有项目与任务。
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend --init
@@ -51,6 +49,22 @@ $resultId = Read-Host '结果编号'
 .\.venv\Scripts\python.exe scripts/human_approval.py --store (Join-Path $approvalRoot 'unified.sqlite3') --ledger (Join-Path $approvalRoot 'human-approvals.json') --result-id $resultId
 ```
 
+### 维护任务交接
+
+从总览的「工作与维护记录」打开任务，或选择本机工作项目创建维护任务。填写复现材料和验收要求后，可单独下载任务说明。生成并下载维护任务包后，填入已获本机授权的编号。实际交出任务包后，登记与执行者约定的目标版本。
+
+收到维护结果 JSON 后导入并运行技术核验。任务页保留每次核验及证据，重新打开后可以再次下载原任务包。
+
+### 查看用量估价
+
+在所选工作区的 `.project-local/ai-work-lab/observer-pricing.json` 保存报价清单，文件内容为 JSON 数组。每项填写 `provider`、`model`、`source`、`observed_at`、`valid_until` 和 `billing`。提供方和模型须与用量样本完全一致，同一组合只填一项，时间须为带时区的 ISO 8601 时间。按量报价使用 `billing: "metered"`，并填写三字母 `currency` 和每百万 token 的 `input_per_million`、`output_per_million`。订阅报价使用 `billing: "subscription"`。
+
+在总览点「读取用量估价」。金额只采用报价有效期内可核实的输入和输出用量。报价到期、订阅计费或样本覆盖不全时，界面显示对应状态。
+
+Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow-envelope`。提供已登记证据目录内的文件绝对路径 `handle` 和预期 `expectedDigest`，即可读回小于等于 64 KiB 的工作流证据封套摘要。返回的状态和等级来自封套声明，引用的产物仍需逐件核验。
+
+在工作台证据页点「读取能力探测记录」，可查看本工作区的探测结果、时间和候选版本。当前资格由能力目录结合有效期、数据来源和授权判断。
+
 ## 权威在哪里（不要在这里找状态）
 
 | 想知道 | 去看 |
@@ -58,24 +72,20 @@ $resultId = Read-Host '结果编号'
 | 现在成立什么、还差什么 | [PROJECT_CURRENT.md](PROJECT_CURRENT.md) |
 | 能力族与验证状态 | `migration/capability-family-register.csv` |
 | 验收子句逐条结论 | `migration/task-acceptance.csv` |
-| 来源仓每个文件的去向 | `migration/source-coverage-work.csv`、`migration/source-coverage-design.csv` |
 | 端点面实测 | `migration/route-surface.csv` |
 | 阻断与延期 | `config/blocker-register.json`、`migration/deferral-register.json` |
 | 逐轮实测与独立复审入口 | `docs/CODEX-AUDIT-ENTRY.md` |
 
 这些表由 `scripts/` 下的 `build_…` 生成器现算，数字一律现算，不手抄。
 
-### 同一段路径文字，可能属于四个不同的根
+### 路径与数据位置
 
-融合仓里最容易被读错的东西是路径：一个不带前缀的字符串到底该在本仓磁盘上解析，还是指来源仓、
-统一归档或本机产物？逐类的解析根如下，读之前先对号，不要拿本仓的目录树去验证血统列。
+现行代码、配置和索引路径从本仓根目录解析。运行产物保存在所选工作区的 `.project-local/`。
 
 | 你读到的位置 | 它解析到哪个根 | 现在还在不在 |
 |---|---|---|
 | 正文与寄存器里的仓内路径（`backend/`、`docs/`、`scripts/`、`tests/` 等开头） | 本仓根 | 在；`scripts/check_project_current.py --check` 逐条要求存在，缺一条就红 |
-| 能力族登记的「拟模块边界」列 | **不是磁盘路径** | 那是来源任务表逐字带来的计划边界；找实现看「当前实现位置」与「验证证据」两列 |
-| 来源覆盖登记与权威索引里的来源侧路径列 | 来源仓根（WORK-LAB / DESIGN-LAB） | 只作血统；原件去向逐条见来源覆盖登记，历史区按 `<来源仓>/…` 分层。两个来源仓是否删除由 owner 决定 |
-| 归档对账登记的 `archive_path` 列 | 统一归档根（本机另一处，本轮只读） | 原件留在统一归档，已纳入本仓的正文对象及数量以 `PROJECT_CURRENT.md` 的派生块和逐条对账登记为准 |
+| 能力族登记的「拟模块边界」列 | **不是磁盘路径** | 该列描述计划边界；找实现看「当前实现位置」与「验证证据」两列 |
 | `.project-local/` 开头的产物路径 | 本机，Git 不跟踪 | 克隆里没有。被寄存器点名的那份必须留下——清理判据不是大小而是"有没有被点名"，见 `docs/CODEX-AUDIT-ENTRY.md` §15.24 第十一段 |
 
 ## 仓库布局（顶层每个目录都在这张表里，检查器会守住这条）
@@ -85,22 +95,18 @@ $resultId = Read-Host '结果编号'
 | `backend/` | 融合组合根：统一信封 + 兼容面委托 | 现行代码 |
 | `packages/` | 跨域公共合同与能力内核（`contracts` / `capabilities` 等） | 现行代码 |
 | `domains/` | 两个域的现行实现：`work/`（WORK 工作循环）与 `design/`（DESIGN 设计智能，含随包资源） | 现行代码 |
-| `design-lab/` | DESIGN-LAB 时期的 `config/` 与合同文件（含重建模型注册表等运行期读取的配置），不是整仓副本 | 现行配置，历史外形 |
+| `design-lab/` | 设计域配置、合同与安装所需资源 | 现行配置 |
 | `integrations/` | 外部工具与宿主 Adapter 的连接面 | 现行代码 |
-| `apps/` | `workbench` 兼容壳与品牌件（STITCH 前端**未做**） | 现行代码（壳） |
+| `apps/` | AIWORKLAB 工作台与前端构建产物 | 现行代码 |
 | `scripts/` | 生成器、验收门、探测、隔离安装、顶层防漂移检查 | 现行代码 |
 | `config/` | 阻断登记、适配器注册表等机器可读配置 | 现行配置 |
 | `tests/` | 统一面套件 `tests/unified` 与迁移来的一般回归 `tests/legacy` | 现行测试 |
-| `migration/` | 全部去向/验收/能力/路由寄存器（由生成器写，不手改） | 登记 |
+| `migration/` | 验收、能力、路由登记和退役记录 | 登记 |
 | `research/` | 迁入的研究资料与 `RESEARCH-INPUTS.json` 合同 | 登记资料 |
-| `docs/` | 审计入口、当前状态、`authority-202610/` 置顶原件、`history/` 历史与归档区 | 文档 |
+| `docs/` | 审计入口、当前状态、`history/` 历史与归档区 | 文档 |
 | `vendor/` | 随包第三方件 | 惰性第三方 |
 | `workspace/` | 运行期工作区（被 Git 忽略，本机数据） | 运行产物 |
-| `AI-WORK-LAB_HANDOFF_20261029/` | 本轮任务包原件（逐字节入仓、逐份摘要登记） | 历史原件 |
-
-一条口径：`docs/history/sources-20261101/` 与 `docs/authority-202610/` 里的是**来源仓历史原件**，
-按字节保真保存——不补 SPDX 头、不改行尾、不重排内容；本仓自研代码（`backend/` `packages/`
-`domains/` `integrations/` `apps/` `scripts/` `tests/` `config/`）才要求 SPDX 头。
+| `AI-WORK-LAB_HANDOFF_20261029/` | 项目内验收与追溯基线 | 保留生成器读取的定义和对应证据 |
 
 ## 边界（如实，不夸大）
 
@@ -108,4 +114,3 @@ $resultId = Read-Host '结果编号'
 - 真实宿主写入、模型推理、真实私有数据迁移、真人专业验收签字仍是 `NOT_RUN`，
   按 `docs/CODEX-AUDIT-ENTRY.md` §5 与 `migration/deferral-register.json` 记录，不拿合成回执冒充。
 - 命令、日志、数据库与临时夹具只落 `.project-local/`（Git 不跟踪）。
-- `D:\All projects\Project Archiving` 是统一归档原件，**只读**；不向归档反向清理。

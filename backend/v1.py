@@ -59,6 +59,7 @@ from backend.core import binding as binding_rules
 from backend.core import origins as origin_rules
 from backend.core import refs as ref_rules
 from backend.core.capabilities import CATALOG_SPEC, derive_catalog
+from backend.core.design_modes import MODE_SEMANTICS, stage_approval_subject
 from backend.core.human_gate import ApprovalLedger, ApprovalError, validate_human_ref
 from backend.core.qualifications import (CONNECTION_STATES, QualificationLedger,
                                          candidate_version, derive)
@@ -67,8 +68,11 @@ from backend.core.unified_store import (ATTEMPT_STATES, TASK_LIFECYCLE, TASK_KIN
 from backend.core.workpacks import WorkPacks, WorkPackError
 
 
+from design_lab.assurance import AssuranceError, quality_scoring
+from design_lab.design_commands import validate_handoff_commands
 from design_lab.http_service import RequestError
 from design_lab.image_assets import ImageAssets
+from design_lab.project_state import TRANSITIONS, validate_handoff_state
 
 #: Where a file reference in a result is allowed to resolve. The workspace's own
 #: local root and its ``exports`` directory — never an arbitrary absolute path
@@ -161,6 +165,8 @@ def _routes():
         Route("GET", "/api/v1/health", "_v1_health", exact=True),
         Route("GET", "/api/v1/projects", "_v1_list_projects", exact=True),
         Route("POST", "/api/v1/projects", "_v1_create_project", exact=True),
+        Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/design-state", "_v1_design_state"),
+        Route("POST", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/design-state", "_v1_update_design_state"),
         Route("GET", "/api/v1/capabilities", "_v1_capabilities", exact=True),
         Route("GET", "/api/v1/qualification-evidence", "_v1_qualification_evidence", exact=True),
         Route("GET", "/api/v1/connections", "_v1_connections", exact=True),
@@ -171,7 +177,7 @@ def _routes():
         Route("GET", "/api/v1/tasks/" + TASK_ID_PATTERN, "_v1_get_task"),
         Route("GET", "/api/v1/tasks/" + TASK_ID_PATTERN + "/completion", "_v1_task_completion"),
         Route("POST", "/api/v1/tasks/" + TASK_ID_PATTERN + "/attempts", "_v1_create_attempt"),
-        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN, "_v1_get_attempt"),
+        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN, "_v1_get_attempt", path_only=True),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/pack", "_v1_build_pack"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/approval", "_v1_approve"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/handoff-declarations",
@@ -440,6 +446,83 @@ class V1API:
             "design_runtime": design_projects,
         })
 
+    def _v1_design_state(self, handler, match):
+        handler.guard()
+        project = self.unified.get_project(match[1])
+        if project is None or project["source"] != "design":
+            _reject(404, "DESIGN_PROJECT_NOT_FOUND")
+        state = self.unified.get_design_project_state(project["project_id"])
+        return handler.send_json(200, {
+            "state": state, "allowed_transitions": sorted(TRANSITIONS[state["stage"] if state else "draft"]),
+            "modes": MODE_SEMANTICS,
+        })
+
+    def _v1_update_design_state(self, handler, match):
+        handler.guard()
+        project = self.unified.get_project(match[1])
+        if project is None or project["source"] != "design":
+            _reject(404, "DESIGN_PROJECT_NOT_FOUND")
+        value = handler.body(fields={"expected_revision", "reason"},
+                             optional={"stage", "object_refs", "user_mode", "approval_ref"}, limit=32768)
+        expected = value["expected_revision"]
+        if type(expected) is not int or not 0 <= expected < 2**53 - 1:
+            _reject(400, "DESIGN_PROJECT_STATE_REVISION_INVALID")
+        reason = _require(value, "reason", "DESIGN_PROJECT_STATE_REASON_REQUIRED").strip()
+        if not reason:
+            _reject(400, "DESIGN_PROJECT_STATE_REASON_REQUIRED")
+        state = self.unified.get_design_project_state(project["project_id"])
+        if (state["revision"] if state else 0) != expected:
+            _reject(409, "DESIGN_PROJECT_STATE_REVISION_CONFLICT")
+        state = state or {
+            "project_id": project["root_path"], "schemaVersion": "design-lab/design-project-state/v2",
+            "stage": "draft", "quality_status": "pending", "objects": {}, "history": [],
+        }
+        current_mode = state.get("user_mode", "director")
+        mode = value.get("user_mode", current_mode)
+        if not isinstance(mode, str) or mode not in MODE_SEMANTICS:
+            _reject(400, "DESIGN_PROJECT_MODE_UNKNOWN")
+        stage = value.get("stage", state["stage"])
+        refs = value.get("object_refs", {})
+        if not isinstance(refs, dict) or any(
+                not key.strip() or not isinstance(ref, str) or not ref.strip() for key, ref in refs.items()):
+            _reject(400, "DESIGN_PROJECT_STATE_OBJECT_REFS_INVALID")
+        if "stage" in value:
+            if not isinstance(stage, str) or stage not in TRANSITIONS[state["stage"]]:
+                _reject(400, "DESIGN_PROJECT_STATE_TRANSITION_INVALID")
+            approval_id = None
+            gated = set(MODE_SEMANTICS[current_mode]["human_approval_points"])
+            gated.update(MODE_SEMANTICS[mode]["human_approval_points"])
+            if stage in gated:
+                if not expected or refs or mode != current_mode:
+                    _reject(409, "DESIGN_STAGE_REVIEW_REQUIRES_SAVED_STATE")
+                approval_id = _require(value, "approval_ref", "DESIGN_STAGE_APPROVAL_REQUIRED")
+                result_id, fingerprint = stage_approval_subject(project["project_id"], state, stage)
+                try:
+                    approval = self.approvals.resolve(approval_id, result_id=result_id,
+                                                      subject_fingerprint=fingerprint)
+                except ApprovalError as exc:
+                    _reject(409, str(exc).split(" ")[0])
+                if approval.get("scope") != "design-stage" or approval.get("data_origin") != project["data_origin"]:
+                    _reject(409, "DESIGN_STAGE_APPROVAL_SCOPE_OR_ORIGIN_MISMATCH")
+            state["history"].append({"at": _now(), "from_stage": state["stage"],
+                                     "to_stage": stage, "reason": reason, "by": "local-user",
+                                     **({"approval_ref": approval_id} if approval_id else {})})
+            state["stage"] = stage
+        elif expected and mode == current_mode and all(state["objects"].get(key) == ref for key, ref in refs.items()):
+            _reject(400, "DESIGN_PROJECT_STATE_CHANGE_REQUIRED")
+        state["objects"].update(refs)
+        state["user_mode"] = mode
+        state["revision"] = expected + 1
+        try:
+            validate_handoff_state(state, project["root_path"])
+        except ValueError as exc:
+            _reject(400, str(exc))
+        try:
+            self.unified.save_design_project_state(project["project_id"], state, expected)
+        except StoreError as exc:
+            _reject(409, str(exc))
+        return handler.send_json(201, {"state": state, "allowed_transitions": sorted(TRANSITIONS[stage]), "modes": MODE_SEMANTICS})
+
     def _v1_create_project(self, handler, match):
         handler.guard()
         value = handler.body(fields={"name", "source"}, optional={"root_path", "data_origin"},
@@ -656,6 +739,33 @@ class V1API:
             _reject(400, "TASK_ACCEPTANCE_NOT_OBJECT")
         acceptance = acceptance if isinstance(acceptance, dict) else {}
         professional_required = _professional_required(value, acceptance)
+        if kind == "design" and project["source"] == "design" and "design_project_state" not in acceptance:
+            state = self.unified.get_design_project_state(project_id)
+            if state is not None:
+                acceptance["design_project_state"] = state
+        if "design_project_state" in acceptance:
+            if kind != "design" or project["source"] != "design":
+                _reject(400, "DESIGN_PROJECT_STATE_REQUIRES_DESIGN_PROJECT")
+            try:
+                validate_handoff_state(acceptance["design_project_state"], project["root_path"])
+            except ValueError as exc:
+                _reject(400, str(exc))
+        if "design_commands" in acceptance:
+            if kind != "design" or project["source"] != "design":
+                _reject(400, "DESIGN_COMMANDS_REQUIRE_DESIGN_PROJECT")
+            try:
+                validate_handoff_commands(acceptance["design_commands"], project["root_path"])
+            except ValueError as exc:
+                _reject(400, str(exc))
+        if "quality_scoring_policy" in acceptance:
+            if kind != "design" or not professional_required:
+                _reject(400, "QUALITY_SCORING_REQUIRES_PROFESSIONAL_DESIGN_REVIEW")
+            try:
+                assessment = quality_scoring.evaluate({}, acceptance["quality_scoring_policy"], [])
+            except AssuranceError:
+                _reject(400, "QUALITY_SCORING_POLICY_INVALID")
+            if "NO_POSITIVE_DIMENSION_WEIGHT" in assessment["blocking_issues"]:
+                _reject(400, "QUALITY_SCORING_POLICY_INVALID")
         declared = acceptance.get("data_origin", "live")
         try:
             origin_rules.check(declared)
@@ -743,6 +853,20 @@ class V1API:
     def _v1_get_attempt(self, handler, match):
         handler.guard()
         attempt = self._attempt_or_404(match[1])
+        query = _query_pairs(handler)
+        if query and query != [("view", "manual-pack")]:
+            _reject(400, "ATTEMPT_VIEW_UNKNOWN")
+        if query:
+            reference = attempt.get("pack_ref") or {}
+            if not attempt["pack_plan_id"] or reference.get("flavor") != "work_repair_pack":
+                _reject(409, "ATTEMPT_HAS_NO_MANUAL_WORK_PACK")
+            try:
+                pack = self.work.manual_pack_readback(attempt["pack_plan_id"])
+            except (WorkPackError, ValueError) as exc:
+                _reject(409, str(exc).split(" ")[0])
+            if _sha256_text(pack["handoff_text"]) != reference.get("body_sha256"):
+                _reject(409, "WORK_PACK_HANDOFF_DIGEST_MISMATCH")
+            return handler.send_json(200, pack)
         attempt["results"] = self.unified.list_results(attempt_id=attempt["attempt_id"])
         return handler.send_json(200, attempt)
 
@@ -1066,9 +1190,23 @@ class V1API:
             origin_chain=origin_chain, digest_vocabulary=DIGEST_V2)
         attempt = self.unified.update_attempt(attempt["attempt_id"],
                                               execution_state="RESULT_RECEIVED")
-        return handler.send_json(201, {"result": result, "attempt": attempt,
-                                       "staleness": binding_rules.staleness_assessment(
-                                           result_doc, facts)})
+        response = {"result": result, "attempt": attempt,
+                    "staleness": binding_rules.staleness_assessment(result_doc, facts)}
+        state = task["acceptance"].get("design_project_state")
+        mode_name = state.get("user_mode") if isinstance(state, dict) else None
+        mode = MODE_SEMANTICS.get(mode_name, {}) if isinstance(mode_name, str) else {}
+        if task["kind"] == "design" and mode.get("auto_quality_gate"):
+            try:
+                verification = self._record_technical(result, attempt, task, automatic=True)
+            except (OSError, ValueError, RuntimeError):
+                # The artifact is already recorded. Keep its import receipt and
+                # leave technical verification available for a manual retry.
+                response["automatic_technical"] = {"status": "RETRY_REQUIRED"}
+            else:
+                response["automatic_technical"] = {"status": "RECORDED", "verification": verification}
+                response["task_lifecycle_after"] = self._maybe_complete(task, result)
+                response["result"] = self.unified.get_result(result["result_id"])
+        return handler.send_json(201, response)
 
     def _result_problems(self, result_doc, task, attempt, facts):
         """The shared half plus each domain's own validator. Ordered, all collected."""
@@ -1116,15 +1254,8 @@ class V1API:
         attempt = self.unified.get_attempt(result["attempt_id"])
         task = self.unified.get_task(result["task_id"])
         if axis == "technical":
-            outcome, detail, evidence, checks, validity = self._technical_verification(
-                result, attempt, task)
-            verification = self.unified.record_verification(
-                result_id=result["result_id"], axis="technical", outcome=outcome,
-                subject_fingerprint=result["content_sha256"],
-                command_ref="backend.v1 technical rules + migrated verify_repair_record",
-                evidence_refs=evidence, detail=detail, checks=checks,
-                current_validity=validity, candidate_version=self.candidate()["digest"],
-                data_origin=result["data_origin"])
+            verification = self._record_technical(result, attempt, task)
+            outcome = verification["outcome"]
             # a PASS closes the work record with the verdict's own evidence; a FAIL
             # leaves it open — the retry path is a new attempt with a new pack
             if outcome == "PASS" and attempt["pack_plan_id"]:
@@ -1195,6 +1326,25 @@ class V1API:
         except ApprovalError as exc:
             _reject(409, str(exc).split(" ")[0])
             return
+        scoring = {}
+        if "quality_scoring_policy" in task["acceptance"]:
+            policy = task["acceptance"]["quality_scoring_policy"]
+            try:
+                signed = json.loads(approval["statement"])
+                scores, note, blockers = signed["scores"], signed["note"], signed["blockers"]
+            except (ValueError, KeyError, TypeError):
+                _reject(422, "QUALITY_SCORING_SIGNED_STATEMENT_INVALID")
+            if (not isinstance(scores, dict)
+                    or scores.keys() != {item["id"] for item in policy["dimensions"]}
+                    or not isinstance(note, str) or not note.strip()):
+                _reject(422, "QUALITY_SCORING_SIGNED_DIMENSIONS_REQUIRED")
+            try:
+                assessment = quality_scoring.evaluate(scores, policy, blockers)
+            except AssuranceError:
+                _reject(422, "QUALITY_SCORING_SIGNED_STATEMENT_INVALID")
+            if assessment["decision"] != "pass":
+                _reject(422, "QUALITY_SCORING_DID_NOT_PASS")
+            scoring["quality_scoring"] = assessment
         effective = origin_rules.combine(approval["data_origin"], result["data_origin"])
         verification = self.unified.record_verification(
             result_id=result["result_id"], axis="professional", outcome="PASS",
@@ -1204,9 +1354,20 @@ class V1API:
             evidence_refs=["approval:" + approval["approval_id"]],
             detail=approval["statement"], data_origin=effective,
             checks={"approval_resolved": True, "approval_origin": approval["data_origin"],
-                    "identity_state": approval["identity_state"]})
+                    "identity_state": approval["identity_state"], **scoring})
         state = self._maybe_complete(task, result)
         return handler.send_json(201, {**verification, "task_lifecycle_after": state})
+
+    def _record_technical(self, result, attempt, task, *, automatic=False):
+        outcome, detail, evidence, checks, validity = self._technical_verification(result, attempt, task)
+        return self.unified.record_verification(
+            result_id=result["result_id"], axis="technical", outcome=outcome,
+            subject_fingerprint=result["content_sha256"],
+            command_ref="backend.v1 technical rules + migrated verify_repair_record",
+            evidence_refs=evidence, detail=detail,
+            checks={**checks, "automatic_technical": True} if automatic else checks,
+            current_validity=validity, candidate_version=self.candidate()["digest"],
+            data_origin=result["data_origin"])
 
     def _technical_verification(self, result, attempt, task):
         """(outcome, detail, evidence, checks, current_validity).
@@ -1559,6 +1720,10 @@ class V1API:
         from backend.core import work_surfaces
         handler.guard()
         params = self._query_params(handler)
+        view = params.get("view")
+        if view not in (None, "workflow-envelope"):
+            _reject(400, "EVIDENCE_RANGE_VIEW_UNKNOWN")
+            return
         try:
             offset = int(params["offset"]) if "offset" in params else 0
             limit = int(params["limit"]) if "limit" in params else 4096
@@ -1571,7 +1736,7 @@ class V1API:
         # forwards the raw value; the two surfaces of one reader now agree.
         return work_surfaces.observer_evidence_range(
             self, handler, handle=params.get("handle", ""), offset=offset, limit=limit,
-            expected_digest=params.get("expectedDigest"))
+            expected_digest=params.get("expectedDigest"), envelope=view == "workflow-envelope")
 
     def _work_observer_events(self, handler, match):
         from backend.core import work_surfaces

@@ -53,21 +53,21 @@ PROPOSALS = {
         "UNREGISTERED_TARGET_PATH_PRESENT",
         "domains/design/design_lab/readiness/__init__.py::#Module boundary:"),
     ("design", "design-lab/scripts/resolve_open_design_locator.py"): (
-        "UNREGISTERED_DEV_TOOLING", "migration/source-coverage-design.csv::#design,design-lab/scripts/resolve_open_design_locator.py"),
+        "UNREGISTERED_DEV_TOOLING", "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（design · design-lab/scripts/resolve_open_design_locator.py）"),
     ("design", "scripts/amend_source_lock_presence.py"): (
         "UNREGISTERED_DEV_TOOLING", "AGENTS.md::#| 迁移脚本与台账 |"),
     ("design", "scripts/archive_records.py"): (
         "UNREGISTERED_DEV_TOOLING", "scripts/build_source_coverage.py::archive_ledger"),
     ("design", "scripts/collect_design_capability_candidates.py"): (
-        "UNREGISTERED_DEV_TOOLING", "migration/source-coverage-design.csv::#design,scripts/collect_design_capability_candidates.py"),
+        "UNREGISTERED_DEV_TOOLING", "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（design · scripts/collect_design_capability_candidates.py）"),
     ("design", "scripts/deepseek_test_gate_report.py"): (
-        "UNREGISTERED_DEV_TOOLING", "migration/source-coverage-design.csv::#design,scripts/deepseek_test_gate_report.py"),
+        "UNREGISTERED_DEV_TOOLING", "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（design · scripts/deepseek_test_gate_report.py）"),
     ("design", "scripts/generate_current_reports.py"): (
         "UNREGISTERED_DEV_TOOLING", "AGENTS.md::#- **数字不手抄。**"),
     ("design", "scripts/run_python_tests.py"): (
         "UNREGISTERED_DEV_TOOLING", "AGENTS.md::#| **任何一次删改测试** |"),
     ("work", "apps/observer/scripts/u19_webview_e2e.py"): (
-        "UNREGISTERED_DEV_TOOLING", "migration/source-coverage-work.csv::#work,apps/observer/scripts/u19_webview_e2e.py"),
+        "UNREGISTERED_DEV_TOOLING", "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（work · apps/observer/scripts/u19_webview_e2e.py）"),
     ("work", "apps/observer/scripts/usage_rollup.py"): (
         "UNREGISTERED_TARGET_PATH_PRESENT",
         "domains/work/workflow_core/canonical_store.py::#def projection(self)"),
@@ -94,9 +94,9 @@ PROPOSALS = {
         "UNREGISTERED_EXCLUDED_CAPABILITY",
         "scripts/build_requirement_traceability.py::requirement_claims"),
     ("work", "scripts/audit/text_legibility_via_cdp.py"): (
-        "UNREGISTERED_DEV_TOOLING", "migration/source-coverage-work.csv::#work,scripts/audit/text_legibility_via_cdp.py"),
+        "UNREGISTERED_DEV_TOOLING", "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（work · scripts/audit/text_legibility_via_cdp.py）"),
     ("work", "scripts/audit/topbar_geometry_via_cdp.py"): (
-        "UNREGISTERED_DEV_TOOLING", "migration/source-coverage-work.csv::#work,scripts/audit/topbar_geometry_via_cdp.py"),
+        "UNREGISTERED_DEV_TOOLING", "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（work · scripts/audit/topbar_geometry_via_cdp.py）"),
     ("work", "scripts/maintenance/absorb_local_assets.py"): (
         "UNREGISTERED_DEV_TOOLING", "PROJECT_CURRENT.md::#与两个原仓的切割已完成"),
     ("work", "scripts/maintenance/converge_u02_runtime_paths.py"): (
@@ -218,12 +218,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     check = "--check" in arguments
     register = json.loads((ROOT / "config/blocker-register.json").read_text(encoding="utf-8-sig"))
-    item = next(i for i in register["items"] if i["id"] == "L10#0")
-    pending = [(row["repo"], row["path"], row["source_sha256"]) for row in item["owner_queue"]]
+    item = next((i for i in register["items"] if i["id"] == "L10#0"), {})
+    pending = [(row["repo"], row["path"], row["source_sha256"]) for row in item.get("owner_queue", [])]
 
+    existing = json.loads(OUT.read_text(encoding="utf-8-sig"))["rows"] if OUT.is_file() else []
+    pending_identities = set(pending)
+    stale_queue = [f"{row['repo']}|{row['path']}" for row in existing
+                   if row.get("decided_by") and
+                   (row["repo"], row["path"], row["source_sha256"]) in pending_identities]
+    if stale_queue:
+        print(json.dumps(dict(error="OWNER_QUEUE_STALE_FOR_RECORDED_DECISIONS",
+                              refresh=["build_source_coverage.py", "build_blocker_register.py"],
+                              recorded=stale_queue), ensure_ascii=False))
+        return 1
+    pending_keys = {(repo, path) for repo, path, _ in pending}
+    decided = {(row["repo"], row["path"]): row for row in existing
+               if row.get("decided_by") and (row["repo"], row["path"]) not in pending_keys}
     unproposed = [f"{repo}|{path}" for repo, path, _ in pending if (repo, path) not in PROPOSALS]
     stale = [f"{repo}|{path}" for repo, path in PROPOSALS
-             if (repo, path) not in {(r, p) for r, p, _ in pending}]
+             if (repo, path) not in pending_keys and (repo, path) not in decided]
     if unproposed or stale:
         print(json.dumps(dict(error="PROPOSAL_SET_DOES_NOT_MATCH_THE_PENDING_ROWS",
                               without_proposal=unproposed, no_longer_pending=stale),
@@ -240,6 +253,12 @@ def main(argv: list[str] | None = None) -> int:
                          decided_by=None,
                          note="执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；"
                               "锚找到唯一一行不等于语义等价，那一步由具名真人判"))
+    for row in decided.values():
+        rows.append({**row, "cite_check": for_persistence(check_cite(row["authority"]))})
+    if decided:
+        # Keep a stable order even when a decision moves out of the pending queue.
+        order = {key: number for number, key in enumerate(PROPOSALS)}
+        rows.sort(key=lambda row: order.get((row["repo"], row["path"]), len(order)))
     unresolved = [row["authority"] for row in rows if not cite_resolves(row["cite_check"])]
     document = dict(
         schema_version="awl/unregistered-adjudications/v1",

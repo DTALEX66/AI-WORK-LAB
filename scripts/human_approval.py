@@ -30,6 +30,8 @@ for entry in (str(TARGET_ROOT), str(TARGET_ROOT / "domains" / "design")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+from backend.core.design_modes import MODE_SEMANTICS, stage_approval_subject  # noqa: E402
+from design_lab.project_state import TRANSITIONS  # noqa: E402
 from backend.core.human_gate import ApprovalError, ApprovalLedger, mint_interactively  # noqa: E402
 from backend.core.unified_store import UnifiedStore  # noqa: E402
 
@@ -46,37 +48,59 @@ def main(argv: list[str] | None = None) -> int:
                         help="unified store to read the result's digest from (opened read-only)")
     parser.add_argument("--ledger", required=True, type=Path,
                         help="human-approval ledger file to append")
-    parser.add_argument("--result-id", required=True, help="the result this approval accepts")
+    subject = parser.add_mutually_exclusive_group(required=True)
+    subject.add_argument("--result-id", help="the imported result this approval accepts")
+    subject.add_argument("--design-project-id", help="the unified design project whose current revision is reviewed")
+    parser.add_argument("--target-stage", choices=tuple(TRANSITIONS),
+                        help="destination stage with a human review requirement")
     parser.add_argument("--allow-non-interactive", action="store_true",
                         help="test fixture only: records data_origin=test and reads stdin once")
     parser.add_argument("--verifier", help="with --allow-non-interactive: human:<name>")
     parser.add_argument("--statement", help="with --allow-non-interactive: what was accepted")
     args = parser.parse_args(argv)
+    if bool(args.design_project_id) != bool(args.target_stage):
+        parser.error("--design-project-id requires --target-stage and vice versa")
 
     if not args.store.is_file():
         print("STORE_MISSING " + str(args.store), file=sys.stderr)
         return 2
     store = UnifiedStore.open_readonly(args.store)
     try:
-        result = store.get_result(args.result_id)
+        if args.design_project_id:
+            project = store.get_project(args.design_project_id)
+            state = store.get_design_project_state(args.design_project_id) if project and project["source"] == "design" else None
+            if not state or args.target_stage not in TRANSITIONS[state["stage"]]:
+                print("DESIGN_STAGE_REVIEW_SUBJECT_UNAVAILABLE", file=sys.stderr)
+                return 2
+            points = MODE_SEMANTICS[state.get("user_mode", "director")]["human_approval_points"]
+            if args.target_stage not in points:
+                print("DESIGN_STAGE_REVIEW_NOT_REQUIRED", file=sys.stderr)
+                return 2
+            result_id, fingerprint = stage_approval_subject(args.design_project_id, state, args.target_stage)
+            scope = "design-stage"
+            print(f"项目阶段审核：{project['display_name']} · r{state['revision']} · "
+                  f"{state['stage']} → {args.target_stage}")
+            print(f"对象引用：{state['objects']}")
+        else:
+            result = store.get_result(args.result_id)
+            if result is None:
+                print("RESULT_NOT_FOUND " + repr(args.result_id), file=sys.stderr)
+                return 2
+            if not result["verifications"]:
+                print("RESULT_NOT_VERIFIED " + repr(args.result_id), file=sys.stderr)
+                return 2
+            result_id, fingerprint = result["result_id"], result["content_sha256"]
+            scope = "professional"
     finally:
         store.close()
-    if result is None:
-        print("RESULT_NOT_FOUND " + repr(args.result_id)
-              + " — approve a result the store actually carries", file=sys.stderr)
-        return 2
-    if not result["verifications"]:
-        print("RESULT_NOT_VERIFIED " + repr(args.result_id)
-              + " — a professional approval is given over an imported result", file=sys.stderr)
-        return 2
     ledger = ApprovalLedger(args.ledger)
     reader = None
     if args.allow_non_interactive and args.verifier and args.statement:
         lines = iter((args.verifier, args.statement))
         reader = lambda _prompt: next(lines)  # noqa: E731 - fixed two-field fixture input
     try:
-        row = mint_interactively(ledger, result_id=result["result_id"],
-                                 subject_fingerprint=result["content_sha256"],
+        row = mint_interactively(ledger, result_id=result_id,
+                                 subject_fingerprint=fingerprint, scope=scope,
                                  prompt_reader=reader,
                                  require_tty=not args.allow_non_interactive)
     except (ApprovalError, StopIteration) as exc:
@@ -88,6 +112,9 @@ def main(argv: list[str] | None = None) -> int:
     print("VERIFIER        " + row["verifier_ref"])
     print("DATA_ORIGIN     " + row["data_origin"])
     print("IDENTITY_STATE  " + row["identity_state"])
+    if scope == "design-stage":
+        print("Submit this approval_ref with expected_revision and stage to the design-state endpoint.")
+        return 0
     print("Now submit the verdict with POST /api/v1/results/<id>/verifications "
           "{axis: professional, professional_verdict: PASS, approval_ref: "
           + row["approval_id"] + "}")

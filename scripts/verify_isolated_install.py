@@ -155,7 +155,7 @@ SWEEP_GET_ROUTES = (
     "/api/domains",                      # 13 domain packs through repo_resource
     "/api/capabilities",                 # design capability projection
     "/api/environment",                  # path/roots diagnostics
-    "/api/automation-connectors",        # resources/repo/integrations + docs manifest
+    "/api/automation-connectors",        # project-local adapter and connector evidence resources
     "/api/projects",                     # project list envelope + contract
     "/api/target-profiles",              # config/target-profiles.json seeds
     "/api/knowledge-entries/search?q=font",

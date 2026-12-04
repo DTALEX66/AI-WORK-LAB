@@ -46,6 +46,11 @@
       "citing": "docs/CODEX-AUDIT-ENTRY.md",
       "cite": "tests/conftest.py::build_server",
       "why": "§15.38 与 §15.46 引用这个锚点是在**叙述当初写错的出处**（真正的定义在 backend/app.py 的 build_server），不是让读者去 conftest 里找实现；审计史 append-only，已提交的读数不回改。"
+    },
+    {
+      "citing": "docs/CODEX-AUDIT-ENTRY.md",
+      "cite": "scripts/build_task_acceptance_register.py::_coverage_shape",
+      "why": "历史审计引用当时仅输出覆盖读数的函数。来源裁决接入后由同文件的 _coverage_claim 同时输出覆盖读数和验收状态，历史记录保留原字节。"
     }
   ]
 }

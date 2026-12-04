@@ -71,7 +71,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
-import source_roots  # noqa: E402  the one place roots outside this checkout are resolved
 DESIGN_PACKAGE_ROOT = REPO_ROOT / "domains" / "design"
 if str(DESIGN_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(DESIGN_PACKAGE_ROOT))
@@ -157,18 +156,10 @@ def protected_reason(candidate: Path) -> str | None:
     for segment, who in PROTECTED_NAME_SEGMENTS:
         if segment in folded:
             return f"{segment.strip('/')} belongs to {who}"
-    for repo in (source_roots.work_root(), source_roots.design_root()):
-        try:
-            if not repo.exists():
-                continue
-            resolved = repo.resolve()
-            if folded == _fold(resolved).rstrip("/"):
-                return (f"{repo} is a source repository: read-only for every agent, and its "
-                        "runtime stores are real user data")
-            if folded.startswith(_fold(resolved)):
-                return f"inside the source repository {repo}, which is read-only here"
-        except OSError:
-            continue
+    if (folded.startswith(_fold(REPO_ROOT.parent))
+            and not folded.startswith(_fold(REPO_ROOT))
+            and folded != _fold(REPO_ROOT).rstrip("/")):
+        return "a neighbouring project or shared storage is outside AIWORKLAB's fixture boundary"
     try:
         home = Path.home().resolve()
     except OSError:

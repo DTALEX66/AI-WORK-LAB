@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(refused.as_payload()), flush=True)
         return 2
     print(json.dumps({"status": "LISTENING", "host": "127.0.0.1", "port": httpd.server_port,
-                      **({"workbench": f"http://127.0.0.1:{httpd.server_port}/workbench#/handoffs"}
+                      **({"workbench": f"http://127.0.0.1:{httpd.server_port}/workbench#/dashboard"}
                          if args.workbench else {}),
                       "workspace": str(Path(args.workspace).resolve()),
                       "reconciled_attempts": len(context["reconciled"]),

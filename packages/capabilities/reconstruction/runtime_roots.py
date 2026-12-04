@@ -9,6 +9,7 @@ one root vocabulary.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
 
@@ -17,7 +18,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # R3-09 will expose the same package through installation, not a second resolver.
 if str(PROJECT_ROOT / 'src') not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / 'src'))
-from design_lab.runtime.paths import resolve_paths
+from design_lab.runtime.paths import PathPolicyError, resolve_paths
+
+_WORKSPACE = os.environ.get("AWL_RECONSTRUCTION_WORKSPACE")
+if _WORKSPACE is not None:
+    PROJECT_ROOT = Path(_WORKSPACE)
+    if not PROJECT_ROOT.is_absolute() or ".." in PROJECT_ROOT.parts:
+        raise PathPolicyError("AWL_RECONSTRUCTION_WORKSPACE must be an absolute project path")
 
 _PATHS = resolve_paths(project_root=PROJECT_ROOT)
 PROJECT_LOCAL_ROOT = _PATHS.local_root

@@ -432,6 +432,8 @@ def _receipt_findings(receipt, subject_sha, reader, commits):
         integrity.append(f'{DIGEST_CONFLICT}:{relative}')
     binding = basis(receipt)
     bound = receipt['subject_sha']
+    if bound != subject_sha and (binding == WORKTREE_BINDING or receipt['kind'] != 'structural'):
+        currency.append('STALE_SUBJECT_SHA')
     if binding == COMMIT_BINDING and not commits.has_commit(bound):
         integrity.append(f'SUBJECT_COMMIT_ABSENT:{bound}')
         return integrity, currency
@@ -466,8 +468,6 @@ def _receipt_findings(receipt, subject_sha, reader, commits):
             elif commits.blob(subject_sha, relative) != blob:
                 currency.append(f'MOVED_SINCE_BOUND_COMMIT:{relative}')
         else:
-            if bound != subject_sha:
-                currency.append('STALE_SUBJECT_SHA')
             if raw is None:
                 integrity.append(f'EVIDENCE_FILE_MISSING:{relative}')
             elif hashlib.sha256(raw).hexdigest() != expected:

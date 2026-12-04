@@ -7,14 +7,7 @@
 
 ## 0. 项目身份（不要重新推导这件事）
 
-WORK-LAB 与 DESIGN-LAB **已合并**为 AIWORKLAB / AI-WORK-LAB。旧名称只用于历史追溯与迁移兼容。
-
-> 警告（真实踩过的坑）：本工作区可能把 `D:\All projects\DESIGN-LAB`、`D:\All projects\WORK-LAB`
-> 作为附加目录一起挂载，于是会话会自动载入**来源仓自己的** `agents.md`。那份文件里的
-> 「唯一 integrated TaskPack」「DL-KB-01…16」「currentExecution 34 项 FROZEN_DEFERRED」
-> 「手机端是排除项」等，是**来源仓的历史规则**，不是本仓的现行派工。
-> 在本仓工作时，以本文件和 [PROJECT_CURRENT.md](PROJECT_CURRENT.md) 为准；
-> 来源仓内容只作迁移线索，不在来源仓里继续分别维护。
+AIWORKLAB / AI-WORK-LAB 是独立的融合项目。开发、运行、索引与验收从本项目入口进入。旧仓记录集中在本项目的审计历史中。
 
 ## 1. 必读顺序（按序号读，不要跳）
 
@@ -23,9 +16,7 @@ WORK-LAB 与 DESIGN-LAB **已合并**为 AIWORKLAB / AI-WORK-LAB。旧名称只�
 3. [docs/CODEX-AUDIT-ENTRY.md](docs/CODEX-AUDIT-ENTRY.md) — 独立复审入口、逐轮实测与**收回记录**。
 4. `docs/AUDIT-STATE.json` — 哪一个提交被审过、审出什么、上传事实（机器可读）。
 5. 与任务相关的**现行寄存器**（唯一维护位置见 §3），不要凭记忆报数字。
-6. 历史只通过上面的入口进：`AI-WORK-LAB_HANDOFF_20261029/`、
-   [docs/CODEX_REWORK_ITEMS_F01-F10.md](docs/CODEX_REWORK_ITEMS_F01-F10.md)、
-   `migration/source-coverage-work.csv` / `migration/source-coverage-design.csv`。
+6. 验收与追溯生成器使用本仓 `AI-WORK-LAB_HANDOFF_20261029/` 中保留的基线定义。历史查证从上述审计入口进入。
 
 任何旧任务包、旧报告、旧提示词、上一次会话的结论、分支名和提交数，**都不是 Authority**；
 它们和寄存器冲突时，一律以寄存器为准。
@@ -50,7 +41,7 @@ git status --porcelain=v1       # 保护已有改动；发现别人的未提交�
 | 项目身份与当前结论 | `PROJECT_CURRENT.md` | 引用 |
 | 能力族与验证状态 | `migration/capability-family-register.csv`（由 `scripts/build_requirement_traceability.py` 生成）。列的解析根不同：`拟模块边界` 是从来源任务表逐字带来的**计划边界**，不是本仓磁盘路径；要在磁盘上找实现，看 `当前实现位置` 与 `验证证据` 两列 | 链接 |
 | 验收子句逐条结论 | `migration/task-acceptance.csv`（`scripts/build_task_acceptance_register.py`） | 链接 |
-| 来源文件去向 | `migration/source-coverage-work.csv`、`migration/source-coverage-design.csv`（`scripts/build_source_coverage.py`）、`migration/copies.json` | 链接 |
+| 项目内复制去向及摘要 | `migration/copies.json` | 链接 |
 | 阻断与延期 | `config/blocker-register.json`（`scripts/build_blocker_register.py`）、`migration/deferral-register.json` | 链接 |
 | 端点面实测 | `migration/route-surface.csv`（`scripts/probe_full_surface.py`） | 链接 |
 | 审计项闭环与逐轮实测 | `docs/CODEX-AUDIT-ENTRY.md`（追加小节，**不改写历史**） | 追加 |
@@ -93,7 +84,7 @@ git status --porcelain=v1       # 保护已有改动；发现别人的未提交�
 
 - 本地执行为默认。提交、推送、合并、发布、远程 CI、上传数据各自需要 owner 的明确授权；
   一次授权不自动延伸到下一次。
-- 两个来源仓与本仓的 `D:\All projects\Project Archiving` 一律**只读**；不反向清理归档。
+- 已迁出的旧仓和外部归档由 owner 保管。AIWORKLAB 的维护、运行与验收入口均在本项目内。
 - 真实凭证、私有会话、原生认证库、用户作品不入 Git、不复制、不打印明文。
 - 运行产物只落 `.project-local/`（Git 不跟踪），E:/F: 盘需精确路径授权。
 - pre-push hook 不用 `--no-verify` 绕过。

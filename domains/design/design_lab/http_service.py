@@ -61,45 +61,10 @@ from .knowledge_review import KnowledgeReview, KnowledgeReviewError
 # those actions leave behind, so no page could say which host is currently held.
 from .native_runtime import NativeRuntimeError, readback as native_runtime_readback
 from .assurance.production_preflight import PreflightError, preflight_bundle
-from .governance.evidence_readback import EvidenceReadbackError, projection as evidence_projection
 from . import workbench
 
 
 #: A readback that cannot be produced is not a readback with nothing in it.
-#: The three status classes are different messages to the operator, and conflating them sends
-#: them to the wrong place:
-#:   409 -- the request is fine and the service is healthy; this checkout simply does not carry
-#:           the artifact the readback describes. In the fused candidate that is the normal
-#:           shape: DESIGN-LAB's task ledger ships as packaged source material
-#:           (``domains/design/design_lab/resources/repo/design-lab/config/…``), and reading it
-#:           as *this* checkout's ledger would pair another repository's task state with this
-#:           repository's commit -- exactly the substitution the readback refuses. A 5xx here
-#:           told a reviewer to go look for a broken store; the measured 503 on
-#:           ``GET /api/evidence-projection`` was registered as 缺陷 for that reason.
-#:   503 -- the artifact should be readable here and is not (no contract on disk, no git
-#:           subject): that is an environment the operator can repair.
-#:   500 -- code and contract have diverged, so a person must change something.
-EVIDENCE_READBACK_STATUS = {
-    'EVIDENCE_LEDGER_ABSENT': 409,
-    'EVIDENCE_CONTRACT_ABSENT': 503,
-    'EVIDENCE_SUBJECT_UNRESOLVABLE': 503,
-    'EVIDENCE_LEDGER_REJECTED': 500,
-    'EVIDENCE_CONTRACT_UNLOADABLE': 500,
-    'EVIDENCE_CONTRACT_VIOLATION': 500,
-    'EVIDENCE_PROJECTION_OVERFLOW': 500,
-}
-
-#: Named refusals carry what the refusal means, because the absence of a readback is easily
-#: misread as an absence of problems. The contract for the readback itself
-#: (``evidence-projection.schema.json``) states that an empty ``receipts`` list never means
-#: "the evidence is fine", which is why this branch answers with a refusal and a sentence
-#: instead of a 200 with an empty projection.
-EVIDENCE_REFUSAL_MEANING = {
-    'EVIDENCE_LEDGER_ABSENT':
-        '本检出没有证据账本，所以没有任何证据状态可读；这不是「全部通过」，也不是存储故障。',
-}
-
-
 class RequestError(ValueError):
     def __init__(self, status, code):
         self.status, self.code = status, code
@@ -607,18 +572,6 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
                 self.send_json(exc.status, {'error': exc.code})
             except NativeTaskError:
                 self.send_json(409, {'error':'NATIVE_TASK_REQUIRES_RECONCILIATION'})
-            except EvidenceReadbackError as exc:
-                # Carried with its detail, like the design-layer refusal below: "this checkout has no
-                # ledger" and "the readback does not satisfy its own contract" are different problems
-                # for the operator, and a bare error word would leave the reviewer with a red card and
-                # no way to tell which.
-                payload = {'error': exc.code}
-                if exc.details:
-                    payload['detail'] = exc.details[:10]
-                meaning = EVIDENCE_REFUSAL_MEANING.get(exc.code)
-                if meaning:
-                    payload['meaning'] = meaning
-                self.send_json(EVIDENCE_READBACK_STATUS.get(exc.code, 500), payload)
             except DesignLayerError as exc:
                 # Before the generic ValueError clause, and with its detail when it
                 # has one: a refused token document carries the field paths
@@ -852,7 +805,8 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # radar. It installs, qualifies and licenses nothing, and it
             # reads the committed records, never a machine-local cache.
             from .analysis.capability_library import build
-            return self.send_json(200, build())
+            from .readiness import capability_evidence
+            return self.send_json(200, {**build(), "evidenceReadiness": capability_evidence.projection()})
 
         def _models(self, match):
             # The picker's read: two registries side by side with the join left unclaimed, and
@@ -919,13 +873,11 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
                                             'detail': str(exc)})
 
         def _evidence_projection(self, match):
-            # Not a project view: this is the state of the evidence link for the whole
-            # checkout the service is running from, recomputed from the ledger and the
-            # object database on every call. It is served because a person has to be able
-            # to ask "is any of this actually verified" without reading the projection file
-            # or trusting a green page; a refusal is returned as a named error, never as an
-            # empty receipt list that would read as "nothing is wrong".
-            return self.send_json(200, evidence_projection())
+            return self.send_json(409, {
+                'error': 'EVIDENCE_PROJECTION_RETIRED',
+                'replacement': '/api/v1/qualification-evidence',
+                'meaning': '此接口已退役。当前能力探测记录由 AIWORKLAB 提供。',
+            })
 
         def _list_design_systems(self, match):
             layer = DesignLayer(service)

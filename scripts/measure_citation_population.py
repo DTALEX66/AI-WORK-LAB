@@ -25,7 +25,7 @@ path are not lost: ``absolute_machine_paths`` is case-insensitive because it key
 ``/home``-``/Users`` shape, which a person's name cannot produce. The split is pinned by
 ``tests/unified/test_v32_population_measurements.py``.
 
-Ownership comes from the ledgers (``migration/copies.json`` and the history MANIFEST), matched at
+Ownership comes from the project ledger (``migration/copies.json``), matched at
 prefix boundaries: an earlier version used ``endswith`` and claimed ``AGENTS.md`` was a byte-for-byte
 copy of a source-repo file, which is how a probe manufactures a wrong bucket.
 
@@ -46,7 +46,6 @@ import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 COPIES = REPO_ROOT / "migration" / "copies.json"
-MANIFEST = REPO_ROOT / "docs" / "history" / "sources-20261101" / "MANIFEST.csv"
 EXEMPTIONS = REPO_ROOT / "config" / "citation-exemptions.json"
 # owner-delivered task pack, the October authority snapshots and the recorded independent
 # reviews: records, not our prose. A review is quoted verbatim precisely so it cannot be quietly
@@ -185,19 +184,6 @@ def ledger_targets() -> set[str]:
     for row in document.get("inits", []):
         if isinstance(row, str) and row:
             claimed.add(to_relative(row))
-    if MANIFEST.is_file():
-        with MANIFEST.open(encoding="utf-8-sig", newline="") as handle:
-            for row in csv.DictReader(handle):
-                target = to_relative(row.get("target_rel") or "")
-                if target:
-                    claimed.add(target)
-    else:
-        # the manifest is the second of the two ownership sources; without it a file under a copied
-        # tree could be read as ours, so this is a named gap rather than a quiet narrower scan
-        # the second ownership source; without it a file under a copied tree would be read as our
-        # own prose, which is how a rewrite of a frozen record gets looks-legitimate. str(), not
-        # relative_to(): a caller may point these at a sandbox, and a traceback is not a refusal.
-        raise SystemExit("MEASUREMENT_LEDGER_ABSENT: %s" % MANIFEST)
     return claimed
 
 
@@ -508,7 +494,7 @@ def register_cite_verdict(report: dict, ledger: dict) -> dict:
 
 REGISTER_DIRS = ("migration", "config")
 #: a published anchor may name any tracked text file, not only Python -- ``apps/workbench/shell.ts:346``
-#: and ``AI-WORK-LAB_HANDOFF_20261029/12_来源基线.json:6`` are 当前实现位置 values in real registers, and
+#: and ``config/environment-baseline.json`` are 当前实现位置 values in real registers, and
 #: the Python-only anchor grammar never looked at them
 ANY_ANCHOR = re.compile(r"(?P<path>[\w./一-鿿-]+\.(?:py|toml|json|md|csv|html|ts|tsx|js|mjs|yaml|yml))"
                         r":(?P<line>\d+)(?:-(?P<end>\d+))?")

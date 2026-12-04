@@ -105,41 +105,43 @@ def test_absent_roots_refuse_by_name_and_publish_no_drift_field():
     assert {entry["label"] for entry in payload["absent"]} == {"work", "design"}, payload
 
 
-def test_a_moved_register_is_drift_and_is_not_excused_by_absence(tmp_path):
-    """(c): the other path through the same gate -- readable roots, one published row is wrong.
-
-    ``--check`` is pointed at copies of the two registers with one value planted in each. Absence
-    and drift must be exclusive, so this asserts the half the previous node cannot: a
-    ``drifted`` population and no ``error`` field. It needs the read-only sources and says so by
-    name when this machine does not have them.
-    """
-    missing = source_roots.absent_roots()
-    if missing:
-        pytest.skip("this node re-verifies the registers against the read-only sources, and the "
-                    "switch says they are absent: %s" % [entry["root"] for entry in missing])
-    for label in ("work", "design"):
-        original = TARGET_ROOT / "migration" / ("source-coverage-" + label + ".csv")
-        with original.open(encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle)
-            columns = list(reader.fieldnames or [])
-            rows = [dict(row) for row in reader]
-        assert rows, original
-        rows[0]["registered"] = "PLANTED_BY_V31"
-        with (tmp_path / original.name).open("w", encoding="utf-8-sig", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=columns)
-            writer.writeheader()
-            writer.writerows(rows)
+def test_a_moved_register_is_drift_and_is_not_excused_by_absence(tmp_path, monkeypatch):
+    """Drive both legs of the historical comparison using disposable repositories."""
     module = _module("build_source_coverage")
-    module.OUT_DIR = tmp_path
-    module.WORK = source_roots.work_root()
-    module.DESIGN = source_roots.design_root()
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        rc = module.main(["--check"])
-    payload = json.loads(buffer.getvalue())     # parse the whole document, not its last line
-    assert rc == 1, (rc, payload)
-    assert payload["drifted"], payload
-    assert "error" not in payload, "a real drift was reported as an absence: %s" % payload
+    output = tmp_path / "out"
+    output.mkdir()
+    monkeypatch.setattr(module, "OUT_DIR", output)
+    for label, name in (("work", "WORK"), ("design", "DESIGN")):
+        source = tmp_path / label
+        source.mkdir()
+        subprocess.run(["git", "init", "-q", str(source)], check=True)
+        (source / "sample.md").write_text(label, encoding="utf-8")
+        monkeypatch.setattr(module, name, source)
+    monkeypatch.setattr(module, "copied_index", lambda: ({}, []))
+    monkeypatch.setattr(module, "registered_keys", lambda: {})
+    monkeypatch.setattr(module, "patch_map", lambda: {})
+    monkeypatch.setattr(module, "archive_ledger", lambda: ({}, {}))
+    monkeypatch.setattr(module, "attach_archive_dispositions",
+                        lambda _rows, _copies: {"counts_by_repo": {"work": {}, "design": {}}})
+    monkeypatch.setattr(module, "_mapping_rows", lambda: [])
+    monkeypatch.setattr(module, "_f01_register_rows", lambda: 0)
+
+    def run(*args):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            rc = module.main(list(args))
+        return rc, json.loads(buffer.getvalue())
+
+    assert run()[0] == 0
+    rc, clean = run("--check")
+    assert rc == 0 and not clean["drifted"], clean
+    register = output / "source-coverage-work.csv"
+    prior = register.read_text(encoding="utf-8-sig")
+    assert "sample.md" in prior
+    register.write_text(prior.replace("sample.md", "other.md", 1), encoding="utf-8-sig")
+    rc, payload = run("--check")
+    assert rc == 1 and payload["drifted"], payload
+    assert "error" not in payload, "a real drift was reported as an absence"
 
 
 def test_the_switch_reaches_every_script_that_resolves_a_root():
@@ -200,23 +202,7 @@ print(json.dumps({"values": values, "expected": expected}))
 
 
 def test_the_two_consumers_that_resolve_at_call_time_also_follow_the_switch():
-    """``build_audit_state`` snapshots at import; ``migrate_business_data`` asks on every call.
-
-    Both must follow the switch, and neither may be assumed from the other. The second is the
-    interesting one: its answer is about a *candidate* path, so a deleted source root has to stop
-    protecting paths under it while a real one still does -- otherwise the same string is
-    protected here and writable there.
-
-    The unprotected probe is built at the *drive root*, not under the switched root. A clone made
-    by `test_v23` lives under the user's temp directory, so a switched root inherited from
-    `TARGET_ROOT.parent` sits inside the home directory -- and `protected_reason` refusing a home
-    path is the rule working, not the switch failing. Measured that way the node was red only
-    inside a clone, and green everywhere else.
-
-    Both halves run in their own process. Setting the variables in this one leaked: a later node
-    in the same run clones the repository and hands that process the inherited environment, so a
-    node that "restores it in a ``finally``" still decides what *elsewhere* the source roots are.
-    """
+    """A real directory in a retired environment setting cannot reactivate source access."""
     driver = """
 import importlib.util, json, os, sys
 from pathlib import Path
@@ -233,7 +219,7 @@ state = load("build_audit_state")
 out["snapshotted_work"] = str(state.SOURCES["work"])
 out["snapshotted_design"] = str(state.SOURCES["design"])
 business = load("migrate_business_data")
-out["call_time_work"] = str(business.source_roots.work_root())
+out["has_source_resolver"] = hasattr(business, "source_roots")
 out["resolved"] = str(sr.work_root())
 # a path that is nowhere near a home directory or a refused drive, so the only rule in play is
 # the one being tested
@@ -254,26 +240,20 @@ print(json.dumps(out))
         assert done.returncode == 0, done.stderr[-600:]
         return json.loads(done.stdout.strip().splitlines()[-1])
 
-    switched = ask(SWITCH)
-    expected = SWITCH[source_roots.ENVIRONMENT["work"]]
-    assert switched["snapshotted_work"] == expected, switched
-    assert switched["snapshotted_design"] == SWITCH[source_roots.ENVIRONMENT["design"]], switched
-    assert switched["call_time_work"] == expected, switched
-    assert switched["resolved"] == expected, switched
-    assert switched["protected"] is None, (
-        "a path outside every real root was called protected, so the answer did not come from "
-        "the switch: %s (%s)" % (switched["protected"], switched["probe"]))
+    injected = {key: str(TARGET_ROOT) for key in SWITCH}
+    switched = ask(injected)
     plain = ask({})
-    assert plain["snapshotted_work"] != expected, (
-        "unsetting the switch changed nothing -- the switch is not what these consumers read")
-    if Path(plain["resolved"]).is_dir():
-        assert (plain["protected_under_real_root"]
-                and "source repository" in plain["protected_under_real_root"]), (
-            "the real source root exists and its working tree is not protected: %r"
-            % plain["protected_under_real_root"])
+    expected = str(source_roots.work_root())
+    assert switched["snapshotted_work"] == expected, switched
+    assert switched["snapshotted_design"] == str(source_roots.design_root()), switched
+    assert not switched["has_source_resolver"], switched
+    assert switched["resolved"] == expected, switched
+    assert switched["protected"] is None, switched
+    assert plain["snapshotted_work"] == expected, plain
+    assert not Path(switched["resolved"]).is_dir(), switched
 
 
-def test_the_migrate_plan_refuses_for_the_root_not_for_its_own_numbering():
+def test_the_migrate_plan_refuses_for_the_root_not_for_its_own_numbering(tmp_path):
     """(a) one gate later: ``--plan`` must not answer rc=0 with a count it could not compute.
 
     Measured on the 2026-11-02 cut run: with both roots switched away, ``intended_set`` had
@@ -288,6 +268,21 @@ def test_the_migrate_plan_refuses_for_the_root_not_for_its_own_numbering():
     assert payload["verdict"] == "NOT_RECOMPUTABLE_HERE", payload
     assert {entry["label"] for entry in payload["absent"]} == {"work", "design"}, payload
     assert "could not enumerate" in payload["note"], payload
+    target = tmp_path / "target"
+    target.mkdir()
+    marker = target / "keep.txt"
+    marker.write_bytes(b"unchanged")
+    manifest = tmp_path / "report.json"
+    apply = _run("migrate_sources", [
+        "--apply", "--confirm", "REBUILD-MIGRATION",
+        "--target-root", str(target), "--json-out", str(manifest),
+    ], {key: str(TARGET_ROOT) for key in SWITCH}, timeout=900)
+    apply_payload = _payload(apply)
+    assert apply.returncode == 3, apply_payload
+    assert apply_payload["error"] == "SOURCE_REPO_ABSENT", apply_payload
+    assert apply_payload["writes"] == 0, apply_payload
+    assert list(target.iterdir()) == [marker] and marker.read_bytes() == b"unchanged"
+    assert not manifest.exists()
     control = _run("migrate_sources", ["--plan"], timeout=900)
     control_payload = _payload(control)
     if control_payload.get("error") == "SOURCE_REPO_ABSENT":
@@ -497,11 +492,8 @@ def test_history_bytes_that_no_ledger_names_are_refused():
     starting from the ledger would only prove the ledger agrees with itself.
     """
     module = _module("check_project_current")
-    tracked = ["docs/history/sources-20261101/a.md",
-               "docs/history/sources-20261101/MANIFEST.csv",
-               "docs/history/unclaimed/loose-note.md"]
-    claims = {"docs/history/sources-20261101/a.md":
-              "docs/history/sources-20261101/MANIFEST.csv:target_rel"}
+    tracked = ["docs/history/a.md", "docs/history/unclaimed/loose-note.md"]
+    claims = {"docs/history/a.md": "migration/copies.json:target"}
     assert module.unclaimed_history_findings(tracked, claims) == [
         "HISTORY_BYTES_UNCLAIMED docs/history/unclaimed/loose-note.md"], (
         module.unclaimed_history_findings(tracked, claims))
@@ -511,13 +503,13 @@ def test_history_bytes_that_no_ledger_names_are_refused():
     assert "HISTORY_CLAIM_EXEMPTION_NOT_A_LEDGER docs/history/unclaimed/loose-note.md" in widened, (
         "adding a name to the exemption list silenced it: an exemption that is not a ledger must "
         "be reported, or the guard decays into a list of allowances")
-    assert module.unclaimed_history_findings(["docs/history/sources-20261101/a.md"],
-                                            claims) == []
+    assert module.unclaimed_history_findings(["docs/history/a.md"], claims) == []
+    retired = module.RETIRED_HISTORY_MIRROR + "a.md"
+    assert module.unclaimed_history_findings([retired], {retired: "ledger"}) == [
+        "RETIRED_HISTORY_MIRROR " + retired]
     real_tracked, errors = module.tracked_history_files()
     assert not errors, errors
-    assert len(real_tracked) > 1000, (
-        "the enumeration came back with almost nothing to check (%d) -- a guard over an empty "
-        "population is not a guard" % len(real_tracked))
+    assert not any(path.startswith(module.RETIRED_HISTORY_MIRROR) for path in real_tracked)
     assert module.unclaimed_history_findings(real_tracked, module.history_claims()) == []
 
 
@@ -532,12 +524,8 @@ def test_the_closure_probe_drives_the_switch_and_can_still_say_fail(tmp_path):
     verdict = audit.probe_source_root_absent(TARGET_ROOT)
     assert verdict["status"] == "PASS", verdict
     assert verdict["sentinel_declared"] == source_roots.SOURCE_ROOT_ABSENT, verdict
-    asked = Path(verdict["asked_about"])
-    # the probe synthesises its absent path from the resolver's own default, so the pid inside it
-    # belongs to the child process; assert what makes it a real absence instead of a literal
-    assert not asked.exists(), verdict
-    assert asked.parent == source_roots.DEFAULTS["work"].parent, verdict
-    assert asked.name.startswith("awl-gone-"), verdict
+    assert Path(verdict["asked_about"]) == TARGET_ROOT, verdict
+    assert not source_roots.work_root().exists(), verdict
     assert not verdict.get("refusals"), verdict
     (tmp_path / "scripts").mkdir()
     refused = _module("audit_objective_closure").probe_source_root_absent(tmp_path)
@@ -581,15 +569,19 @@ def test_a_tree_without_the_receipt_refuses_by_name_and_still_sees_drift(tmp_pat
     assert payload["register_drift"] is False, payload
     assert sorted(payload["receipt_columns_exempted"]) == sorted(closure.RECEIPT_COLUMNS), payload
 
-    # Non-vacuity control for the empty-candidate assert above: with the archive directory pointed
-    # back at this machine, the very same module must find measurements -- otherwise "the scan is
-    # empty" would also be satisfied by a scan that cannot see anything at all.
-    closure.ARCHIVE_DIR = (TARGET_ROOT / ".project-local" / "audit" / "20261031-fullclosure"
-                           / "receipt-archive")
-    found = closure.candidate_receipts()
-    assert found, "把归档目录指回本机也没有找到任何测量：那条空断言是空的"
-    assert closure._receipt()[0], ("本机的归档里没有一张全绿测量，"
-                                   "那条 rc=3 的断言因此可能被拒绝逻辑而不是缺席撑着")
+    # Test discovery with a temporary sample, without borrowing an old machine's receipts.
+    closure.ARCHIVE_DIR = tmp_path / "receipt-sample"
+    closure.ARCHIVE_DIR.mkdir()
+    sample = closure.ARCHIVE_DIR / "CLOSURE-STATE-synthetic.json"
+    sample.write_text(json.dumps({
+        "candidate_digest": "a" * 64,
+        "suite": {"exit_code": 0, "passed": 1, "failed": 0, "errors": 0,
+                  "skipped": 0, "deselected": 0},
+        "data_origin": "test",
+    }), encoding="utf-8")
+    assert [path for _origin, _document, path in closure.candidate_receipts()] == [sample]
+    document, selected, _rejected = closure._receipt()
+    assert selected == sample and document["data_origin"] == "test"
 
     def drift_with_no_receipt():
         """Same machine state (no receipt), one published claim changed on the rebuild side.

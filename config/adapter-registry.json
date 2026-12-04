@@ -66,7 +66,7 @@
           "algorithm": "sha256",
           "value": null,
           "state": "UNAVAILABLE",
-          "basis": "Hermes runtime package is not vendored in WORK-LAB",
+          "basis": "Hermes runtime package is not vendored in AIWORKLAB",
           "files": []
         }
       },
@@ -182,7 +182,7 @@
         "extensions_path": "integrations/executors/codex/codex-policy-extension.yaml",
         "note": "Managed BEGIN/END block + hash fencing in CODEX_HOME/AGENTS.md + config.toml + rules + skills. Second-plan NOOP idempotency. provider/model/reasoning OBSERVE.",
         "capability_coverage_complete": true,
-        "maturity_note": "AG-06h / audit F02 (2026-10-01): maturity DOWNGRADED from READBACK_VERIFIED to APPLY_SUPPORTED. The renderer channel is real and its apply path is implemented, so the implementation maturity is APPLY_SUPPORTED. What is NOT true is the readback claim: ERR-095 (2026-09-30, contract_drift, currentApplicability=DRIFT_OPEN_20260930) recorded that live CODEX_HOME/AGENTS.md contains ZERO managed overlay markers and zero WORK-LAB occurrences, and independently re-verified on 2026-10-01 (live file and its archived copy are both 16,805 bytes / 691 lines with the renderer marker absent). ERR-095's own repeat_prevention states that registry maturity must not be raised again until the block and skill targets are re-rendered AND read back, so leaving READBACK_VERIFIED in place was itself the ledger violation. Raise this back to READBACK_VERIFIED only after the sanctioned renderer runs (integrations/executors/codex/sync_codex_global_assets.py) AND a fresh native readback confirms the managed block and the declared skill targets.",
+        "maturity_note": "Apply is supported by the declared renderer. Native readback has not been verified for AIWORKLAB; it requires a current readback of the managed rules and skill targets.",
         "deployment_observation": {
           "status": "UNVERIFIED",
           "reason": "ERR-095 drift open: no managed overlay marker in the live CODEX_HOME/AGENTS.md",
@@ -456,7 +456,7 @@
           "verified_version": "0.24.1",
           "method": "windows-file-version-resource",
           "native_readback": "FileVersion '0.24.1' / ProductVersion '0.24.1.0' of C:\\Users\\ALEX\\AppData\\Local\\Programs\\Open Design\\Open Design.exe, agreeing with the uninstall key DisplayVersion '0.24.1'",
-          "source": "client identity only: design capability stays with DTALEX66/DESIGN-LAB per config/config-ownership.json",
+          "source": "client identity only; current design capabilities are declared by AIWORKLAB",
           "note": "The previous value was the placeholder 'UNVERIFIED'. `windows-file-version-resource` reads the executable's own version table and starts no process, which is the only acceptable method on a machine whose owner asked not to be disturbed by launched windows. Evidence receipt: docs/audits/TOOL_VERSION_METADATA_PROBE_2026-10-07.json. This is a machine-scoped observation: it says what is installed here on this date, not what a different machine will find, and detection.evidence_state stays UNVERIFIED because a version is not a package hash."
         }
       },
@@ -491,7 +491,7 @@
           "historical_record_policy": "UNSUPPORTED"
         },
         "maturity": "OBSERVE_ONLY",
-        "note": "Client USER_GLOBAL desired state (rules/skills/plugins/workflow-policy) MANAGE with apply_supported=false. DESIGN-LAB design domain OUT OF SCOPE. No stable official apply interface.",
+        "note": "Client USER_GLOBAL desired state (rules/skills/plugins/workflow-policy) MANAGE with apply_supported=false. AIWORKLAB design execution is outside this client management interface. No stable official apply interface.",
         "capability_coverage_complete": true
       }
     },

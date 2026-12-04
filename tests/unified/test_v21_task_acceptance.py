@@ -156,23 +156,10 @@ _SPEC_BLOCKERS = importlib.util.spec_from_file_location(
 BLOCKERS = importlib.util.module_from_spec(_SPEC_BLOCKERS)
 _SPEC_BLOCKERS.loader.exec_module(BLOCKERS)
 
-COVERAGE_FILES = (("work", "migration/source-coverage-work.csv"),
-                  ("design", "migration/source-coverage-design.csv"))
-
 #: Classes that mean the row has still not been decided -- offered as an option, they would
 #: let the owner "close" a row by choosing the word that closes nothing.
 NON_DECISION_CLASSES = frozenset({"", "SOURCE_UNREGISTERED", "COPIED_MISSING_IN_TARGET",
                                   "OWNER_DECISION_PENDING"})
-
-
-def _pending_by_repo() -> dict:
-    """Read the pending population straight from the registers, without the builder."""
-    out = {}
-    for repo, relative in COVERAGE_FILES:
-        with open(TARGET_ROOT / relative, encoding="utf-8-sig", newline="") as handle:
-            out[repo] = [row for row in csv.DictReader(handle)
-                         if row["class"] == "OWNER_DECISION_PENDING"]
-    return out
 
 
 def _l10_item(document: dict) -> dict:
@@ -190,19 +177,24 @@ def test_the_blocking_clause_hands_the_owner_every_pending_row():
     file, so the work the gate is waiting on has to be *in* the file the gate reads.
     """
     document = json.loads(BLOCKERS_OUT.read_text(encoding="utf-8"))
-    item = _l10_item(document)
-    pending = _pending_by_repo()
-    expected = sorted((row["repo"], row["path"], row["target"],
-                       row["source_sha256"], row["reason"])
-                      for rows in pending.values() for row in rows)
+    decisions_path = TARGET_ROOT / "config/unregistered-adjudications.json"
+    decisions = json.loads(decisions_path.read_text(encoding="utf-8"))["rows"]
+    assert decisions and all(row["decided_by"] for row in decisions)
+    assert len({(row["repo"], row["path"], row["source_sha256"]) for row in decisions}) == len(decisions)
+    expected = []
+    items = [item for item in document["items"] if item["id"] == "L10#0"]
+    clause = next(row for row in _rows() if row["任务"] == "L10" and row["条款序号"] == "0")
+    assert len(items) == int(clause["结论"] != "CONFIRMED")
+    assert not expected or items, "pending rows lost their blocking clause"
+    queued = items[0]["owner_queue"] if items else []
     got = sorted((row["repo"], row["path"], row["target"], row["source_sha256"], row["reason"])
-                 for row in item["owner_queue"])
+                 for row in queued)
     assert got == expected, "queue disagrees with the registers it claims to enumerate"
     assert document["owner_queue_rows"] == len(expected) == len(got)
-    assert len({(row["repo"], row["path"]) for row in item["owner_queue"]}) == len(got)
-    reasons = [row["reason"] for row in item["owner_queue"]]
+    assert len({(row["repo"], row["path"]) for row in queued}) == len(got)
+    reasons = [row["reason"] for row in queued]
     assert len(set(reasons)) == len(reasons), "two rows share one reason"
-    for row in item["owner_queue"]:
+    for row in queued:
         assert len(row["source_sha256"]) == 64, row
         assert row["reason"].startswith("待 owner 判定"), row
 
@@ -212,9 +204,7 @@ def test_the_blocking_clause_hands_the_owner_every_pending_row():
                              .read_text(encoding="utf-8"))["items"]
     operational_ids = {entry["id"] for entry in operational
                        if entry["mandatory"] and not entry["scope_excluded_by_owner"]}
-    assert [identifier for identifier in mandatory_blocking
-            if identifier not in operational_ids] == ["L10#0"], mandatory_blocking
-    assert set(mandatory_blocking) == {"L10#0"} | operational_ids
+    assert set(mandatory_blocking) == ({"L10#0"} if items else set()) | operational_ids
     assert document["counts"]["blocking"] == len(mandatory_blocking), document["counts"]
 
 
@@ -259,7 +249,7 @@ def test_blocker_check_rejects_false_counts_and_source(tmp_path, monkeypatch):
         assert BLOCKERS.main(["build_blocker_register.py", "--check"]) == 1, field
 
 
-def test_the_owner_queue_offers_only_classes_the_ladder_can_emit():
+def test_the_owner_queue_offers_only_classes_the_ladder_can_emit(monkeypatch, tmp_path):
     """An option the adjudication ladder cannot emit is a decision that would be written off
     as a class name no register ever produces.
 
@@ -268,8 +258,28 @@ def test_the_owner_queue_offers_only_classes_the_ladder_can_emit():
     is that the class is a return value of ``build_source_coverage.adjudicate_unregistered``,
     which is what the next rebuild reads the owner's decision into.
     """
-    document = json.loads(BLOCKERS_OUT.read_text(encoding="utf-8"))
-    item = _l10_item(document)
+    clause_file = tmp_path / "clauses.csv"
+    rows = _rows()
+    clause = next(row for row in rows if row["任务"] == "L10" and row["条款序号"] == "0")
+
+    def write_clause(verdict):
+        clause["结论"] = verdict
+        with clause_file.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    write_clause("PARTIAL")
+    monkeypatch.setattr(BLOCKERS, "CLAUSES", clause_file)
+    historical_sources = tmp_path / "migration"
+    historical_sources.mkdir()
+    fields = "class,path,target,source_sha256,reason\n"
+    (historical_sources / "source-coverage-work.csv").write_text(
+        fields + f"OWNER_DECISION_PENDING,fixture.py,,{'1' * 64},待 owner 判定\n", encoding="utf-8")
+    (historical_sources / "source-coverage-design.csv").write_text(fields, encoding="utf-8")
+    monkeypatch.setattr(BLOCKERS, "TARGET_ROOT", tmp_path)
+    item = _l10_item(BLOCKERS.build())
+    assert [row["path"] for row in item["owner_queue"]] == ["fixture.py"]
     options = item["decision_options"]
     assert len(set(options)) == len(options) >= 2, options
 
@@ -281,6 +291,15 @@ def test_the_owner_queue_offers_only_classes_the_ladder_can_emit():
     still_open = [option for option in options if option in NON_DECISION_CLASSES]
     assert still_open == [], ("options that leave the row undecided: " + str(still_open))
     assert item["decision_how"].startswith("逐行从 decision_options"), item["decision_how"]
+
+    write_clause("CONFIRMED")
+    def retired_queue():
+        pytest.fail("confirmed historical clause accessed the retired source queue")
+
+    monkeypatch.setattr(BLOCKERS, "owner_queue", retired_queue)
+    document = BLOCKERS.build()
+    assert document["owner_queue_rows"] == 0
+    assert all(item["id"] != "L10#0" for item in document["items"])
 
 
 def test_the_published_blocker_register_is_still_what_the_builder_produces():
@@ -300,12 +319,12 @@ def test_the_queue_guard_can_actually_fail(monkeypatch, tmp_path):
     """
     fake_root = tmp_path / "root"
     (fake_root / "migration").mkdir(parents=True)
-    pending = _pending_by_repo()
+    pending = [{"class": "OWNER_DECISION_PENDING", "path": f"fixture-{number}.py", "target": "",
+                "source_sha256": str(number) * 64, "reason": f"待 owner 判定：夹具 {number}"}
+               for number in (1, 2)]
 
     def write(repo: str, rows: list) -> None:
-        with open(TARGET_ROOT / ("migration/source-coverage-" + repo + ".csv"),
-                  encoding="utf-8-sig", newline="") as handle:
-            fieldnames = csv.DictReader(handle).fieldnames
+        fieldnames = ("class", "path", "target", "source_sha256", "reason", "authority")
         destination = fake_root / "migration" / ("source-coverage-" + repo + ".csv")
         with destination.open("w", encoding="utf-8", newline="") as out:
             writer = csv.DictWriter(out, fieldnames=fieldnames, extrasaction="ignore")
@@ -315,26 +334,36 @@ def test_the_queue_guard_can_actually_fail(monkeypatch, tmp_path):
     monkeypatch.setattr(BLOCKERS, "TARGET_ROOT", fake_root)
 
     # 1. a missing register is a refusal, not an empty queue
-    write("design", pending["design"])
+    monkeypatch.setattr(BUILDER, "TARGET_ROOT", fake_root)
+    write("design", [{"class": "REGISTERED_GAP", "path": "explained.py", "target": "",
+                      "reason": "有明确归档位置", "authority": "fixture evidence"}])
     with pytest.raises(SystemExit, match="coverage register missing"):
         BLOCKERS.owner_queue()
+    assert BUILDER._coverage_claim()["status"] == "PARTIAL"
 
     # 2. rows that stopped carrying their own reason are refused
-    write("work", pending["work"])
-    rows = [dict(row) for row in pending["work"]]
+    write("work", pending)
+    assert [row["path"] for row in BLOCKERS.owner_queue()] == ["fixture-1.py", "fixture-2.py"]
+    assert BUILDER._coverage_claim()["status"] == "PARTIAL"
+    rows = [dict(row) for row in pending]
     rows[1]["reason"] = rows[0]["reason"]
     write("work", rows)
     with pytest.raises(SystemExit, match="share one reason"):
         BLOCKERS.owner_queue()
 
     # 3. a duplicated row key is refused (the same file counted twice is not two decisions)
-    rows = [dict(row) for row in pending["work"]]
+    rows = [dict(row) for row in pending]
     rows.append(dict(rows[0]))
     write("work", rows)
     with pytest.raises(SystemExit, match="duplicate row key"):
         BLOCKERS.owner_queue()
 
-    # and with the real registers in place the queue is non-empty -- the falsifier above
-    # must not be the only thing this function ever proves
-    monkeypatch.undo()
-    assert BLOCKERS.owner_queue(), "no row enumerated from the tracked registers"
+    write("work", [{**row, "class": "UNREGISTERED_TARGET_PATH_PRESENT", "authority": "fixture evidence"}
+                   for row in pending])
+    assert BLOCKERS.owner_queue() == []
+    assert BUILDER._coverage_claim()["status"] == "CONFIRMED"
+    write("work", [{**pending[0], "class": "COPIED_MISSING_IN_TARGET"}])
+    assert BLOCKERS.owner_queue() == []
+    assert BUILDER._coverage_claim()["status"] == "PARTIAL"
+    write("work", [{**pending[0], "class": "UNREGISTERED_TARGET_PATH_PRESENT"}])
+    assert BUILDER._coverage_claim()["status"] == "PARTIAL"

@@ -44,6 +44,10 @@ def _result_document(pack_id, project_id, result_id="res-demo-1",
 def test_work_maintenance_loop_completes_and_survives_restart(server, work_project):
     # the work store starts empty: seed one open issue through the migrated store
     seed_issue(server.work.store, name=COLLECTOR)
+    foreign_event = server.work.store.append_telemetry({"project_id": "another-project",
+                                                       "producer": "foreign-fixture", "freshness": "STALE"})
+    open_issues, _, _ = server.work.issues_now()
+    assert any(row["evidenceRef"] == "telemetry:" + foreign_event for row in open_issues)
     status, task = server.client.post("/api/v1/tasks", {
         "project_id": work_project["project_id"], "kind": "work",
         "title": "维护样例：演示采集器连续失败",
@@ -70,6 +74,13 @@ def test_work_maintenance_loop_completes_and_survives_restart(server, work_proje
     body = pack_response["handoff_text"]
     assert pack["status"] == "WAITING_APPROVAL"
     assert pack_response["attempt"]["execution_state"] == "WAITING_HANDOFF"
+    readback_url = f"/api/v1/attempts/{attempt_id}?view=manual-pack"
+    status, frozen = server.client.get(readback_url)
+    assert status == 200, frozen
+    assert frozen["handoff_text"] == body and frozen["version"] == 1
+    assert frozen["status"] == "WAITING_APPROVAL" and frozen["pack_id"] == pack["packId"]
+    status, unknown = server.client.get(f"/api/v1/attempts/{attempt_id}?view=wrok-pack")
+    assert status == 400 and unknown["error"] == "ATTEMPT_VIEW_UNKNOWN"
 
     # -- 导出 is a claim about content, not about a non-empty string. A body that
     # drops every bound issue and every verification step still passes `.strip()`,
@@ -84,6 +95,7 @@ def test_work_maintenance_loop_completes_and_survives_restart(server, work_proje
     assert pack["schemaVersion"] == "workflow/repair-pack/v1"
     assert pack["binds"]["issueCount"] == 1
     assert pack["binds"]["evidenceRefs"] == ["collector_health:" + COLLECTOR]
+    assert foreign_event not in body
     assert pack["binds"]["classes"] == ["SOURCE_FAILURE"]
     assert pack["binds"]["issueFingerprints"], "the pack bound no issue row to re-read"
 
@@ -112,6 +124,9 @@ def test_work_maintenance_loop_completes_and_survives_restart(server, work_proje
                                            "expected_version": 1})
     assert status == 200, approval
     assert approval["record"]["status"] == "APPROVED"
+    status, authorized = server.client.get(readback_url)
+    assert status == 200 and authorized["version"] == 2 and authorized["status"] == "APPROVED"
+    assert authorized["handoff_text"] == frozen["handoff_text"]
 
     # the user's own handoff statement; target_version is declared, not inferred
     status, handoff = server.client.post(f"/api/v1/attempts/{attempt_id}/handoff-declarations", {
@@ -173,6 +188,15 @@ def test_work_maintenance_loop_completes_and_survives_restart(server, work_proje
     finally:
         reopened_unified.close()
         reopened_work.close()
+
+    # A stored pack may be read only while it still matches the bytes pinned on this attempt.
+    altered = {**completed["attempts"][0]["pack_ref"], "body_sha256": "0" * 64}
+    server.unified.conn.execute("UPDATE attempts SET pack_ref=? WHERE attempt_id=?",
+                                (json.dumps(altered), attempt_id))
+    server.unified.conn.commit()
+    status, refused = server.client.get(readback_url)
+    assert status == 409 and refused["error"] == "WORK_PACK_HANDOFF_DIGEST_MISMATCH"
+    assert "handoff_text" not in refused
 
 
 def _prepared_attempt(server, work_project, key: str):
@@ -950,35 +974,46 @@ def _evidence_refusal_problems(payload, *, status, ledger_rel, ledger_present,
 
 
 def test_entry_design_evidence_projection_refusal_names_the_absent_ledger(server):
-    """04#L49|design:evidence — GET /api/evidence-projection 的拒绝由本机文件系统事实派生。
-
-    现读事实：evidence_readback.REPO_ROOT 按标记走到本仓根；design-lab/ 目录在，
-    但 reporting.LEDGER（design-lab/config/task-ledger-r3.json）不在本检出。路由
-    据此回 409 EVIDENCE_LEDGER_ABSENT，detail 点名的正是那条缺失路径；断言把
-    响应与独立复核过的文件系统事实绑在一起（换一台带了账本的机器，本节点的
-    谓词会因 fs-fact 分支变红而不是跟着说谎），并拒绝 receipts 形状。
-
-    明确没有证明：receipts 读回半面——融合检出有意不带 DESIGN-LAB 账本，那是
-    owner 的产品/打包决定，不是补一个端点能解决的（本节点不为其伪造端点）；
-    「任务/证据抽屉/设计」前端视图渲染（STITCH 边界，本节点不证明渲染）。
-    """
-    from pathlib import Path as _Path
-
-    from design_lab.governance import evidence_readback, reporting
-
-    repo_root = _Path(__file__).resolve().parents[2]
-    resolved_root = evidence_readback.REPO_ROOT
-    assert resolved_root is not None
-    ledger_path = Path(resolved_root) / reporting.LEDGER
-    ledger_present = ledger_path.is_file()
-    assert ledger_present is False, \
-        "本机出现了账本，登记事实已变，需按现读重写本节点：" + str(ledger_path)
-
+    """Retired client URL returns a named refusal and the current evidence endpoint."""
     status, body = server.client.get("/api/evidence-projection")
     assert status == 409, (status, body)
-    assert _evidence_refusal_problems(
-        body, status=status, ledger_rel=reporting.LEDGER, ledger_present=ledger_present,
-        resolved_root=resolved_root, expected_root=repo_root) == []
+    assert body["error"] == "EVIDENCE_PROJECTION_RETIRED", body
+    assert body["replacement"] == "/api/v1/qualification-evidence", body
+    assert not {"receipts", "totals", "ledger", "detail"} & body.keys(), body
+    current_status, current = server.client.get(body["replacement"])
+    assert current_status == 200, current
+    assert current["count"] == len(current["records"])
+
+
+def test_design_runtime_receipt_becomes_historical_after_checkout_changes(tmp_path):
+    import hashlib
+    import subprocess
+
+    from design_lab.governance import reporting
+
+    def git(*arguments):
+        return subprocess.run(
+            ["git", "-c", "user.name=Evidence Fixture", "-c", "user.email=fixture@example.invalid", *arguments],
+            cwd=tmp_path, capture_output=True, check=True, text=True,
+        ).stdout.strip()
+
+    git("init")
+    relative = "docs/capability.txt"
+    subject = tmp_path / relative
+    subject.parent.mkdir()
+    subject.write_bytes(b"contract bytes\n")
+    git("add", relative)
+    git("commit", "--no-gpg-sign", "-m", "initial fixture")
+    measured = git("rev-parse", "HEAD")
+    git("commit", "--no-gpg-sign", "--allow-empty", "-m", "alternate fixture revision")
+    current = git("rev-parse", "HEAD")
+    digest = hashlib.sha256(subject.read_bytes()).hexdigest()
+    receipt = {"kind": "host_live", "outcome": "PASS", "binding": "COMMIT",
+               "subject_sha": measured, "subject_files": {relative: digest}}
+    reader, commits = reporting.Reader(tmp_path), reporting._CommitReader(tmp_path)
+    assert reporting._receipt_findings(receipt, measured, reader, commits) == ([], [])
+    assert reporting._receipt_findings(receipt, current, reader, commits) == ([], ["STALE_SUBJECT_SHA"])
+    assert reporting._receipt_findings({**receipt, "kind": "structural"}, current, reader, commits) == ([], [])
 
 
 def test_entry_design_evidence_refusal_falsification():

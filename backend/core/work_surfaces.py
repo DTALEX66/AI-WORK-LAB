@@ -80,11 +80,26 @@ def observer_health(api, handler):
 
 
 def observer_projection(api, handler):
+    from backend.core.observer_activity import project_client_activity
+    from backend.core.observer_usage_pricing import project_usage_pricing
+
     try:
         canonical = api.work.store.projection()
     except Exception as exc:  # noqa: BLE001
         return _blocked(handler, "WORK_STORE_UNREADABLE", str(exc)[:200],
                         subject=str(getattr(api.work.store, "path", "canonical")))
+    try:
+        client_activity = project_client_activity(api.work.store)
+    except (OSError, KeyError, TypeError, ValueError):
+        client_activity = {"scope": "canonical_execution_observations", "read_only": True,
+                           "status": "UNAVAILABLE", "reason": "CLIENT_ACTIVITY_EVIDENCE_UNREADABLE"}
+    try:
+        usage_pricing = project_usage_pricing(
+            api.work.store.list_usage_samples(),
+            api.workspace_root / ".project-local" / "ai-work-lab" / "observer-pricing.json")
+    except (OSError, KeyError, TypeError, ValueError):
+        usage_pricing = {"scope": "canonical_usage_samples", "status": "UNAVAILABLE",
+                         "reason": "USAGE_PRICING_EVIDENCE_UNREADABLE"}
     statuses = canonical.get("tasks_by_status") or {}
     return handler.send_json(200, {
         "schema_version": "workflow/sidecar-projection/v1",
@@ -96,6 +111,8 @@ def observer_projection(api, handler):
         "telemetry": {"count": canonical.get("telemetry_events")},
         "tasks": {"count": sum(statuses.values()), "by_status": statuses},
         "usage": canonical.get("usage_summary"),
+        "client_activity": client_activity,
+        "usage_pricing": usage_pricing,
         "ci": canonical.get("ci_summary"),
         "observed_at": canonical.get("observed_at"),
         "store": str(getattr(api.work.store, "path", "canonical")),
@@ -151,7 +168,7 @@ def observer_repair_packs(api, handler):
                                    "generated_at": _now()})
 
 
-def observer_evidence_range(api, handler, *, handle, offset, limit, expected_digest=None):
+def observer_evidence_range(api, handler, *, handle, offset, limit, expected_digest=None, envelope=False):
     from domains.work.control import evidence_range_reader
     address = getattr(handler, "client_address", None)
     peer = str(address[0]) if address else ""
@@ -169,10 +186,17 @@ def observer_evidence_range(api, handler, *, handle, offset, limit, expected_dig
         return handler.send_json(403, {"schema_version": evidence_range_reader.SCHEMA_VERSION,
                                        "status": "REFUSED", "reason_code": "PEER_NOT_LOOPBACK",
                                        "reason": "证据区间只从环回地址提供。", "content": None})
+    if envelope:
+        from backend.core import observer_evidence
+        if expected_digest is None:
+            return handler.send_json(200, observer_evidence.refusal("EVIDENCE_ENVELOPE_DIGEST_REQUIRED"))
+        offset, limit = 0, observer_evidence.MAX_ENVELOPE_BYTES
     document = evidence_range_reader.read_range(
         handle=handle, root=api.workspace_root, offset=offset, limit=limit,
         expected_digest=expected_digest,
         evidence_roots=evidence_range_reader.declared_evidence_roots(api.workspace_root))
+    if envelope:
+        document = observer_evidence.project_envelope(document, expected_digest)
     return handler.send_json(200, document)
 
 
@@ -209,16 +233,16 @@ def observer_events(api, handler, match):
     except (ValueError, IndexError):
         return handler.send_json(400, {"status": "REFUSED", "code": "EVENT_FRAMES_MALFORMED"})
     frames = max(1, min(frames, MAX_EVENT_FRAMES))
-    revision = api.work.store.seed_revision()
     messages = []
     for index in range(frames):
         try:
             canonical = api.work.store.projection()
+            revision = api.work.store.seed_revision()
         except Exception as exc:  # noqa: BLE001 - a failed read is reported, not swallowed
             return _blocked(handler, "WORK_STORE_UNREADABLE", type(exc).__name__ + ": "
                             + str(exc)[:200], subject=str(getattr(api.work.store, "path", "")))
         messages.append(sse_hub.SSEMessage(
-            event_id=str(revision + index), event_type=sse_hub.SNAPSHOT.lower(),
+            event_id=str(revision), event_type=sse_hub.SNAPSHOT.lower(),
             data={"schema": "ai-work-lab/observer-events/v1", "observed_at": _now(),
                   "transport_state": "ON_DEMAND_READ", "frames": frames, "frame": index,
                   "integrity": canonical.get("integrity"),

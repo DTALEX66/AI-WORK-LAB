@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""全量路由面实测：164 个端点逐条真实 HTTP 探测并落盘登记.
+"""全量路由面实测：166 个端点逐条真实 HTTP 探测并落盘登记.
 
 为什么要这个脚本
-    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（75 条，其中已含
+    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（77 条，其中已含
     ``backend.core.work_surfaces.WORK_SURFACE_ROUTES`` 49 条）与
-    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 164。
-    以往文档只写"抽样探活"，没有任何登记能回答"这 164 条各自答了什么"。
+    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 166。
+    以往文档只写"抽样探活"，没有任何登记能回答"这 166 条各自答了什么"。
     本脚本在**一个真实启动的服务**上逐条实测，把结果写成机器可读登记，
     并由 ``tests/unified/test_v15_route_surface.py`` 据此守卫。
 
@@ -606,7 +606,9 @@ def build_body(action: str, state: dict) -> Any:
     asset = state.get("asset", "")
     candidate = state.get("candidate", "surface-candidate-1")
     if action == "_v1_create_project":
-        return {"name": "surface-v1-project", "source": "design"}
+        return {"name": "surface-v1-project", "source": "design", "data_origin": "test"}
+    if action == "_v1_update_design_state":
+        return {"expected_revision": 0, "stage": "research", "reason": "surface probe"}
     if action == "_v1_create_task":
         refs = []
         if project and plan:
@@ -614,7 +616,7 @@ def build_body(action: str, state: dict) -> Any:
         return {"project_id": state.get("v1_project", hex_id("surface-project", 32)),
                 "kind": "design", "title": "surface probe task",
                 "input_refs": refs,
-                "acceptance": {"delivery": "surface", "revision_policy": "LATEST_AT_PACK"},
+                "acceptance": {"delivery": "surface", "revision_policy": "LATEST_AT_PACK", "data_origin": "test"},
                 "professional_required": False}
     if action == "_v1_create_attempt":
         return {"idempotency_key": key("surface-attempt", stamp)}
@@ -623,10 +625,10 @@ def build_body(action: str, state: dict) -> Any:
     if action == "_v1_approve":
         return {"authorization_ref": "g-surface", "expected_version": 1}
     if action == "_v1_declare_handoff":
-        return {"claim": "copiedByUser",
+        return {"claim": "copiedByUser", "actor": "test-user",
                 "target_version": state.get("handoff_target", "plan-r1")}
     if action == "_v1_import_result":
-        return {"result": design_result_document(state, stamp), "data_origin": "live"}
+        return {"result": design_result_document(state, stamp), "data_origin": "test"}
     if action == "_v1_verify_result":
         return {"axis": "technical"}
     if action == "_work_control_execute":
@@ -851,6 +853,9 @@ def make_provider(route, state: dict) -> tuple[Callable[[str, int], str | None],
     report = {"real": [], "dummy": []}
 
     def provider(gsrc: str, gno: int) -> str | None:
+        if route.action in {"_v1_design_state", "_v1_update_design_state"} and state.get("v1_project"):
+            report["real"].append("v1_project")
+            return state["v1_project"]
         for prefix, key in PREFIX_STATE_KEYS:
             if gsrc.startswith(prefix) or prefix in gsrc:
                 value = state.get(key)
@@ -1236,8 +1241,8 @@ def main(argv: list[str] | None = None) -> int:
             len(routes), sum(1 for _r, t in routes if t == TABLE_V1),
             sum(1 for _r, t in routes if t == TABLE_WORK),
             sum(1 for _r, t in routes if t == TABLE_DESIGN)))
-        if len(routes) != 164:
-            raise SystemExit("REFUSED: enumerated %d routes, expected 164 from the live tables"
+        if len(routes) != 166:
+            raise SystemExit("REFUSED: enumerated %d routes, expected 166 from the live tables"
                              % len(routes))
         if not args.skip_seed:
             prober.seed()

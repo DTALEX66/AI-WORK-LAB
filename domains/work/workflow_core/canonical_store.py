@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import uuid
@@ -20,6 +21,10 @@ from typing import Any, Iterator, Mapping
 from urllib.parse import quote
 
 SCHEMA_VERSION = 1
+
+
+def valid_usage_latency(value: object) -> bool:
+    return type(value) in (int, float) and 0 <= value <= 1.7976931348623157e308 and math.isfinite(value)
 WAL_TABLES = (
     "projects",
     "platform_observations",
@@ -491,6 +496,15 @@ class CanonicalStore:
                     "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (6, ?)",
                     (_now(),),
                 )
+            # Older samples have no latency measurement.
+            usage_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(usage_samples)")}
+            if "latency_ms" not in usage_columns:
+                self._conn.execute("ALTER TABLE usage_samples ADD COLUMN latency_ms REAL")
+            if 7 not in existing:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (7, ?)",
+                    (_now(),),
+                )
             if not existing:
                 self._conn.execute(
                     "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
@@ -676,6 +690,9 @@ class CanonicalStore:
 
     def record_usage_sample(self, sample: dict[str, Any]) -> str:
         validate_record(sample, allow_usage_tokens=True)
+        latency = sample.get("latency_ms")
+        if latency is not None and not valid_usage_latency(latency):
+            raise ValueError("latency_ms must be a finite non-negative number")
         sample_id = str(sample.get("sample_id") or uuid.uuid4().hex)
         # Unknown usage is not zero: a cache-only probe used to land as
         # total_tokens=0 labelled EXACT_SOURCE, and SUM(total_tokens) in the
@@ -698,8 +715,8 @@ class CanonicalStore:
                  window_start, window_end, input_tokens, output_tokens,
                  cache_read_tokens, cache_write_tokens, reasoning_tokens,
                  tool_tokens, subagent_tokens, total_tokens, billing_type,
-                 cost_estimate, cost_reconciled, quality, source_ref)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 cost_estimate, cost_reconciled, quality, source_ref, latency_ms)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(sample_id) DO UPDATE SET
                     project_id=excluded.project_id,
                     provider=excluded.provider,
@@ -720,7 +737,8 @@ class CanonicalStore:
                     cost_estimate=excluded.cost_estimate,
                     cost_reconciled=excluded.cost_reconciled,
                     quality=excluded.quality,
-                    source_ref=excluded.source_ref
+                    source_ref=excluded.source_ref,
+                    latency_ms=excluded.latency_ms
                 """,
                 (
                     sample_id,
@@ -744,6 +762,7 @@ class CanonicalStore:
                     sample.get("cost_reconciled"),
                     str(sample.get("quality", "UNKNOWN")),
                     sample.get("source_ref"),
+                    latency,
                 ),
             )
             self._conn.commit()

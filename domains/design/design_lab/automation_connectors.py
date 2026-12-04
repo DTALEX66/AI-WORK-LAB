@@ -11,9 +11,8 @@ project, and which are deliberately not enabled.
 Two records feed it:
 
 * ``integrations/adapter-registry.json`` -- the project's own 30 adapter rows;
-* ``docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json`` --
-  the byte-registered delivery pack, whose ``connectors`` block was lifted out of the ZIP
-  this manifest pins, so a clean checkout answers the same table from tracked bytes.
+* ``integrations/automation-connector-evidence.json`` -- the connector readings, package
+  digest, and verification tallies used by the project projection.
 
 Three rules this projection keeps, because they are this project's recurring failure modes:
 
@@ -35,7 +34,7 @@ from pathlib import Path
 from design_lab.runtime.state_resources import repo_resource
 
 REGISTRY_REL = Path('integrations/adapter-registry.json')
-PACK_REL = Path('docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json')
+PACK_REL = Path('integrations/automation-connector-evidence.json')
 
 #: Both inputs are repository-committed records, so an installed wheel has to carry them. Before
 #: this module used `repo_resource`, it computed the repository root as `parents[2]` of itself --

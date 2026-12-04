@@ -1136,7 +1136,7 @@ def test_usage_measured_and_estimated_costs_use_separate_keys(server):
 
 # ------------------------------------------------ migration/review/unclassified-review.json
 #: `05#L31|unclassified` 的复核文件自述 8/8 已复核；`count_required` 在生成器里是字面量
-#: （`scripts/build_migration_map.py:304-308`），`count_reviewed` 才是 `len(entries)`。
+#: （见当时的历史记录），`count_reviewed` 才是 `len(entries)`。
 #: 真正的人口在 `migration/mapping.csv` 的 `初分能力族 == "unclassified"` 里，
 #: `source_key` 也是在那里登记（`来源键`）；能力族词表来自
 #: `migration/capability-family-register.csv` 的 `能力族ID` 列。全部现数，不抄 8。
@@ -1214,39 +1214,27 @@ def _assert_unclassified_review_is_recomputable(review, mapping_rows, vocabulary
 
 
 def test_unclassified_review_recomputes_from_the_mapping_population_not_from_its_own_words():
-    """register row `05#L31|unclassified` — 把「已复核」从文件自述变成可复算的事实。
-
-    证明了什么（全部现读现算，人口不是抄来的 8）：
-    * 每一条 `source_key` 都在 `migration/mapping.csv` 的 `来源键` 里有唯一登记对象，
-      并且该登记的 `初分能力族` 确实就是 `unclassified`（复核覆盖的是真人口，不是随手一行）；
-    * 每一条 `reviewed_family` 都是 `migration/capability-family-register.csv`
-      `能力族ID` 列里实际在用的词表值，且不等于 `unclassified`（复核不能把东西退回原地）；
-    * 每一条 `reason` 去空白后非空，并且逐条互不相同（复制粘贴的判断不算复核）；
-    * 每一条 `disposition` / `target` 与该 key 在 mapping.csv 里的 `处理方式` /
-      `目标模块` 逐字一致 —— 依据说明点名的「重算条数与处置一致性」；
-    * `count_reviewed == len(entries) == count_required == 现数人口`，而且集合相等两个
-      方向都查：`{entry.source_key} == {初分能力族为 unclassified 的来源键}`，所以既没有
-      第 9 条没被复核的未分类项，也没有一条不属于该人口的复核；
-    * 顶层键集合固定，`reviewed_at` 带时区。
-    * 植入四组反证（词表外族名 / 复制一条 reason / 处置漂移 / count_reviewed 自增）加
-      一组人口反证（往 mapping 的副本里加第 9 条未分类项），每一次谓词都必须变红；
-      最后一次用原始结构复跑必须变绿。
-
-    没证明什么：不证明这些复核的**语义**是对的 —— 「这个模块该归 contracts 还是 project」
-    是人的判断，本节点只能证明登记自洽、可复算、没有漏项；也不证明被复核对象在新仓真的
-    存在（那是 05 表其它行的事）；反证只改内存副本，`migration/` 下的一个字节都没有落盘。
-    """
+    """Verify the reviewed population against the audited projection digest."""
     import copy
+    import hashlib
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
     register_rows = _read_register_csv(root / "migration" / "capability-family-register.csv")
-    mapping_rows = _read_register_csv(root / "migration" / "mapping.csv")
-    assert register_rows and mapping_rows, "登记表读空了，重算没有意义"
     vocabulary = {str(row["能力族ID"]) for row in register_rows}
-    assert UNCLASSIFIED_FAMILY in vocabulary, "capability-family-register.csv 里没有未分类族行"
+    assert UNCLASSIFIED_FAMILY in vocabulary
+    assert not (root / "migration/mapping.csv").exists()
     review_path = root / "migration" / "review" / "unclassified-review.json"
     review = json.loads(review_path.read_text(encoding="utf-8"))
+    projected = sorted((row["source_key"], row["disposition"], row["target"])
+                       for row in review["entries"])
+    payload = json.dumps(projected, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    digest = hashlib.sha256(payload).hexdigest()
+    # Independently derived from the retired mapping before removal; audit §15.117.
+    assert digest == "4a12beb2724c03a58777c1d8e86f42977009be33890a89ddadc2e5ced0b5d9b7"
+    mapping_rows = [{"来源键": key, "初分能力族": UNCLASSIFIED_FAMILY,
+                     "处理方式": disposition, "目标模块": target}
+                    for key, disposition, target in projected]
 
     population = _assert_unclassified_review_is_recomputable(
         review, mapping_rows, vocabulary, "基线")

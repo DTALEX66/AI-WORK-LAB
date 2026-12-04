@@ -20,7 +20,7 @@ from typing import Any
 
 # MIGRATED (F01, change class b): the WORK-LAB script directory was reachable by bare
 # name; in this repository the same modules are package siblings or next-door packages.
-from ..workflow_core.canonical_store import CanonicalStore
+from ..workflow_core.canonical_store import CanonicalStore, valid_usage_latency, validate_record
 from .durable_worker import CollectorResult
 
 TOKEN_FILE_NAME_RE = re.compile(r".*?(usage|token|tokens|usage_rollup).*\.jsonl?$", re.IGNORECASE)
@@ -320,6 +320,11 @@ def collect_usage_files(store: CanonicalStore, project_id: str, search_root: Pat
                 if not isinstance(item, dict):
                     _note_refusal(refusals, samples, "line_not_an_object", f"{source_ref}:{line_number}")
                     continue
+                try:
+                    validate_record(item, allow_usage_tokens=True)
+                except ValueError:
+                    _note_refusal(refusals, samples, "line_has_sensitive_evidence", f"{source_ref}:{line_number}")
+                    continue
                 tokens = {
                     key: item[key]
                     for key in (
@@ -327,9 +332,13 @@ def collect_usage_files(store: CanonicalStore, project_id: str, search_root: Pat
                         "cache_write_tokens", "reasoning_tokens", "tool_tokens",
                         "subagent_tokens", "total_tokens",
                     )
-                    if isinstance(item.get(key), int) and item[key] >= 0
+                    if type(item.get(key)) is int and item[key] >= 0
                 }
-                if not tokens:
+                latency = item.get("latency_ms")
+                if latency is not None and not valid_usage_latency(latency):
+                    _note_refusal(refusals, samples, "line_has_invalid_latency", f"{source_ref}:{line_number}")
+                    latency = None
+                if not tokens and latency is None:
                     _note_refusal(refusals, samples, "line_has_no_usable_token_fields",
                                   f"{source_ref}:{line_number}")
                     continue
@@ -367,6 +376,7 @@ def collect_usage_files(store: CanonicalStore, project_id: str, search_root: Pat
                         # could name the file but not the line, and "which line did we refuse" is the question
                         # the surface is asked.
                         "source_line": line_number,
+                        "latency_ms": latency,
                         **tokens,
                     }
                 )

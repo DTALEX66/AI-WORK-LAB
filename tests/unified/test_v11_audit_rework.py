@@ -600,15 +600,16 @@ def test_f09_clean_process_imports_the_work_entry_points():
 
 
 def test_f09_composition_root_resolves_the_repository_root():
+    from pathlib import Path
+
     probe = (
         "import json, domains.work.control.composition_root as cr\n"
-        "root = str(cr._ROOT)\n"
-        "print(json.dumps({'root': root, 'is_repo_root': root.endswith('AI-WORK-LAB')}))\n")
+        "print(json.dumps({'root': str(cr._ROOT)}))\n")
     completed = subprocess.run([VENV_PYTHON, "-B", "-c", probe], cwd=str(TARGET_ROOT),
                                capture_output=True, text=True, timeout=180)
     assert completed.returncode == 0, completed.stderr[-600:]
     document = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert document["is_repo_root"] is True, document
+    assert Path(document["root"]).resolve() == TARGET_ROOT.resolve(), document
 
 
 def test_f09_observer_writes_are_refused_and_recorded(server):
@@ -772,83 +773,44 @@ def _f01_module():
 
 
 def test_f01_registered_gap_paths_all_have_a_real_disposition(tmp_path):
-    """Every registered-but-never-copied WORK path is adjudicated, one row each.
+    """The retired register stays absent and runtime wiring matches the audited projection."""
+    import hashlib
 
-    The audit's point was that a mapping row reading ``MAPPED_P0`` with a planning
-    directory is not a destination. The register is regenerated from mapping.csv and the
-    copy set here, and the assertion is that the register, its report and the file on disk
-    are the same population -- the audited count (198) is a bound, not the expected value,
-    because closing a real gap is supposed to move it.
-
-    The 2026-10-31 rework closed the second half of the same hole: ``MIGRATED_WIRED``
-    used to be checked as ``目标文件 exists``, which a file can satisfy while nothing
-    imports it. The assertion is now the AST import graph of the running service,
-    rebuilt in this process, and it fails when the register claims a consumer the
-    graph does not have.
-    """
+    register_path = TARGET_ROOT / "migration/work-gap-disposition.csv"
+    assert not register_path.exists()
     report_path = tmp_path / "f01-disposition-selfcheck.json"
-    completed = subprocess.run([VENV_PYTHON, "-B", "-X", "utf8",
-                                str(TARGET_ROOT / "scripts" / "build_f01_disposition.py"),
-                                "--check", "--json-out", str(report_path)],
-                               capture_output=True, text=True, cwd=str(TARGET_ROOT), timeout=900,
-                               encoding="utf-8", errors="replace")
-    assert completed.returncode == 0, completed.stderr[-1500:]
-    report = json.loads(completed.stdout.strip().splitlines()[-1])
-    with open(TARGET_ROOT / "migration" / "work-gap-disposition.csv", encoding="utf-8-sig",
-              newline="") as handle:
-        register_rows = list(csv.DictReader(handle))
-    # the register file, the report and the category sum must be one population, not three
-    # numbers that a migration is expected to keep frozen
-    assert report["gap_paths"] == len(register_rows) == sum(report["categories"].values()), report
-    assert 190 <= report["gap_paths"] <= 198, report
-    assert report["registered_work_python_paths"] == 225, report
-    # nothing may land in an unexplained bucket
-    assert set(report["categories"]) <= {"MIGRATED_WIRED", "MIGRATED_AVAILABLE",
-                                         "MIGRATED_PRESENT_UNWIRED", "EQUIVALENT_MERGED",
-                                         "OUT_OF_SCOPE_BATCH", "TOOL_NOT_RUNTIME",
-                                         "HISTORICAL_ONLY",
-                                         "RUNTIME_DEPENDENCY_ADJUDICATED"}, report
-    # the capability classes the audit named as determined gaps are each accounted for
-    rows = {row["原路径"].rsplit("/", 1)[-1]: row
-            for row in json.loads(report_path.read_text(encoding="utf-8"))["rows"]}
-    for name in ("collectors.py", "git_collector.py", "platform_collector.py",
-                 "platform_discovery.py", "software_installation_identity.py",
-                 "process_collector.py", "token_monitor.py"):
-        assert name in rows, name
-        assert rows[name]["去向类别"] not in ("", None), rows[name]
-        assert rows[name]["判定依据"], rows[name]
-        assert len(rows[name]["来源sha256"]) == 64, rows[name]
+    completed = subprocess.run(
+        [VENV_PYTHON, "-B", "-X", "utf8",
+         str(TARGET_ROOT / "scripts/build_f01_disposition.py"),
+         "--check", "--json-out", str(report_path)],
+        capture_output=True, text=True, cwd=TARGET_ROOT, timeout=60, encoding="utf-8",
+    )
+    assert completed.returncode == 3, completed.stdout + completed.stderr
+    report = json.loads(completed.stdout)
+    assert report["error"] == "SOURCE_REPO_ABSENT"
+    assert report["verdict"] == "NOT_RECOMPUTABLE_HERE"
+    assert not report_path.exists()
+    assert not register_path.exists()
 
-    graph = _f01_module().build_runtime_import_graph()
+    f01 = _f01_module()
+    graph = f01.build_runtime_import_graph()
     reachable = set(graph["reachable"])
-    consumers = {key: set(value) for key, value in graph["consumers"].items()}
-    wired = [row for row in rows.values() if row["去向类别"] == "MIGRATED_WIRED"]
-    unwired = [row for row in rows.values()
-               if row["去向类别"] in ("MIGRATED_PRESENT_UNWIRED", "MIGRATED_AVAILABLE")]
-    assert wired, "the graph found no wired closure at all; that is not a pass"
-    for row in wired:
-        target = row["目标文件"]
-        assert target, row
-        assert (TARGET_ROOT / target).is_file(), row
-        listed = set(x for x in row["运行面消费者"].split(";") if x)
-        proven = consumers.get(target, set())
-        # the register may not name a consumer the graph does not have...
-        assert listed == proven, (target, sorted(listed - proven), sorted(proven - listed))
-        # ...and a wired label with no consumer is the exact defect being closed
-        assert proven, row
-        for consumer in proven:
-            assert consumer in reachable, (target, consumer)
-    for row in unwired:
-        target = row["目标文件"]
-        assert (TARGET_ROOT / target).is_file(), row
-        assert not consumers.get(target), (row["去向类别"], target,
-                                           "claims no consumer but the graph has one")
-    # git_collector is the audited false claim: the module file exists, the only
-    # "git_collector" in running code is an inline def in collectors.py.
-    assert rows["git_collector.py"]["去向类别"] == "MIGRATED_PRESENT_UNWIRED", rows["git_collector.py"]
-    assert rows["git_collector.py"]["消费者数"] == "0", rows["git_collector.py"]
-    assert "collectors.py" not in consumers.get(
-        "domains/work/orchestration/git_collector.py", set()), "inline def is not an import"
+    available = set(f01.AVAILABLE_TARGETS)
+    targets = set(f01.CLOSURE_TARGETS) | available
+    profile = []
+    for target in sorted(targets):
+        assert (TARGET_ROOT / target).is_file(), target
+        consumers = sorted(f01.graph_consumers(target, graph))
+        assert set(consumers) <= reachable
+        if target in available:
+            assert not consumers, (target, consumers)
+            category = "MIGRATED_AVAILABLE"
+        else:
+            category = "MIGRATED_WIRED" if consumers else "MIGRATED_PRESENT_UNWIRED"
+        profile.append((target, category, consumers))
+    projected = json.dumps(profile, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    # Independently derived from the historical disposition register before removal (§15.117).
+    assert hashlib.sha256(projected).hexdigest() == "c9f466b473ba81b39a5244c70e915eee4d664a7bf5e73b2a85da65fdca1ff4d5", profile
 
 
 def test_f01_migration_register_is_clean_and_side_effect_free():
@@ -944,6 +906,9 @@ def test_f09_observer_events_surface_serves_real_sse_frames(server):
     text = body.get("raw") or json.dumps(body)
     assert text.startswith("retry: 2000")
     assert text.count("event: snapshot") == 2, text[:400]
+    assert [line for line in text.splitlines() if line.startswith("id: ")] == [
+        f"id: {server.work.store.seed_revision()}",
+    ] * 2
     assert '"continuous_stream": false' in text or '"continuous_stream":false' in text, text[:600]
     assert '"frames":2' in text.replace(" ", ""), text[:400]
     assert "integrity" in text
@@ -1983,3 +1948,100 @@ def test_issue_chain_link_predicates_falsification():
         "evidenceRefs", ["unified-verification:" + "0" * 32]))
     assert any(item.startswith("CLOSURE_EVIDENCE_UNRESOLVED:") and "0" * 32 in item
                for item in _chain_link_problems(ghost_closure)), _chain_link_problems(ghost_closure)
+
+
+def test_observer_projection_distinguishes_confirmed_zero_unknown_stale_and_unauthorized(server):
+    from datetime import datetime, timedelta, timezone
+
+    store = server.work.store
+    store.register_project("work-lab", str(server.local_root))
+    now = datetime.now(timezone.utc)
+    for agent, quality, state, offset in (
+            ("hermes", "EXACT_SOURCE", "RUNNING", 0),
+            ("cc-switch", "EXACT_SOURCE", "COMPLETED", 0),
+            ("deepseek-harness", "EXACT_SOURCE", "RUNNING", 300),
+            ("open-design", "EXACT_SOURCE", "RUNNING", 0)):
+        store.upsert_execution_instance({
+            "executionId": agent, "anchorProjectId": "work-lab", "agent": agent,
+            "state": state, "stateQuality": quality, "transportState": "LIVE",
+            "lastHeartbeatAt": (now - timedelta(seconds=offset)).isoformat(),
+        })
+    path = "/api/work/observer/projection"
+    status, response = server.client.get(path)
+    assert status == 200, response
+    activity = response["client_activity"]
+    assert activity["scope"] == "canonical_execution_observations" and activity["read_only"]
+    states = {row["client_id"]: (row["state"], row["active_observed_executions"])
+              for row in activity["clients"]}
+    assert states == {"hermes": ("LIVE", 1), "cc-switch": ("ACTUAL_ZERO", 0),
+                      "deepseek-harness": ("STALE", None), "open-design": ("UNAUTHORIZED", None)}
+    store.upsert_execution_instance({
+        "executionId": "hermes", "anchorProjectId": "work-lab", "agent": "hermes",
+        "state": "RUNNING", "stateQuality": "UNKNOWN", "lastHeartbeatAt": now.isoformat(),
+    })
+    status, response = server.client.get(path)
+    assert status == 200, response
+    hermes = next(row for row in response["client_activity"]["clients"] if row["client_id"] == "hermes")
+    assert (hermes["state"], hermes["active_observed_executions"]) == ("UNKNOWN", None)
+
+
+def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_prices(server, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from domains.work.orchestration.collectors import collect_usage_files
+
+    store = server.work.store
+    now = datetime.now(timezone.utc)
+    def iso(hours):
+        return (now + timedelta(hours=hours)).isoformat()
+
+    for model in ("fresh", "expired", "subscription", "partial"):
+        sample = {"sample_id": "pricing-" + model, "project_id": "pricing-fixture", "provider": "fixture",
+                  "model": model, "quality": "EXACT_SOURCE", "input_tokens": 1_000_000,
+                  "output_tokens": None if model == "partial" else 500_000,
+                  "cache_read_tokens": 50 if model == "fresh" else None,
+                  "cache_write_tokens": 0 if model == "fresh" else None,
+                  "latency_ms": {"fresh": 0, "expired": 12.5}.get(model), "observed_at": iso(-0.5)}
+        store.record_usage_sample(sample)
+        store.record_usage_sample(sample)
+
+    (tmp_path / "usage.jsonl").write_text("\n".join(json.dumps(event) for event in (
+        {"provider": "fixture", "model": "measured", "latency_ms": 7.5},
+        {"provider": "fixture", "model": "measured", "latency_ms": 0},
+        {"provider": "fixture", "model": "measured", "input_tokens": 1, "latency_ms": True},
+        {"provider": "fixture", "model": "measured", "input_tokens": 999,
+         "nested": {"response": "test body must not reach diagnostics"}},
+    )), encoding="utf-8")
+    for _ in range(2):
+        observed = collect_usage_files(store, "pricing-fixture", tmp_path)
+        assert observed.refusals == {"line_has_invalid_latency": 1, "line_has_sensitive_evidence": 1}
+        assert observed.refusal_samples["line_has_sensitive_evidence"] == "usage.jsonl:4"
+        for sample in observed.records:
+            store.record_usage_sample(sample)
+
+    catalog = [
+        {"provider": "fixture", "model": model, "billing": billing, "source": "fixture quote",
+         "observed_at": iso(-2), "valid_until": iso(expiry), "currency": "USD",
+         "input_per_million": 2, "output_per_million": 4}
+        for model, billing, expiry in (
+            ("fresh", "metered", 1), ("expired", "metered", -1),
+            ("subscription", "subscription", 1), ("partial", "metered", 1))
+    ]
+    (server.local_root / "observer-pricing.json").write_text(json.dumps(catalog), encoding="utf-8")
+    status, projection = server.client.get("/api/work/observer/projection")
+    assert status == 200, projection
+    by_model = {item["model"]: item for item in projection["usage_pricing"]["models"]}
+    assert by_model["fresh"]["sample_count"] == by_model["fresh"]["priced_sample_count"] == 1
+    assert by_model["fresh"]["price_status"] == "ESTIMATED"
+    assert float(by_model["fresh"]["estimated_cost"]) == 4.0
+    assert by_model["fresh"]["latency_ms"] == {"total": "0.0", "measured_samples": 1}
+    assert by_model["expired"]["latency_ms"] == {"total": "12.5", "measured_samples": 1}
+    assert by_model["partial"]["latency_ms"] == {"total": None, "measured_samples": 0}
+    assert by_model["measured"]["sample_count"] == 3
+    assert by_model["measured"]["latency_ms"] == {"total": "7.5", "measured_samples": 2}
+    assert by_model["fresh"]["measured_tokens"]["cache_read_tokens"] == {"total": 50, "measured_samples": 1}
+    assert by_model["fresh"]["measured_tokens"]["cache_write_tokens"] == {"total": 0, "measured_samples": 1}
+    assert by_model["expired"]["measured_tokens"]["cache_write_tokens"] == {"total": None, "measured_samples": 0}
+    for model, expected in (("expired", "STALE"), ("subscription", "NOT_METERED"),
+                            ("partial", "USAGE_COVERAGE_INCOMPLETE")):
+        assert by_model[model]["price_status"] == expected
+        assert by_model[model]["estimated_cost"] is None

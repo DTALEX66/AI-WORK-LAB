@@ -1859,7 +1859,7 @@ def test_design_prompt_store_guard_answers_instead_of_a_quiet_201(server, monkey
     assert _material_ids_on_both_surfaces(server, project_id) == surfaces
 
 
-def _handed_off_attempt(server, tag: str) -> dict:
+def _handed_off_attempt(server, tag: str, **acceptance) -> dict:
     """project -> plan -> task -> attempt -> pack -> handoff: the design flavour's whole prefix."""
     status, project = server.client.post("/api/v1/projects", {
         "name": "设计样例 " + tag, "source": "design", "data_origin": "test"})
@@ -1867,6 +1867,11 @@ def _handed_off_attempt(server, tag: str) -> dict:
     design_project_id = project["root_path"]
     created = _create_plan(server, design_project_id)
     plan_id = created["plan"]["plan_id"]
+    if "design_project_state" in acceptance:
+        acceptance["design_project_state"] = {
+            "project_id": design_project_id, **acceptance["design_project_state"],
+        }
+
 
     status, task = server.client.post("/api/v1/tasks", {
         "project_id": project["project_id"], "kind": "design",
@@ -1876,7 +1881,7 @@ def _handed_off_attempt(server, tag: str) -> dict:
                        {"kind": "target_profile_ref", "profile_key": PROFILE_KEY,
                         "entry_mode": "MANUAL_COPY"}],
         "acceptance": {"professional_required": True, "delivery": "分镜表一份",
-                       "data_origin": "test"}})
+                       "data_origin": "test", **acceptance}})
     assert status == 201, task
     status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
                                          {"idempotency_key": "att-" + tag})
@@ -2059,3 +2064,296 @@ def test_explicit_plan_revision_survives_new_revision_before_pack(server):
     ref = pack["pack_ref"]
     assert (ref["plan_revision"], ref["plan_content_sha256"], ref["revision_policy"]) == (
         revision, original["content_sha256"], "IMMUTABLE_PIN")
+
+
+def test_quality_record_model_pass_cannot_bypass_hard_block_or_human_review():
+    from design_lab.assurance import qa_plane, quality_record
+
+    digest = "sha256:" + "a" * 64
+    subject = "artifact:quality-gate-fixture"
+    deterministic = next(layer for layer in qa_plane.QA_PLANES
+                         if layer.kind == qa_plane.KIND_DETERMINISTIC)
+    model = next(layer for layer in qa_plane.QA_PLANES
+                 if layer.kind == qa_plane.KIND_MODEL_ASSISTED)
+    hard_block = qa_plane.QaFinding(
+        "fixture-hard-block", deterministic.layer_id, "fixture-policy", subject,
+        "HARD_BLOCK", "BLOCKER", {"artifact_sha256": digest, "evidence_level": "E2"})
+    model_pass = qa_plane.QaFinding(
+        "fixture-model-pass", model.layer_id, "fixture-visual", subject,
+        "PASS", "INFO", {"artifact_sha256": digest, "evidence_level": "E3"},
+        recommendation="Fixture model recommendation")
+
+    args = {"quality_record_id": "fixture-quality", "subject_ref": subject,
+            "artifact_sha256": digest, "automated_judge": [model_pass]}
+    unsigned = quality_record.record_quality_record(**args)
+    blocked = quality_record.record_quality_record(**args, deterministic=[hard_block])
+    assert quality_record.final_gate_of(unsigned) == "NEEDS_HUMAN_VERDICT"
+    assert quality_record.final_gate_of(blocked) == "BLOCKED"
+
+
+def test_explicit_quality_scoring_policy_enforces_total_floor_and_blockers():
+    from design_lab.assurance.quality_scoring import evaluate
+
+    policy = {
+        "schemaVersion": "packages/capabilities/quality-gate/v1",
+        "gate_id": "fixture-policy",
+        "minimum_total": 85,
+        "minimum_dimensions": {"readability": 75},
+        "blocking_rules": ["rights"],
+        "dimensions": [
+            {"id": "readability", "title": "Readability", "weight": 10},
+            {"id": "composition", "title": "Composition", "weight": 90},
+        ],
+    }
+    high = {"readability": 90, "composition": 95}
+    assert evaluate(high, policy, [])["decision"] == "pass"
+    hard_block = evaluate(high, policy, ["rights"])
+    assert hard_block["score"] == 94.5
+    assert (hard_block["decision"], hard_block["blocking_issues"]) == ("fail", ["rights"])
+    below_floor = evaluate({"readability": 70, "composition": 100}, policy, [])
+    assert (below_floor["score"], below_floor["decision"]) == (97, "fail")
+    assert below_floor["blocking_issues"] == ["readability_below_minimum"]
+    assert evaluate({"readability": 75, "composition": 80}, policy, [])["decision"] == "fail"
+
+
+
+def test_design_professional_scoring_is_bound_to_the_signed_result(server):
+    from backend.core.human_gate import ApprovalLedger
+
+    policy = {
+        "schemaVersion": "packages/capabilities/quality-gate/v1",
+        "gate_id": "handoff-quality",
+        "minimum_total": 70,
+        "minimum_dimensions": {"type": 80},
+        "blocking_rules": [],
+        "dimensions": [{"id": "type", "title": "Typography", "weight": 100}],
+    }
+    ctx = _handed_off_attempt(server, "signed-score", quality_scoring_policy=policy)
+    status, imported = server.client.post(f"/api/v1/attempts/{ctx['attempt_id']}/results", {
+        "result": _design_result_document(ctx, "scored-result"), "data_origin": "test"})
+    assert status == 201, imported
+    result = imported["result"]
+    path = "/api/v1/results/" + result["result_id"] + "/verifications"
+    status, technical = server.client.post(path, {"axis": "technical"})
+    assert status == 201 and technical["outcome"] == "PASS", technical
+
+    for score in (79, 80):
+        approval = ApprovalLedger(server.local_root / "human-approvals.json").record(
+            result_id=result["result_id"], subject_fingerprint=result["content_sha256"],
+            verifier_ref="human:fixture-reviewer", data_origin="test",
+            statement=json.dumps({"note": "Test review", "scores": {"type": score}, "blockers": []}))
+        status, observed = server.client.post(path, {
+            "axis": "professional", "professional_verdict": "PASS", "approval_ref": approval["approval_id"]})
+        if score < 80:
+            assert (status, observed["error"]) == (422, "QUALITY_SCORING_DID_NOT_PASS")
+        else:
+            assert status == 201 and observed["task_lifecycle_after"] == "COMPLETED", observed
+            assert observed["checks"]["quality_scoring"]["dimensions"] == {"type": 80}
+
+
+def test_workflow_provider_registry_rejects_unknown_capabilities_and_path_references():
+    import pytest
+    from design_lab.creative.generative import workflow_provider
+
+    entry = workflow_provider.registry_entry()
+    known = {workflow_provider.CAPABILITY}
+    workflow_provider.validate_registry_entry(entry, known)
+    for override, message in (
+            ({"capabilities": []}, "provider capability schema"),
+            ({"capabilities": ["unknown.capability"]}, "unknown provider capability"),
+            ({"endpoint_ref": "provider:C:/private"}, "logical provider reference"),
+            ({"endpoint_ref": "provider:/absolute"}, "logical provider reference"),
+            ({"provider_id": "provider:local/../other"}, "logical provider reference")):
+        with pytest.raises(workflow_provider.GenerativeError, match=message):
+            workflow_provider.validate_registry_entry({**entry, **override}, known)
+
+
+def test_design_commands_are_validated_before_storage_and_bound_to_task_pack(server):
+    from backend.core.binding import canonical_digest
+
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "能力命令交接", "source": "design", "data_origin": "test"})
+    assert status == 201, project
+    root = project["root_path"]
+    plan_id = _create_plan(server, root)["plan"]["plan_id"]
+    command = {"command_id": "cover-text", "schemaVersion": "design-lab/design-command/v1",
+               "project_id": root, "capability": "image.text.create", "document": "artifact://cover",
+               "args": {"text": "Title"}}
+    request = {
+        "project_id": project["project_id"], "kind": "design", "title": "设计命令",
+        "input_refs": [{"kind": "design_plan_ref", "design_project_id": root, "plan_id": plan_id}],
+        "acceptance": {"data_origin": "test"},
+    }
+    for commands, error in (
+            ([{**command, "capability": "photoshop.text"}], "DESIGN_COMMAND_CAPABILITY_UNKNOWN"),
+            ([{**command, "project_id": "foreign"}], "DESIGN_COMMAND_PROJECT_MISMATCH"),
+            ([command, command], "DESIGN_COMMAND_ID_DUPLICATE"),
+            ([{**command, "args": []}], "DESIGN_COMMAND_CONTRACT_INVALID")):
+        request["acceptance"]["design_commands"] = commands
+        status, refused = server.client.post("/api/v1/tasks", request)
+        assert (status, refused["error"]) == (400, error)
+    status, listing = server.client.get("/api/v1/tasks?project_id=" + project["project_id"])
+    assert status == 200 and listing["tasks"] == []
+
+    request["acceptance"]["design_commands"] = [command]
+    status, task = server.client.post("/api/v1/tasks", request)
+    assert status == 201, task
+    status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
+                                         {"idempotency_key": "design-commands"})
+    assert status == 201, attempt
+    status, pack = server.client.post(f"/api/v1/attempts/{attempt['attempt_id']}/pack", {})
+    assert status == 201, pack
+    document = json.loads(pack["pack_body"])
+    assert document["acceptance"]["design_commands"] == [command]
+    assert document["binding"]["acceptanceRefDigest"] == canonical_digest(task["acceptance"])
+
+
+def test_design_project_snapshot_preserves_legal_rollback_and_rejects_discontinuous_history(server):
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "设计阶段交接", "source": "design", "data_origin": "test"})
+    assert status == 201, project
+    root = project["root_path"]
+    plan_id = _create_plan(server, root)["plan"]["plan_id"]
+    history = [
+        {"at": "2026-12-03T08:00:00Z", "from_stage": "critique", "to_stage": "approved",
+         "reason": "Approve direction", "by": "fixture-reviewer"},
+        {"at": "2026-12-03T08:01:00Z", "from_stage": "approved", "to_stage": "revision",
+         "reason": "Correct typography", "by": "fixture-reviewer"},
+    ]
+    state = {"project_id": root, "schemaVersion": "design-lab/design-project-state/v2",
+             "stage": "revision", "quality_status": "pending", "revision": 3,
+             "objects": {"brief": "artifact://brief-v3"}, "history": history}
+    request = {"project_id": project["project_id"], "kind": "design", "title": "沿用项目阶段",
+               "input_refs": [{"kind": "design_plan_ref", "design_project_id": root, "plan_id": plan_id}],
+               "acceptance": {"data_origin": "test"}}
+    for replacement, expected in (
+            ({"history": [history[0], {**history[1], "from_stage": "render"}]},
+             "DESIGN_PROJECT_STATE_TRANSITION_INVALID"),
+            ({"stage": "delivered"}, "DESIGN_PROJECT_STATE_STAGE_MISMATCH"),
+            ({"project_id": "foreign"}, "DESIGN_PROJECT_STATE_PROJECT_MISMATCH")):
+        request["acceptance"]["design_project_state"] = {**state, **replacement}
+        status, refused = server.client.post("/api/v1/tasks", request)
+        assert (status, refused["error"]) == (400, expected)
+    status, listing = server.client.get("/api/v1/tasks?project_id=" + project["project_id"])
+    assert status == 200 and listing["tasks"] == []
+
+    request["acceptance"]["design_project_state"] = state
+    status, task = server.client.post("/api/v1/tasks", request)
+    assert status == 201, task
+    status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
+                                         {"idempotency_key": "project-state"})
+    assert status == 201, attempt
+    status, pack = server.client.post(f"/api/v1/attempts/{attempt['attempt_id']}/pack", {})
+    assert status == 201, pack
+    assert json.loads(pack["pack_body"])["acceptance"]["design_project_state"] == state
+
+
+def test_saved_project_state_uses_expected_revision_and_pins_tasks(server):
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "可编辑项目阶段", "source": "design", "data_origin": "test"})
+    assert status == 201, project
+    project_id, root = project["project_id"], project["root_path"]
+    endpoint = f"/api/v1/projects/{project_id}/design-state"
+    status, initial = server.client.get(endpoint)
+    assert status == 200 and initial["state"] is None and initial["allowed_transitions"] == ["research"]
+    status, invalid = server.client.post(endpoint, {
+        "expected_revision": 0, "stage": "delivered", "reason": "skip"})
+    assert (status, invalid["error"]) == (400, "DESIGN_PROJECT_STATE_TRANSITION_INVALID")
+    for revision, stage in enumerate(["research", "direction", "critique", "approved", "revision"]):
+        body = {"expected_revision": revision, "stage": stage, "reason": f"Move to {stage}"}
+        if stage == "research":
+            body["object_refs"] = {"brief": "artifact://brief-v1"}
+        status, saved = server.client.post(endpoint, body)
+        assert status == 201 and saved["state"]["revision"] == revision + 1, saved
+    status, old = server.client.post(endpoint, {
+        "expected_revision": 4, "stage": "render", "reason": "stale writer"})
+    assert (status, old["error"]) == (409, "DESIGN_PROJECT_STATE_REVISION_CONFLICT")
+
+    plan_id = _create_plan(server, root)["plan"]["plan_id"]
+    status, task = server.client.post("/api/v1/tasks", {
+        "project_id": project_id, "kind": "design", "title": "固定设计阶段",
+        "input_refs": [{"kind": "design_plan_ref", "design_project_id": root, "plan_id": plan_id}],
+        "acceptance": {"data_origin": "test"}})
+    assert status == 201, task
+    pinned = task["acceptance"]["design_project_state"]
+    new_refs = {"brief": "artifact://brief-v2"}
+    status, latest = server.client.post(endpoint, {
+        "expected_revision": 5, "object_refs": new_refs, "reason": "New brief revision"})
+    assert status == 201 and latest["state"]["objects"] == new_refs, latest
+    status, readback = server.client.get(endpoint)
+    assert status == 200 and readback == latest
+    assert pinned["stage"] == "revision" and pinned["objects"] == {"brief": "artifact://brief-v1"}
+    status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
+                                         {"idempotency_key": "saved-state"})
+    assert status == 201, attempt
+    status, pack = server.client.post(f"/api/v1/attempts/{attempt['attempt_id']}/pack", {})
+    assert status == 201, pack
+    assert json.loads(pack["pack_body"])["acceptance"]["design_project_state"] == pinned
+
+
+def test_guided_stage_requires_a_current_named_review_receipt(server):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "引导模式阶段", "source": "design", "data_origin": "test"})
+    assert status == 201, project
+    project_id = project["project_id"]
+    endpoint = f"/api/v1/projects/{project_id}/design-state"
+    status, initial = server.client.post(endpoint, {
+        "expected_revision": 0, "user_mode": "guided", "stage": "research", "reason": "Research"})
+    assert status == 201 and initial["state"]["user_mode"] == "guided", initial
+    assert "direction" in initial["modes"]["guided"]["human_approval_points"]
+    transition = {"expected_revision": 1, "stage": "direction", "reason": "Direction reviewed"}
+    status, refused = server.client.post(endpoint, transition)
+    assert (status, refused["error"]) == (400, "DESIGN_STAGE_APPROVAL_REQUIRED")
+
+    repo = Path(__file__).resolve().parents[2]
+    command = [sys.executable, "-B", "-X", "utf8", str(repo / "scripts/human_approval.py"),
+               "--store", str(server.local_root / "unified.sqlite3"),
+               "--ledger", str(server.local_root / "human-approvals.json"),
+               "--design-project-id", project_id, "--target-stage", "direction",
+               "--allow-non-interactive", "--verifier", "human:fixture-reviewer",
+               "--statement", "Fixture checked the direction inputs"]
+
+    def mint():
+        process = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        assert process.returncode == 0, process.stderr
+        return next(line.split()[1] for line in process.stdout.splitlines() if line.startswith("APPROVAL_MINTED "))
+
+    old = mint()
+    status, latest = server.client.post(endpoint, {
+        "expected_revision": 1, "object_refs": {"brief": "artifact://new-brief"}, "reason": "New input"})
+    assert status == 201, latest
+    transition["expected_revision"] = 2
+    status, refused = server.client.post(endpoint, {**transition, "approval_ref": old})
+    assert (status, refused["error"]) == (409, "APPROVAL_BYTES_MOVED")
+    approval = mint()
+    status, moved = server.client.post(endpoint, {**transition, "approval_ref": approval})
+    assert status == 201 and moved["state"]["stage"] == "direction", moved
+    assert moved["state"]["history"][-1]["approval_ref"] == approval
+
+
+def test_design_mode_auto_checks_only_the_pinned_result_and_leaves_human_review_pending(server):
+    for mode in ("guided", "director"):
+        state = {"schemaVersion": "design-lab/design-project-state/v2",
+                 "stage": "revision", "quality_status": "pending", "revision": 1,
+                 "objects": {}, "history": [], "user_mode": mode}
+        ctx = _handed_off_attempt(server, "automatic-" + mode, design_project_state=state)
+        path = f"/api/v1/attempts/{ctx['attempt_id']}/results"
+        payload = {"result": _design_result_document(ctx, "auto-result-" + mode), "data_origin": "test"}
+        status, imported = server.client.post(path, payload)
+        assert status == 201, imported
+        result = imported["result"]
+        if mode == "director":
+            auto = imported["automatic_technical"]
+            assert auto["status"] == "RECORDED" and auto["verification"]["outcome"] == "PASS", auto
+            assert imported["task_lifecycle_after"] != "COMPLETED"
+            status, replay = server.client.post(path, payload)
+            assert status in (409, 422), replay
+        else:
+            assert "automatic_technical" not in imported
+        status, readback = server.client.get("/api/v1/results/" + result["result_id"])
+        assert status == 200, readback
+        assert [row["axis"] for row in readback["verifications"]] == (["technical"] if mode == "director" else [])

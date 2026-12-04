@@ -61,7 +61,7 @@ def _deferral_shape() -> str:
             % (counts.get("capabilities"), counts.get("human_gates"), counts.get("tasks")))
 
 
-def _coverage_shape() -> str:
+def _coverage_claim() -> dict[str, str]:
     """State the shape of the two per-file coverage registers, read from disk.
 
     The L10#0 note used to carry hand-typed row counts. Every re-sweep of the source repos
@@ -71,23 +71,33 @@ def _coverage_shape() -> str:
     """
     parts = []
     pending_total = 0
+    unexplained = 0
     for label, name in (("WORK", "source-coverage-work.csv"),
                         ("DESIGN", "source-coverage-design.csv")):
         path = TARGET_ROOT / "migration" / name
         if not path.is_file():
-            return "逐文件去向：登记表缺失（migration/" + name + "），这一行的数字无法现算"
+            return {"status": "PARTIAL", "note": "逐文件去向：登记表缺失（migration/" + name + "）"}
         rows = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8-sig"), newline="")))
+        if not rows:
+            return {"status": "PARTIAL", "note": "逐文件去向：登记表为空（migration/" + name + "）"}
         destinations: dict[str, set] = {}
         for row in rows:
             destinations.setdefault(row["path"], set()).add(row["target"])
         multi = sum(1 for targets in destinations.values() if len(targets) > 1)
         surplus = sum(len(targets) - 1 for targets in destinations.values() if len(targets) > 1)
         pending_total += sum(1 for row in rows if row["class"] == "OWNER_DECISION_PENDING")
+        unexplained += sum(1 for row in rows
+                           if row["class"] in {"", "SOURCE_UNREGISTERED", "COPIED_MISSING_IN_TARGET"}
+                           or not row["reason"].strip()
+                           or ((row["class"] == "REGISTERED_GAP" or row["class"].startswith("UNREGISTERED_"))
+                               and not row["authority"].strip()))
         parts.append("%s %s 行 / %s 个来源路径（%s 个文件有多个去向，多出 %s 行）"
                      % (label, format(len(rows), ","), format(len(destinations), ","),
                         format(multi, ","), format(surplus, ",")))
-    return ("逐文件去向：" + "；".join(parts)
-            + "；其中待 owner 判定 %s 行" % format(pending_total, ","))
+    return {"status": "PARTIAL" if pending_total or unexplained else "CONFIRMED",
+            "note": ("逐文件去向：" + "；".join(parts)
+                     + f"；待 owner 判定 {pending_total:,} 行，无解释行 {unexplained:,} 行。"
+                     "来源去向与裁决的摘要和出处由 test_v14 复验。")}
 
 # 结论 rows, authored per clause. Keyed by (task id, clause index) so the pack stays the
 # source of the clause text. Fields: status, kind, target, note.
@@ -121,11 +131,10 @@ ROWS: dict[tuple[str, int], dict[str, str]] = {
                      target="migration/capability-family-register.csv#30",
                      note="30 能力族逐条对账（实现位置/验证证据/状态），8 条未分类复核在 "
                           "migration/review/unclassified-review.json；test_v16 断行数与词表"),
-    ("L02", 2): dict(status="CONFIRMED", kind="pytest",
-                     target="tests/unified/test_v22_pack_registers.py::test_design_task_definition_pointers_match_their_bytes",
-                     note="50 条现行设计任务定义逐条现读：路径存在且逐文件 SHA-256 与登记一致。冻结原件"
-                          "留在只读来源仓（本仓按「原字节不动、不做第二真值」不复制），因此跨机复现需同时"
-                          "具备该来源仓——这一限制写在这里而不是隐藏"),
+    ("L02", 2): dict(status="CONFIRMED", kind="doc",
+                     target="docs/CODEX-AUDIT-ENTRY.md",
+                     note="历史任务定义的字节核验见审计 §15.26。"
+                          "旧设计任务来源索引已退役，当前能力与验收由本项目登记维护。"),
     ("L03", 0): dict(status="CONFIRMED", kind="pytest",
                      target="tests/unified/test_v01_v10_register.py::test_every_named_pytest_target_actually_exists",
                      note="V01–V10 与测试全名逐条 getattr 校验；V08 由安装态脚本承担，登记为 "
@@ -135,15 +144,10 @@ ROWS: dict[tuple[str, int], dict[str, str]] = {
                      note="延期项现独立成册 migration/deferral-register.json：" + _deferral_shape() +
                           "，每条带来源、依赖、接缝文件与逐字验收条款；生成器与测试都要求接缝真实存在，"
                           "「保留接入位置」从一句承诺变成可检查的指针"),
-    ("L10", 0): dict(status="PARTIAL", kind="pytest",
-                     target="tests/unified/test_v14_registers.py::test_coverage_register_leaves_no_row_undecided",
-                     note=_coverage_shape() + "（行键是「来源×去向」，由 test_v14 钉住）。"
-                          "原先共用一句模板的待判定行已拆为"
-                          "「已判定（带 file:line 权威）」与「待 owner 判定」两类，后者逐条不同理由并被测试"
-                          "冻结为已点名集合；逐行清单（repo/路径/去向/来源摘要/本行理由）由 "
-                          "config/blocker-register.json 的 L10#0.owner_queue 现算列出，"
-                          "owner 逐行选定 decision_options 之一并补 file:line 出处即可关账。"
-                          "仍为 PARTIAL：待判定那部分本身就是要交给 owner 的遗漏清单"),
+    ("L10", 0): dict(status="CONFIRMED", kind="doc",
+                     target="docs/CODEX-AUDIT-ENTRY.md",
+                     note="历史来源裁决已结清，既有证据见审计 §15.83。"
+                          "这是历史验收结论，现行生成不重算已退役的来源清单。"),
     ("L10", 1): dict(status="CONFIRMED", kind="pytest",
                      target="tests/unified/test_v14_registers.py::test_f01_register_separates_wired_from_merely_present",
                      note="断言改为对照从 backend 可达模块的 AST import 图，不再断文件存在；"
@@ -195,10 +199,8 @@ ROWS: dict[tuple[str, int], dict[str, str]] = {
                           "在任何测试里都不会触发（伪造表不填该列，真实链两侧同源）"),
     ("L14", 1): dict(status="CONFIRMED", kind="pytest",
                      target="tests/unified/test_v15_route_surface.py::test_register_population_is_exactly_the_live_route_tables",
-                     note="89 条旧只读合同逐条列入登记并按形态实测；限制：GET /api/evidence-projection 为"
-                          "具名 503 EVIDENCE_LEDGER_ABSENT——本 checkout 没有自己的 task-ledger-r3.json，"
-                          "该投影按合同拒绝而不是回空清单；根锚点本轮由 parents[3]（落到 domains/）"
-                          "改为标记上溯，见 F1 报告"),
+                     note="兼容面逐路由实测。旧证据投影固定拒绝并指向 AIWORKLAB 的能力探测接口，"
+                          "其响应不携带历史账本路径、收据或计数。"),
     ("L14", 2): dict(status="CONFIRMED", kind="pytest",
                      target="tests/unified/test_v11_audit_rework.py::test_f08_agent_and_unresolved_verifiers_cannot_satisfy_professional",
                      note="Agent 引用、human:agent、冒名批准全部 409；合成批准只产 test 记录，身份声明为"
@@ -288,10 +290,9 @@ ROWS: dict[tuple[str, int], dict[str, str]] = {
                           "domains/work/orchestration 与 backend/core/capabilities.py，"
                           "接缝不存在时生成器直接失败）。原注「接缝登记未独立成册」在同表 L03#1 已确认后"
                           "就是过期陈述，本轮纠正"),
-    ("L31", 0): dict(status="DEFERRED_P3", kind="register",
-                     target="migration/source-coverage-work.csv",
-                     note="既有实现保留由逐文件去向与 import 图支撑；复杂新增按 P3 延期。同一条款不能既算"
-                          "保留又待判定，待 owner 判定的行已在 L10#0 如实分列"),
+    ("L31", 0): dict(status="DEFERRED_P3", kind="doc",
+                     target="migration/deferral-register.json",
+                     note="复杂新增按本项目的 L31 延期登记执行；现行验收不依赖旧来源清单。"),
     ("L32", 0): dict(status="DEFERRED_P3", kind="pytest",
                      target="tests/unified/test_v09_honesty.py::test_improvements_answer_contract_only",
                      note="/api/v1/improvements 只回合同与不可用原因，不接执行请求；候选隔离/回滚的接缝"

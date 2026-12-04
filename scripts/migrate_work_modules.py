@@ -35,7 +35,6 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
-import difflib
 import hashlib
 import json
 import subprocess
@@ -81,13 +80,14 @@ MIGRATED = [
         "module": "collectors",
         "source": SCRIPTS / "collectors.py",
         "target": ORCHESTRATION / "collectors.py",
-        "changeClasses": ["b"],
+        "changeClasses": ["b", "authored"],
         "changeSites": [
             "collectors.py:21-26 `canonical_store`/`durable_worker` -> `..workflow_core.canonical_store`/`.durable_worker`",
             "collectors.py:418 `growth_candidates` -> `.growth_candidates`",
             "collectors.py:494 `durable_worker.CollectorFn` -> `.durable_worker`",
             "collectors.py:541 `platform_collector` -> `.platform_collector`",
             "collectors.py:551 `project_temp` (in __main__) -> `..workflow_core.project_temp`",
+            "collect_usage_files rejects sensitive source rows and preserves measured latency in canonical usage samples",
         ],
         "consumers": ["domains/work/control/sidecar.py start_worker (opt-in --worker only)"],
     },
@@ -342,16 +342,6 @@ def line_count(path: Path) -> int | None:
     return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
-def changed_lines(source: Path, target: Path) -> int:
-    """Lines that differ from the WORK-LAB original -- the drift this register bounds."""
-    if not (source.is_file() and target.is_file()):
-        return -1
-    left = source.read_text(encoding="utf-8", errors="replace").splitlines()
-    right = target.read_text(encoding="utf-8", errors="replace").splitlines()
-    return sum(1 for line in difflib.unified_diff(left, right, lineterm="", n=0)
-               if (line[:1] in "+-") and not line.startswith(("+++", "---")))
-
-
 def module_level_statements(path: Path) -> dict[str, object]:
     """Split the module's top level into 'cannot act' and 'executes something when imported'.
 
@@ -447,7 +437,7 @@ def verify(entry: dict[str, object], pinned: dict[str, str]) -> dict[str, object
     target = Path(entry["target"])
     source = Path(entry["source"]) if entry.get("source") else None
     actual = sha256_file(target)
-    expected = pinned.get(target.as_posix())
+    expected = pinned.get(relative(target))
     mode = entry.get("pinMode", "hash")
     missing: list[str] = []
     if actual is None:
@@ -484,15 +474,8 @@ def verify(entry: dict[str, object], pinned: dict[str, str]) -> dict[str, object
         if entry.get(key_in):
             record[key_out] = entry[key_in]
     if source is not None:
-        source_sha = sha256_file(source)
-        record.update({
-            "source": source.as_posix(),
-            "sourceExists": source.is_file(),
-            "sourceSha256": source_sha,
-            "sourceLines": line_count(source),
-            "byteIdenticalToSource": bool(actual) and source_sha == actual,
-            "linesChangedVsSource": changed_lines(source, target),
-        })
+        record["historicalSource"] = source.relative_to(WORK_SOURCE_ROOT).as_posix()
+        record["sourceComparison"] = "RETIRED"
     if target.suffix == ".py" and target.is_file():
         inside_orchestration = ORCHESTRATION in target.parents
         dotted = ("domains.work.orchestration." + target.stem if inside_orchestration
@@ -517,8 +500,7 @@ def build_register(pinned: dict[str, str]) -> dict[str, object]:
         "finding": "F01 (2026-10-30 independent audit)",
         "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "repositoryRoot": REPO_ROOT.as_posix(),
-        "sourceRepository": WORK_SOURCE_ROOT.as_posix(),
-        "sourceRepositoryPolicy": "read-only: this script only opens source files for reading",
+        "sourceRepositoryPolicy": "Retired. The register checks project-local target pins and imports.",
         "writePolicy": "writes only .project-local/runs/f01-migration/F01-MIGRATION-REGISTER.json; never overwrites a file whose hash differs from its pin",
         "changeClassLegend": CHANGE_CLASS_LEGEND,
     }
@@ -664,8 +646,8 @@ def main() -> int:
         for group in ("migratedModules", "migratedResources", "authoredFiles", "consumerFilesEdited"):
             for record in register[group]:
                 if record["targetSha256"] and record.get("pinMode", "hash") == "hash":
-                    absolute = (REPO_ROOT / record["target"]).as_posix()
-                    print(f'    "{absolute}": "{record["targetSha256"]}",')
+                    target = record["target"]
+                    print(f'    "{target}": "{record["targetSha256"]}",')
         return 0
 
     REGISTER_DIR.mkdir(parents=True, exist_ok=True)
@@ -682,28 +664,28 @@ def main() -> int:
 # CONFLICT: reported, never overwritten. This exacting matters -- a parallel re-copy of the
 # target tree reverted the consumer files twice while this migration was being built.
 EXPECTED_TARGET_SHA256: dict[str, str] = {
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/collectors.py": "86f9a3a736d89d34c5326180d348d897a342f47f7808237dc889d27feae55901",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/durable_worker.py": "4ac42e8003e15031a3fe6447a454ad59c11ddb0e9fd38cf80b7152b5be6f93bc",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/platform_collector.py": "9f06fd4cb99224d0beed5ea8ed421a264085a9f70e4158deaf223ddde4f414fa",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/git_collector.py": "daba495ca5ff6b218d7d96d2193fee0f3362323b89cdc5fbce8ec1d04af1748c",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/growth_candidates.py": "c7743860b7041a6b4f699dd690588f21b07173d66cc1826fb4a28cf588aa01a7",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/operation_progress.py": "6263798975fb778aee51817a7b62ae723a568b4a535773ca3b274efa6e846774",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/task_ledger.py": "74f254d3655374bf078cb4f4c4ba2a43debef0105da994fedaa9825106ce0286",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/platform_discovery.py": "21f516a8cae4e0a229a78105644118e2f967a4c329a145dc2a612a940aa1352d",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/software_installation_identity.py": "5c706b18d91f249c2ab2fe196b8d8419fb97fc6d7080d283c1dc233b3d615e22",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/platform_identity.py": "3ea1b89610d918cf5bf70630fc580fdff1d17ae830a996500f6c08df7b1251bf",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/adapter_capability_projection.py": "92c00bc7103e2cc62d1626cccd46535e6cbb8a3c3be39936faf18769b968c69e",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/artifact_handle_projection.py": "4f3a4d234e29cdf4335c7f13d0d5777e1dd00dafdd3651fa1e293e68c20c5099",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/process_collector.py": "efb5ddcbaac5495d74da2080e56002565e241a6e04a5bca81d24b261865c0e85",
-    "D:/All projects/AI-WORK-LAB/config/software-registry.json": "f07e518590468dd9ea74272fc50d5448f185008700a5e25052fb27f5e837a297",
-    "D:/All projects/AI-WORK-LAB/config/adapter-registry.json": "32b1c98c26d218e54615df488f63121deb61f0c353dafbe04c6d81a845484985",
-    "D:/All projects/AI-WORK-LAB/config/project-platform-map.json": "cf8ab19e08a6c04e36024034f478f759278e4e83466dec2c975a97431a1dc910",
-    "D:/All projects/AI-WORK-LAB/config/capability-matrix.json": "134529b8df058b1ed1f3d9167ea77b13ab278201ba812746834790974bb90ec4",
-    "D:/All projects/AI-WORK-LAB/config/capability-conformance.json": "2243296fc5d21aba413a531e7330025c96827658155757f252053c7b905bb1ca",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/resources.py": "af3de834b43ebcfae7e505884438520829955928eb9deb63da69cf4f7a894fcd",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/probe.py": "9c8fe04bf2410460157401e2785629f1e9fbf26f531a947f33bc57364307c340",
-    "D:/All projects/AI-WORK-LAB/domains/work/orchestration/__init__.py": "ef2700a88239c8f5034b136bb9f8455be2683bde32a0845c012e16d788905862",
-    "D:/All projects/AI-WORK-LAB/domains/work/control/snapshot_validator.py": "6386e226849c4071c12ee205165ac3cba4bde42305f4a114984208ae359d9f92",
+    "domains/work/orchestration/collectors.py": "44e4384eae77e7ac255dfe2327f449c4a6f4e17d08b8dbe62b87e90cc57a4dec",
+    "domains/work/orchestration/durable_worker.py": "4ac42e8003e15031a3fe6447a454ad59c11ddb0e9fd38cf80b7152b5be6f93bc",
+    "domains/work/orchestration/platform_collector.py": "9f06fd4cb99224d0beed5ea8ed421a264085a9f70e4158deaf223ddde4f414fa",
+    "domains/work/orchestration/git_collector.py": "daba495ca5ff6b218d7d96d2193fee0f3362323b89cdc5fbce8ec1d04af1748c",
+    "domains/work/orchestration/growth_candidates.py": "c7743860b7041a6b4f699dd690588f21b07173d66cc1826fb4a28cf588aa01a7",
+    "domains/work/orchestration/operation_progress.py": "6263798975fb778aee51817a7b62ae723a568b4a535773ca3b274efa6e846774",
+    "domains/work/orchestration/task_ledger.py": "74f254d3655374bf078cb4f4c4ba2a43debef0105da994fedaa9825106ce0286",
+    "domains/work/orchestration/platform_discovery.py": "21f516a8cae4e0a229a78105644118e2f967a4c329a145dc2a612a940aa1352d",
+    "domains/work/orchestration/software_installation_identity.py": "5c706b18d91f249c2ab2fe196b8d8419fb97fc6d7080d283c1dc233b3d615e22",
+    "domains/work/orchestration/platform_identity.py": "3ea1b89610d918cf5bf70630fc580fdff1d17ae830a996500f6c08df7b1251bf",
+    "domains/work/orchestration/adapter_capability_projection.py": "92c00bc7103e2cc62d1626cccd46535e6cbb8a3c3be39936faf18769b968c69e",
+    "domains/work/orchestration/artifact_handle_projection.py": "4f3a4d234e29cdf4335c7f13d0d5777e1dd00dafdd3651fa1e293e68c20c5099",
+    "domains/work/orchestration/process_collector.py": "efb5ddcbaac5495d74da2080e56002565e241a6e04a5bca81d24b261865c0e85",
+    "config/software-registry.json": "c5ff87af3f635e6ca7932c15c3b7ff0e4faf1f1d600a32fceb4fcfd9fac76d5d",
+    "config/adapter-registry.json": "c6802a2050dbc51b5a34d9f56d9aef4a03ac24fc9ce5019bdf4bbed79a04512e",
+    "config/project-platform-map.json": "c859c350182809cea3feb932b82361d494386423452c30103565c58f458b33f8",
+    "config/capability-matrix.json": "134529b8df058b1ed1f3d9167ea77b13ab278201ba812746834790974bb90ec4",
+    "config/capability-conformance.json": "2243296fc5d21aba413a531e7330025c96827658155757f252053c7b905bb1ca",
+    "domains/work/orchestration/resources.py": "af3de834b43ebcfae7e505884438520829955928eb9deb63da69cf4f7a894fcd",
+    "domains/work/orchestration/probe.py": "9c8fe04bf2410460157401e2785629f1e9fbf26f531a947f33bc57364307c340",
+    "domains/work/orchestration/__init__.py": "ef2700a88239c8f5034b136bb9f8455be2683bde32a0845c012e16d788905862",
+    "domains/work/control/snapshot_validator.py": "6386e226849c4071c12ee205165ac3cba4bde42305f4a114984208ae359d9f92",
 }
 
 if __name__ == "__main__":

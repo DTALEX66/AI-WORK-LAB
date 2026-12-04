@@ -197,6 +197,10 @@ def source_identity(absolute: object, roots: dict[str, Path]) -> str | None:
     what survives a move and the absolute prefix is not.
     """
     text = _forward(absolute)
+    label, separator, relative = text.partition(":")
+    parts = relative.split("/")
+    if separator and label in roots and all(part not in ("", ".", "..") for part in parts):
+        return text
     for label, root in roots.items():
         prefix = _forward(root).rstrip("/")
         if text.casefold().startswith(prefix.casefold() + "/"):
@@ -421,8 +425,7 @@ def digest_destination_index(copied: dict) -> dict[str, list[str]]:
     for records in copied.values():
         for record in records:
             digest = record.get("sha256_target", "")
-            target = Path(record["target"])
-            if not digest or not target.is_absolute():
+            if not digest:
                 continue
             relative = published_target(record["target"])
             out.setdefault(digest, [])
@@ -813,6 +816,10 @@ def resolve_authority_cite(cite: str) -> tuple[bool, str]:
         return (False, "empty citation")
     if "AUTHORITY_NOT_FOUND" in cite:
         return (False, "the authority text this cite was built from is no longer in the file")
+    if "::#" in cite:
+        from build_unregistered_adjudications import check_cite, cite_resolves
+        record = check_cite(cite)
+        return cite_resolves(record), str(record)
     if "::" in cite:
         rel, symbol = cite.split("::", 1)
         path = REPO_ROOT / rel
@@ -937,7 +944,7 @@ def owner_decisions() -> list[dict]:
     return _DECISIONS
 
 
-def owner_decision(rel: str, digest: str) -> dict | None:
+def owner_decision(repo_label: str, rel: str, digest: str) -> dict | None:
     """The owner's ruling for this exact file at these exact bytes, or None.
 
     Matching on the digest is what makes a decision safe: re-sweep the source and the same path
@@ -945,7 +952,7 @@ def owner_decision(rel: str, digest: str) -> dict | None:
     that no longer exists.
     """
     for row in owner_decisions():
-        if row["path"] != rel or row["source_sha256"] != digest:
+        if (row["repo"], row["path"], row["source_sha256"]) != (repo_label, rel, digest):
             continue
         if not str(row.get("decided_by") or "").strip():
             return None
@@ -958,7 +965,7 @@ def owner_decision(rel: str, digest: str) -> dict | None:
     return None
 
 
-def adjudicate_unregistered(repo: Path, rel: str, index: dict[str, set[str]],
+def adjudicate_unregistered(repo_label: str, repo: Path, rel: str, index: dict[str, set[str]],
                             digest: str) -> tuple[str, str, str]:
     """(class, authority, reason) for an unregistered ``.py`` the shape rules missed.
 
@@ -968,10 +975,10 @@ def adjudicate_unregistered(repo: Path, rel: str, index: dict[str, set[str]],
     question -- its own bytes, its own importers, its own top-level names -- so no
     two pending rows can share one boilerplate reason.
     """
-    decided = owner_decision(rel, digest)
+    decided = owner_decision(repo_label, rel, digest)
     if decided is not None:
         return (decided["category"],
-                "config/unregistered-adjudications.json -> " + decided["authority"],
+                decided["authority"],
                 "owner 具名判定（" + str(decided["decided_by"]) + "，"
                 + str(decided.get("decided_at") or "") + "）："
                 + str(decided.get("reason") or decided["category"]))
@@ -1095,7 +1102,7 @@ def _uncopied_row(repo_label: str, repo: Path, rel: str, key: str, registered: d
         return row
     cls, reason = classify_unregistered(rel)
     if cls == "SOURCE_UNREGISTERED":
-        cls, authority, reason = adjudicate_unregistered(repo, rel, index,
+        cls, authority, reason = adjudicate_unregistered(repo_label, repo, rel, index,
                                                          row["source_sha256"])
         row["authority"] = authority
     row["class"] = cls
@@ -1258,8 +1265,8 @@ def main(argv=None) -> int:
         # about a repository this run could not read. So name the condition and stop.
         payload = {"error": "SOURCE_REPO_ABSENT", "absent": absent,
                    "verdict": "NOT_RECOMPUTABLE_HERE", "check": bool(args.check),
-                   "note": ("run this builder where WORK-LAB and DESIGN-LAB are present; the tracked "
-                            "registers remain the record of the run that could read them")}
+                   "note": ("historical source access is retired; "
+                            "historical coverage is retained in this project's Git records")}
         text = json.dumps(payload, ensure_ascii=False)
         if args.json_out:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)

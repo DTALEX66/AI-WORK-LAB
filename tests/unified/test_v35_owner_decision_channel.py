@@ -43,24 +43,24 @@ def _channel() -> dict:
 
 def _queue() -> list[dict]:
     import build_blocker_register as blockers
-    return blockers.owner_queue()
+    items = blockers.build()["items"]
+    return [row for item in items if item["id"] == "L10#0" for row in item["owner_queue"]]
 
 
 def test_the_shipped_channel_proposes_every_pending_row_and_decides_none():
-    """32 proposals, 0 decisions: the gate must still refuse, and the register must say so."""
+    """The pending queue is exactly the set of proposals lacking a decision."""
     document = _channel()
     rows = document["rows"]
-    queue = _queue()
-    assert rows, "通道里一行证据都没有，下面所有断言都成空话"
-    assert len(rows) == len(queue), (len(rows), len(queue))
-    queue_keys = {(row["repo"], row["path"], row["source_sha256"]) for row in queue}
-    channel_keys = {(row["repo"], row["path"], row["source_sha256"]) for row in rows}
-    assert queue_keys == channel_keys, (sorted(queue_keys - channel_keys),
-                                       sorted(channel_keys - queue_keys))
+    pending = [row for row in rows if not str(row.get("decided_by") or "").strip()]
+    decided = [row for row in rows if row not in pending]
+    keys = lambda entries: {(row["repo"], row["path"], row["source_sha256"]) for row in entries}
+    assert rows and len(keys(rows)) == len(rows)
+    assert keys(_queue()) == keys(pending)
     assert all(row["proposed_category"] in CATEGORIES for row in rows)
-    assert all(not str(row.get("decided_by") or "").strip() for row in rows), \
-        "执行器把自己写的提议标成了决定"
-    assert document["counts"]["decided"] == 0, document["counts"]
+    assert all(row["category"] in CATEGORIES and row.get("decided_at")
+               and row.get("reason") for row in decided)
+    assert all(row.get("authorization") for row in decided if row["decided_by"].startswith("Codex"))
+    assert document["counts"]["decided"] == len(decided), document["counts"]
 
 
 def test_every_cite_is_a_content_anchor_that_resolves():
@@ -110,7 +110,7 @@ def test_every_cite_is_a_content_anchor_that_resolves():
     assert stale == [], stale
 
 
-def test_an_anchor_that_matches_no_line_or_several_is_not_a_resolution():
+def test_an_anchor_that_matches_no_line_or_several_is_not_a_resolution(tmp_path, monkeypatch):
     """The anchors can fail: absent text refuses, and so does text that is not unique.
 
     Without the ambiguous half, an anchor like ``#OWNER_DECISION_PENDING`` would "resolve" against
@@ -118,16 +118,20 @@ def test_an_anchor_that_matches_no_line_or_several_is_not_a_resolution():
     at nothing in particular.
     """
     module = importlib.import_module("build_unregistered_adjudications")
-    absent = module.check_cite("AGENTS.md::#这一句在本仓里不存在 xyzzy")
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    (tmp_path / "evidence.csv").write_text(
+        "id,class\nfirst,OWNER_DECISION_PENDING\nsecond,OWNER_DECISION_PENDING\n",
+        encoding="utf-8",
+    )
+    absent = module.check_cite("evidence.csv::#missing row")
     assert not module.cite_resolves(absent), absent
-    ambiguous = module.check_cite("migration/source-coverage-work.csv::#OWNER_DECISION_PENDING")
+    ambiguous = module.check_cite("evidence.csv::#OWNER_DECISION_PENDING")
     assert not module.cite_resolves(ambiguous), ambiguous
-    unique = module.check_cite("migration/source-coverage-work.csv::#work,apps/observer/scripts/"
-                               "u19_webview_e2e.py")
+    unique = module.check_cite("evidence.csv::#first,OWNER_DECISION_PENDING")
     assert module.cite_resolves(unique), unique
 
 
-def test_the_channel_builder_checks_without_writing_and_refuses_an_unknown_flag():
+def test_the_channel_builder_checks_without_writing_and_refuses_an_unknown_flag(tmp_path, monkeypatch):
     """``--check`` used to be no flag at all: an unknown argument was ignored and the file was written.
 
     Discovered by typing it: the register came back "verified" with ``written`` in the output while
@@ -154,6 +158,20 @@ def test_the_channel_builder_checks_without_writing_and_refuses_an_unknown_flag(
     finally:
         module.OUT = original
         other.unlink()
+
+    recorded = next(row for row in json.loads(shipped)["rows"] if row.get("decided_by"))
+    config = tmp_path / "config"
+    config.mkdir()
+    copied = config / CHANNEL.name
+    copied.write_bytes(shipped)
+    queue = [{field: recorded[field] for field in ("repo", "path", "source_sha256")}]
+    (config / "blocker-register.json").write_text(json.dumps({"items": [
+        {"id": "L10#0", "owner_queue": queue},
+    ]}), encoding="utf-8")
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(module, "OUT", copied)
+    assert module.main(["build_unregistered_adjudications.py"]) == 1
+    assert copied.read_bytes() == shipped
 
 
 def test_a_moved_anchor_line_does_not_reach_the_persisted_bytes(tmp_path):
@@ -186,15 +204,17 @@ def test_a_moved_anchor_line_does_not_reach_the_persisted_bytes(tmp_path):
                  if "::#" in row["authority"]]
         assert any(value is not None for value in moved), moved
         fixed = tmp_path / "position-dropped.json"
+        fixed.write_bytes(shipped)
         module.OUT = fixed
-        module.main([])
+        assert module.main([]) == 0
         assert fixed.read_bytes() == shipped, (
             "锚的**行号**进了登记表字节：被引文件上方一加行，这份表就再也复现不出来")
 
         kept = tmp_path / "position-kept.json"
+        kept.write_bytes(shipped)
         module.OUT = kept
         module.NOT_PERSISTED = ()        # the pre-fix shape: the number is stored
-        module.main([])
+        assert module.main([]) == 0
         assert kept.read_bytes() != shipped, (
             "把行号留下也没让字节变——那上面那条断言什么都没证明，这个反例是空的")
     finally:
@@ -236,7 +256,8 @@ def test_a_proposal_without_a_decider_changes_no_class(tmp_path):
     module = _reloaded_with_channel(tmp_path, decided=[])
     rel = _channel()["rows"][0]["path"]
     digest = _channel()["rows"][0]["source_sha256"]
-    verdict = module.adjudicate_unregistered(Path(tmp_path / "no-such-source-repo"), rel, {}, digest)
+    verdict = module.adjudicate_unregistered(_channel()["rows"][0]["repo"],
+                                             tmp_path / "no-such-source-repo", rel, {}, digest)
     assert verdict[0] == "OWNER_DECISION_PENDING", verdict
 
 
@@ -253,12 +274,15 @@ def test_a_named_decision_applies_to_those_bytes_and_to_no_others(tmp_path):
     module = _reloaded_with_channel(tmp_path, decided=[decided])
     gone = Path(tmp_path / "no-such-source-repo")
 
-    verdict = module.adjudicate_unregistered(gone, row["path"], {}, row["source_sha256"])
+    verdict = module.adjudicate_unregistered(row["repo"], gone, row["path"], {}, row["source_sha256"])
     assert verdict[0] == "UNREGISTERED_DEV_TOOLING", verdict
-    assert "unregistered-adjudications.json" in verdict[1], verdict
+    assert verdict[1] == row["authority"], verdict
+    other_repo = "work" if row["repo"] == "design" else "design"
+    foreign = module.adjudicate_unregistered(other_repo, gone, row["path"], {}, row["source_sha256"])
+    assert foreign[0] == "OWNER_DECISION_PENDING", foreign
     assert "DTALEX66" in verdict[2], verdict
 
-    other = module.adjudicate_unregistered(gone, row["path"], {}, "0" * 64)
+    other = module.adjudicate_unregistered(row["repo"], gone, row["path"], {}, "0" * 64)
     assert other[0] == "OWNER_DECISION_PENDING", \
         ("换了字节还沿用同一条判定：那判定说的是另一个版本的内容", other)
 
@@ -273,7 +297,7 @@ def test_an_unnamed_or_unclassifiable_decision_is_refused_not_ignored(tmp_path):
              "OWNER_DECISION_WITHOUT_AUTHORITY")):
         module = _reloaded_with_channel(tmp_path, decided=[broken])
         try:
-            module.adjudicate_unregistered(Path(tmp_path / "gone"), row["path"], {},
+            module.adjudicate_unregistered(row["repo"], tmp_path / "gone", row["path"], {},
                                            row["source_sha256"])
         except SystemExit as exit_error:
             assert expect in str(exit_error), (expect, str(exit_error))

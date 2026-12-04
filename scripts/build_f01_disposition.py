@@ -357,7 +357,12 @@ def copied_source_paths() -> set:
     copied = set()
     for group in manifest["copies"]:
         for record in group["records"]:
-            source = Path(record["source"])
+            value = record["source"]
+            label, _, relative = value.partition(":")
+            if label == "work":
+                copied.add(relative)
+                continue
+            source = Path(value)
             try:
                 copied.add(source.relative_to(WORK_ROOT).as_posix())
             except ValueError:
@@ -488,6 +493,11 @@ def classify(relative: str, root: Path = WORK_ROOT,
 
 
 def main(argv: list[str]) -> int:
+    if not WORK_ROOT.is_dir():
+        print(json.dumps({"error": "SOURCE_REPO_ABSENT",
+                          "verdict": "NOT_RECOMPUTABLE_HERE",
+                          "note": "The published disposition is a historical record."}))
+        return 3
     report_path = None
     if "--json-out" in argv:
         report_path = Path(argv[argv.index("--json-out") + 1])

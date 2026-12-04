@@ -43,8 +43,6 @@ import source_roots  # noqa: E402  the one place roots outside this checkout are
 #: venv 解释器的布局是平台的，不是机器的：Windows 是 Scripts/python.exe，POSIX 是 bin/python（审计 N05）。
 VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 SCRIPT = TARGET_ROOT / "scripts" / "migrate_sources.py"
-SOURCES = [source_roots.work_root(), source_roots.design_root()]
-SKIP_PARTS = {".mimosa", "__pycache__", ".pytest_cache"}
 
 
 def _discard_sandbox(root):
@@ -56,22 +54,50 @@ def _discard_sandbox(root):
         raise OSError("MIGRATION_SANDBOX_CLEANUP_REFUSED: " + ", ".join(failed))
 
 
-@pytest.fixture(scope="module")
-def rehearsal(tmp_path_factory):
-    """One isolated destination, populated once and shared by the apply tests.
+REHEARSAL_REWORK = ("domains/work/control/sidecar.py", "packages/core/composition_root.py")
+REHEARSAL_ADDITION = "domains/work/control/local-only.txt"
+REPAIRED = b"attested repair bytes\n"
+LOCAL_BYTES = b"local addition bytes\n"
 
-    Module-scoped on purpose: a full apply writes ~1.4k files, and three separate
-    rehearsals of the same tree would be three copies of the same bytes for no
-    additional evidence. The first apply is what every later test compares against.
-    """
-    # Not tmp_path_factory: a pytest basetemp under a long run directory re-roots
-    # the migrated tree past Windows' 260-character path limit (a packaged
-    # domain-pack benchmark path is ~250 on its own), and the apply then fails for
-    # the length, not for the code. The rehearsal only has to be outside the
-    # candidate, so it goes somewhere short and is removed afterwards.
-    root = Path(tempfile.mkdtemp(prefix="v-", dir=tempfile.gettempdir()))
+
+@pytest.fixture(scope="module")
+def sample_sources(tmp_path_factory):
+    root = tmp_path_factory.mktemp("migration-input")
+    for relative in (*REHEARSAL_REWORK,
+                     *(f"domains/work/control/sample-{index:02}.txt" for index in range(42))):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"sample for {relative}\n", encoding="utf-8")
+    return root
+
+
+def _configure_rehearsal(module, root, patch, *, require_addition=False):
+    """Supply synthetic tree mappings to the actual migration engine in tests only."""
+    patch.setattr(module, "TREE_COPIES", [
+        (root, "domains/work/control", "domains/work/control"),
+        (root, "packages/core", "packages/core"),
+    ])
+    for name in ("FILE_COPIES", "PACKAGED_STATE_COPIES", "AUTOMATION_PACKED_FILES",
+                 "PATCHES", "INIT_FILES"):
+        patch.setattr(module, name, [])
+    patch.setattr(module.source_roots, "absent_roots", lambda: [])
+    digest = hashlib.sha256(REPAIRED).hexdigest()
+    patch.setattr(module, "DECLARED_REWORK", {
+        relative: (digest, len(REPAIRED), 1, "sample repair verified by digest")
+        for relative in REHEARSAL_REWORK
+    })
+    additions = {REHEARSAL_ADDITION: (hashlib.sha256(LOCAL_BYTES).hexdigest(),
+                                     len(LOCAL_BYTES), "sample local addition")}
+    patch.setattr(module, "LOCAL_ADDITIONS", additions if require_addition else {})
+
+
+@pytest.fixture(scope="module")
+def rehearsal(sample_sources):
+    """Apply one synthetic tree and share it across the replay checks."""
+    root = Path(tempfile.mkdtemp(prefix="migration-", dir=sample_sources.parent))
     try:
-        _run(["--apply", "--confirm", "REBUILD-MIGRATION", "--target-root", str(root)])
+        _run(["--apply", "--confirm", "REBUILD-MIGRATION", "--target-root", str(root)],
+             sample=sample_sources)
         yield root
     finally:
         _discard_sandbox(root)
@@ -97,18 +123,20 @@ def test_rehearsal_preserves_a_preexisting_same_pid_directory(tmp_path, monkeypa
         raise RuntimeError("stop before migration")
 
     with monkeypatch.context() as patch:
-        patch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
         patch.setattr(shutil, "rmtree", trap)
         patch.setattr(sys.modules[__name__], "_run", stop)
-        generator = rehearsal.__wrapped__(None)
+        generator = rehearsal.__wrapped__(tmp_path / 'sample')
         with pytest.raises(RuntimeError, match="stop before migration"):
             next(generator)
         assert attempted == [], attempted
         assert sentinel.read_text(encoding="utf-8") == "old evidence"
 
 
-def _run(args, *, expect=0, cwd=TARGET_ROOT):
-    completed = subprocess.run([VENV_PYTHON, "-B", "-X", "utf8", str(SCRIPT)] + list(args),
+def _run(args, *, expect=0, cwd=TARGET_ROOT, sample=None, require_addition=False):
+    command = [str(SCRIPT)] if sample is None else [
+        str(Path(__file__).resolve()), str(sample), str(int(require_addition)),
+    ]
+    completed = subprocess.run([VENV_PYTHON, "-B", "-X", "utf8", *command, *args],
                                capture_output=True, text=True, cwd=str(cwd), timeout=1800,
                                encoding="utf-8", errors="replace")
     if expect is not None:
@@ -116,18 +144,6 @@ def _run(args, *, expect=0, cwd=TARGET_ROOT):
                                                 completed.stdout[-1500:],
                                                 completed.stderr[-3000:])
     return completed
-
-
-def _source_state(root: Path) -> dict:
-    listed = subprocess.check_output(["git", "ls-files", "--cached", "--others",
-                                      "--exclude-standard", "-z"], cwd=str(root))
-    state = {}
-    for rel in sorted(set(x for x in listed.decode("utf-8").split("\0") if x)):
-        if any(part in SKIP_PARTS for part in Path(rel).parts):
-            continue
-        path = root / rel
-        state[rel] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "MISSING"
-    return state
 
 
 def _tree_state(root: Path) -> dict:
@@ -183,16 +199,15 @@ def test_plan_mode_writes_nothing_to_the_candidate():
     assert (TARGET_ROOT / "migration" / "copies.json").read_bytes() == manifest_before
 
 
-def test_plan_reports_declared_rework_and_refuses_unexplained_rework():
-    """The F01/F09 import and root repairs are exactly what a rerun used to erase.
-
-    Every one of them is declared with attested bytes now, so the plan no longer has to
-    shout about repairs it can see are intentional — and that is only honest if a NEW,
-    undeclared edit still fails. The second half of this pair plants exactly that.
-    """
-    report_path = TARGET_ROOT / ".project-local" / "runs" / "v07-plan-report.json"
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    completed = _run(["--plan", "--json-out", str(report_path)], expect=None)
+def test_plan_reports_declared_rework_and_refuses_unexplained_rework(rehearsal, sample_sources, tmp_path):
+    """The engine recognizes verified repairs by exact digest and named destination."""
+    report_path = tmp_path / "plan.json"
+    target = tmp_path / "attested"
+    shutil.copytree(rehearsal, target)
+    for relative in REHEARSAL_REWORK:
+        (target / relative).write_bytes(REPAIRED)
+    completed = _run(["--plan", "--target-root", str(target), "--json-out", str(report_path)],
+                     expect=None, sample=sample_sources)
     report = json.loads(report_path.read_text(encoding="utf-8"))
     modified = {str(row["target"]).replace(chr(92), "/")
                 for row in report["refusals"] if row["state"] == "MODIFIED"}
@@ -206,7 +221,7 @@ def test_plan_reports_declared_rework_and_refuses_unexplained_rework():
     assert completed.returncode == 0, (completed.returncode, completed.stdout[-800:])
     assert "unmanaged" in report
     # a declaration without a reason is decoration
-    keys = _live_migration_module().DECLARED_REWORK
+    keys = REHEARSAL_REWORK
     for row in report["refusals"]:
         if row["state"] == "MODIFIED":
             assert row.get("rework_attested") is True, row
@@ -269,7 +284,7 @@ def test_declaration_labels_the_most_specific_key(tmp_path):
     assert live._declared_rework_for(shallow) == "design-lab/schemas/model-catalog-v1.schema.json"
 
 
-def test_undeclared_rework_still_fails_the_plan(rehearsal):
+def test_undeclared_rework_still_fails_the_plan(rehearsal, sample_sources):
     """Falsification: corrupt one declared file in an applied rehearsal tree, where the
     engine wrote plain source bytes. The plan must call it unattested and exit non-zero."""
     target = rehearsal / "domains/work/control/sidecar.py"
@@ -279,7 +294,7 @@ def test_undeclared_rework_still_fails_the_plan(rehearsal):
     report_path = rehearsal / "drift-plan.json"
     try:
         completed = _run(["--plan", "--target-root", str(rehearsal),
-                          "--json-out", str(report_path)], expect=None)
+                          "--json-out", str(report_path)], expect=None, sample=sample_sources)
         report = json.loads(report_path.read_text(encoding="utf-8"))
         assert completed.returncode == 1, (report.get("rework"), report.get("summary"),
                                            completed.stdout[-500:])
@@ -297,12 +312,12 @@ def test_apply_without_confirmation_refuses_and_writes_nothing(tmp_path):
     assert _tree_state(rehearsal) == {}
 
 
-def test_isolated_rehearsal_apply_is_idempotent(rehearsal, tmp_path):
+def test_isolated_rehearsal_apply_is_idempotent(rehearsal, sample_sources, tmp_path):
     """The old acceptance meaning, kept: a rerun alters no bytes and no counts."""
     tree_first = _stable_state(rehearsal)
     assert tree_first, "the rehearsal wrote nothing"
     _run(["--apply", "--confirm", "REBUILD-MIGRATION", "--target-root", str(rehearsal),
-          "--json-out", str(tmp_path / "apply-2.json")])
+          "--json-out", str(tmp_path / "apply-2.json")], sample=sample_sources)
     assert _stable_state(rehearsal) == tree_first, "a rerun wrote different bytes"
     assert set(_tree_state(rehearsal)) == set(tree_first), "a rerun created or lost a file"
     second = json.loads((tmp_path / "apply-2.json").read_text(encoding="utf-8"))
@@ -315,75 +330,74 @@ def test_isolated_rehearsal_apply_is_idempotent(rehearsal, tmp_path):
         [row["target"] for row in recorded]), "the manifest accumulated duplicates on rerun"
 
 
-def test_injected_interruption_leaves_previous_bytes_and_a_retry_completes(rehearsal, tmp_path):
-    """Write-then-move must leave the prior bytes; the old script had already
-    deleted the tree at the moment a copy failed."""
+def test_injected_interruption_leaves_previous_bytes_and_a_retry_completes(
+        rehearsal, sample_sources, monkeypatch):
+    """An aborted atomic replacement preserves old bytes and allows a retry."""
     settled = _stable_state(rehearsal)
     assert settled
+    module = _live_migration_module()
+    replace = os.replace
+    attempts = 0
 
-    harness = tmp_path / "inject.py"
-    harness.write_text(
-        "import importlib.util as iu, os, pathlib, sys\n"
-        "root = pathlib.Path(sys.argv[1]); rehearsal = pathlib.Path(sys.argv[2])\n"
-        "spec = iu.spec_from_file_location('ms', str(root / 'scripts' / 'migrate_sources.py'))\n"
-        "ms = iu.module_from_spec(spec); spec.loader.exec_module(ms)\n"
-        "real = os.replace\n"
-        "state = {'n': 0}\n"
-        "def boom(src, dst):\n"
-        "    state['n'] += 1\n"
-        "    if state['n'] == 3:\n"
-        "        raise OSError('INJECTED_RENAME_FAILURE')\n"
-        "    return real(src, dst)\n"
-        "ms.os.replace = boom\n"
-        "plan = ms.build_plan(rehearsal)\n"
-        "for row in plan['entries']:\n"
-        "    if row['state'] == 'identical':\n"
-        "        row['state'] = 'would_write'\n"
-        "try:\n"
-        "    ms.apply_plan(plan)\n"
-        "    print('NO_FAILURE')\n"
-        "except OSError as exc:\n"
-        "    print('INJECTED', exc)\n"
-        "print('LEFTOVER_TEMP', len([p for p in rehearsal.rglob('*.migrating')]))\n",
-        encoding="utf-8")
-    injected = subprocess.run([VENV_PYTHON, "-B", str(harness), str(TARGET_ROOT), str(rehearsal)],
-                              capture_output=True, text=True, timeout=1800, encoding="utf-8",
-                              errors="replace")
-    assert "INJECTED" in injected.stdout, (injected.stdout[-800:], injected.stderr[-2000:])
+    def fail_third(source, target):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 3:
+            raise OSError("INJECTED_RENAME_FAILURE")
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        _configure_rehearsal(module, sample_sources, patch)
+        plan = module.build_plan(rehearsal)
+        for row in plan["entries"]:
+            assert row["state"] == "identical"
+            row["state"] = "would_write"
+        patch.setattr(module.os, "replace", fail_third)
+        with pytest.raises(OSError, match="INJECTED_RENAME_FAILURE"):
+            module.apply_plan(plan)
+    assert attempts == 3
     after_failure = _stable_state(rehearsal)
     assert set(after_failure) >= set(settled), sorted(set(settled) - set(after_failure))[:5]
     for rel, digest in settled.items():
         assert after_failure[rel] == digest, rel
-    _run(["--apply", "--confirm", "REBUILD-MIGRATION", "--target-root", str(rehearsal)])
+    _run(["--apply", "--confirm", "REBUILD-MIGRATION", "--target-root", str(rehearsal)], sample=sample_sources)
     assert _stable_state(rehearsal) == settled, "the retry did not restore the intended bytes"
     # and no stray temp survives the crash the harness injected
     assert not [path for path in rehearsal.rglob("*.migrating")]
 
 
-def test_prune_reports_only_paths_this_tool_recorded(rehearsal, tmp_path):
-    """Deletion is never performed here; it is named for a human to decide on."""
-    before = _tree_state(rehearsal)
-    _run(["--plan", "--prune", "--target-root", str(rehearsal),
-          "--json-out", str(tmp_path / "prune.json")], expect=None)
-    report = json.loads((tmp_path / "prune.json").read_text(encoding="utf-8"))
-    assert "prune" in report, sorted(report)
-    assert _tree_state(rehearsal) == before, "a prune report must not delete anything"
+def test_prune_reports_only_paths_this_tool_recorded(rehearsal, sample_sources, tmp_path):
+    """An obsolete recorded target is listed, and an unrelated file is left alone."""
+    candidate = tmp_path / "prune-candidate"
+    shutil.copytree(rehearsal, candidate)
+    manifest_path = candidate / "migration/copies.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for group in manifest["copies"]:
+        for record in group["records"]:
+            record["target"] = str(candidate / Path(record["target"]).relative_to(rehearsal))
+    obsolete = candidate / "obsolete.txt"
+    obsolete.write_bytes(b"previously recorded")
+    (candidate / "unrelated.txt").write_bytes(b"never recorded")
+    manifest["copies"][0]["records"].append({"target": str(obsolete)})
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    before = _tree_state(candidate)
+    report_path = tmp_path / "prune.json"
+    _run(["--plan", "--prune", "--target-root", str(candidate),
+          "--json-out", str(report_path)], sample=sample_sources)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["prune"]["removable"] == ["obsolete.txt"], report
+    assert _tree_state(candidate) == before, "a prune report must not delete anything"
 
 
-def test_sources_are_byte_identical_before_and_after_a_rerun():
-    """Stronger than counting dirty files: the sources' own digests must not move."""
-    absent = [str(repo) for repo in SOURCES if not repo.is_dir()]
-    if absent:
-        # A missing read-only source is this machine's prerequisite, not a regression: say
-        # which root, and leave the digest assertion in place for a root that does exist --
-        # otherwise "absent" would swallow the very drift this node exists to catch.
-        pytest.skip("the read-only source root(s) are not on this machine: %s" % absent)
-    before = {str(repo): _source_state(repo) for repo in SOURCES}
-    _run(["--plan"], expect=None)
-    for repo in SOURCES:
-        after = _source_state(repo)
-        assert before[str(repo)] == after, repo
-        assert len(after) > 2000, "the source snapshot came back empty"
+def test_sources_are_byte_identical_before_and_after_a_rerun(sample_sources, rehearsal):
+    """Planning and applying must both leave every sample source byte intact."""
+    before = _tree_state(sample_sources)
+    assert len(before) == 44, before
+    _run(["--plan", "--target-root", str(rehearsal)], sample=sample_sources)
+    _run(["--apply", "--confirm", "REBUILD-MIGRATION", "--target-root", str(rehearsal)],
+         sample=sample_sources)
+    assert _tree_state(sample_sources) == before
 
 
 def test_migrated_file_digests_match_their_sources():
@@ -399,19 +413,29 @@ def test_migrated_file_digests_match_their_sources():
     patched = ({entry["file"] for entry in manifest["patches"]}
                | {rel for rel, _old, _new, _reason in live.PATCHES})
     declared = live.DECLARED_REWORK
+    tracked = set(subprocess.check_output(
+        ["git", "ls-files", "-z"], cwd=TARGET_ROOT
+    ).decode("utf-8").rstrip(chr(0)).split(chr(0)))
     checked = 0
     attested = 0
     drifted = []
     absent = []
     for entry in manifest["copies"]:
         for record in entry["records"]:
-            relative = str(record["target"]).replace(chr(92), "/")
-            key = _live_migration_module()._declared_rework_for(TARGET_ROOT / relative)
+            relative = record["target"]
+            assert relative in tracked, ("copy target is not part of a fresh checkout", relative)
+            target = TARGET_ROOT / relative
+            assert target.relative_to(TARGET_ROOT).as_posix() == relative, relative
+            assert target.resolve().is_relative_to(TARGET_ROOT), relative
+            label, separator, source = record["source"].partition(":")
+            assert separator and label == entry["source_root"] and label in {"work", "design"}, record
+            assert all(part not in {"", ".", ".."} for part in source.split("/")), record
+            key = _live_migration_module()._declared_rework_for(target)
             if key is not None:
                 # rework here is declared, so the only acceptable state is "still exactly
                 # the bytes the declaration attests"; anything else is unannounced drift
                 digest, size, _delta, reason = declared[key]
-                blob = Path(relative).read_bytes()
+                blob = target.read_bytes()
                 assert hashlib.sha256(blob).hexdigest() == digest, (key, reason)
                 assert len(blob) == size, (key, reason)
                 attested += 1
@@ -419,7 +443,6 @@ def test_migrated_file_digests_match_their_sources():
             if any(relative.endswith(patched_file.replace(chr(92), "/"))
                    for patched_file in patched):
                 continue  # patched on purpose after copy; digest recorded pre-patch
-            target = Path(relative)
             if not target.is_file():
                 absent.append(relative)
                 continue
@@ -448,78 +471,39 @@ def test_local_addition_requires_its_declared_bytes_and_exact_path(tmp_path):
     assert not migrator.attested_local_addition(relative, tmp_path / "missing.py")
 
 
-def test_plan_refuses_a_missing_local_addition(tmp_path):
+def test_plan_refuses_a_missing_local_addition(tmp_path, sample_sources):
     """An empty unmanaged list is not proof that a required local file exists."""
     report_path = tmp_path / "plan.json"
     completed = _run(["--plan", "--target-root", str(tmp_path),
-                      "--json-out", str(report_path)], expect=None)
+                      "--json-out", str(report_path)], expect=None, sample=sample_sources, require_addition=True)
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    assert "domains/design/design_lab/runtime/sqlite_open.py" in report["missing_local_additions"]
+    assert REHEARSAL_ADDITION in report["missing_local_additions"]
     assert completed.returncode == 1
     assert json.loads(completed.stdout.strip().splitlines()[-1])["missing_local_additions"]
 
 
 def test_mapping_rerun_is_idempotent():
-    """The mapping artifacts must not drift. Two of them carry their own run
-    timestamp, so those are compared with the timestamp field removed — asserting
-    byte equality there would fail for a clock, not for a change of substance."""
-    import csv
+    """Retired map generation must refuse repeatedly without altering any register."""
     builder = TARGET_ROOT / "scripts" / "build_migration_map.py"
-    volatile = ("generated_at", "reviewed_at", "observed_at", "computed_at")
 
-    def state() -> dict:
-        out = {}
-        for path in sorted((TARGET_ROOT / "migration").rglob("*")):
-            if not path.is_file():
-                continue
-            text = path.read_text(encoding="utf-8")
-            try:
-                document = json.loads(text)
-            except ValueError:
-                document = None
-            if isinstance(document, dict):
-                for key in volatile:
-                    document.pop(key, None)
-                text = json.dumps(document, ensure_ascii=False, sort_keys=True)
-            out[path.relative_to(TARGET_ROOT).as_posix()] = hashlib.sha256(
-                text.encode("utf-8")).hexdigest()
-        return out
+    def snapshot():
+        return {path.relative_to(TARGET_ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in (TARGET_ROOT / "migration").rglob("*") if path.is_file()}
 
-    def rows():
-        with open(TARGET_ROOT / "migration" / "mapping.csv", encoding="utf-8-sig",
-                  newline="") as handle:
-            return list(csv.DictReader(handle))
-
-    def raw() -> dict:
-        out = {}
-        for path in sorted((TARGET_ROOT / "migration").rglob("*")):
-            if path.is_file():
-                out[path.relative_to(TARGET_ROOT).as_posix()] = hashlib.sha256(
-                    path.read_bytes()).hexdigest()
-        return out
-
-    before = state()
-    before_raw = raw()
-    before_rows = [(row["来源键"], row["处理方式"]) for row in rows()]
-    subprocess.run([VENV_PYTHON, "-B", str(builder)], cwd=str(TARGET_ROOT), capture_output=True,
-                   text=True, timeout=1800, check=True)
-    first = rows()
-    assert len(first) == 837
-    subprocess.run([VENV_PYTHON, "-B", str(builder)], cwd=str(TARGET_ROOT), capture_output=True,
-                   text=True, timeout=1800, check=True)
-    second = rows()
-    assert len(second) == 837
-    assert [row["来源键"] for row in first] == [row["来源键"] for row in second]
-    assert [row["处理方式"] for row in first] == [row["处理方式"] for row in second]
-    assert state() == before, "regenerating the map changed substance, not just its clock"
-    assert [(row["来源键"], row["处理方式"]) for row in rows()] == before_rows
-    # byte level: a rerun must not even refresh a stamp, otherwise the candidate
-    # manifest moves for a clock reading and an audit rerun looks like drift
-    drifted = [name for name, value in raw().items() if before_raw.get(name) != value]
-    assert drifted == [], "rerun rewrote these migration artefacts byte-wise: " + str(drifted)
+    before = snapshot()
+    assert "migration/mapping.csv" not in before
+    environment = {**os.environ, **{key: str(TARGET_ROOT) for key in source_roots.ENVIRONMENT.values()}}
+    for _ in range(2):
+        result = subprocess.run([VENV_PYTHON, "-B", "-X", "utf8", str(builder)],
+                                cwd=TARGET_ROOT, capture_output=True, text=True, encoding="utf-8",
+                                env=environment, timeout=60)
+        assert result.returncode == 3, (result.stdout, result.stderr)
+        refusal = json.loads(result.stdout)
+        assert refusal["error"] == "SOURCE_REPO_ABSENT" and refusal["writes"] == 0
+        assert snapshot() == before
 
 
-def test_a_killed_migration_lands_the_same_bytes_as_a_clean_one():
+def test_a_killed_migration_lands_the_same_bytes_as_a_clean_one(tmp_path, sample_sources):
     """L15「失败恢复」at the process level, for the source-copy tool itself.
 
     The rehearsal suite already injects an ``os.replace`` failure, but an injected
@@ -528,19 +512,16 @@ def test_a_killed_migration_lands_the_same_bytes_as_a_clean_one():
     bytes in place": nothing may be truncated in place, and resuming must converge on
     exactly what an uninterrupted run writes.
 
-    The roots live under the system temp dir on purpose, not under ``tmp_path``: pytest's
-    basetemp is long enough that the deepest packaged path in this tree passes Windows'
-    260-character limit, and the tool then refuses with TARGET_WRITE_FAILED — a real
-    behaviour of the tool, but not what this test is about.
+    Both destinations and all sample files are local to the test run.
     """
-    base = Path(tempfile.mkdtemp(prefix="k-", dir=tempfile.gettempdir()))
+    base = tmp_path / "crash-replay"
     crashed_root = base / "crashed"
     clean_root = base / "clean"
     crashed_root.mkdir(parents=True)
     try:
         crashed = _run(["--apply", "--confirm", "REBUILD-MIGRATION",
                         "--target-root", str(crashed_root), "--fail-after", "40"],
-                       expect=None)
+                       expect=None, sample=sample_sources)
         assert crashed.returncode == 9, (crashed.stdout[-400:], crashed.stderr[-400:])
         temps = sorted(p.name for p in crashed_root.rglob("*.migrating"))
         assert len(temps) <= 1, ("more than one temp means the crash was not where it is "
@@ -551,13 +532,13 @@ def test_a_killed_migration_lands_the_same_bytes_as_a_clean_one():
         assert truncated == [], "targets were truncated in place: " + str(truncated[:5])
 
         resumed = _run(["--apply", "--confirm", "REBUILD-MIGRATION",
-                        "--target-root", str(crashed_root)], expect=None)
+                        "--target-root", str(crashed_root)], expect=None, sample=sample_sources)
         assert resumed.returncode == 0, resumed.stdout[-600:]
         assert not list(crashed_root.rglob("*.migrating")), "the resumed run left its own litter"
 
         clean_root.mkdir(parents=True)
         single = _run(["--apply", "--confirm", "REBUILD-MIGRATION",
-                       "--target-root", str(clean_root)], expect=None)
+                       "--target-root", str(clean_root)], expect=None, sample=sample_sources)
         assert single.returncode == 0, single.stdout[-600:]
 
         def state(root: Path) -> dict:
@@ -758,14 +739,18 @@ def test_an_unstatable_path_that_is_not_ignored_is_refused_not_dropped(monkeypat
 
 
 def test_the_real_plan_has_no_traceback_and_no_unmanaged_files():
-    """The real gate, on the real read-only sources: named answer, not a crash."""
-    completed = subprocess.run(
-        [VENV_PYTHON, "-B", "-X", "utf8", str(SCRIPT), "--plan"],
-        cwd=str(TARGET_ROOT), capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=900)
-    assert completed.returncode == 0, (completed.returncode, completed.stdout[-800:],
-                                       completed.stderr[-800:])
-    assert not completed.stderr.strip(), completed.stderr[-800:]
-    payload = json.loads(completed.stdout.strip().splitlines()[-1])
-    assert payload["unmanaged_count"] == 0, payload
-    assert "error" not in payload, payload
+    """The shipped CLI reports retirement explicitly when no historical source exists."""
+    completed = _run(["--plan"], expect=3)
+    assert not completed.stderr.strip(), completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["verdict"] == "NOT_RECOMPUTABLE_HERE"
+    assert payload["error"] == "SOURCE_REPO_ABSENT"
+    assert {row["label"] for row in payload["absent"]} == {"work", "design"}
+
+
+if __name__ == "__main__":
+    with pytest.MonkeyPatch.context() as patch:
+        module = _live_migration_module()
+        _configure_rehearsal(module, Path(sys.argv[1]), patch,
+                             require_addition=sys.argv[2] == "1")
+        raise SystemExit(module.main(sys.argv[3:]))

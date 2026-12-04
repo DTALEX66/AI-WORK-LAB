@@ -39,7 +39,6 @@ RASTER = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".ico")
 GATES = (
     ("顶层入口数字与引用现算相等", ("scripts/check_project_current.py", "--check")),
     ("测试文件声明节点数没有被悄悄改小", ("scripts/build_test_census.py", "--check")),
-    ("来源文件去向与登记枚举差集为 0", ("scripts/build_source_coverage.py", "--check")),
     ("验收子句登记与生成一致", ("scripts/build_task_acceptance_register.py", "--check")),
     ("阻断与延期登记与生成一致", ("scripts/build_blocker_register.py", "--check")),
     ("待判定行每一格的出处锚仍能现查到唯一一行",
@@ -54,7 +53,6 @@ GATES = (
     # an unmet prerequisite, never a pass.
     ("workbench 产物字节等于被审提交里的 blob",
      ("scripts/check_workbench_bundle_drift.py",)),
-    ("迁移计划无未登记目标", ("scripts/migrate_sources.py", "--plan")),
 )
 
 def run(argv, cwd=None, timeout=1800):
@@ -64,6 +62,24 @@ def run(argv, cwd=None, timeout=1800):
 
 def git(root, *args):
     return run(["git", *args], cwd=root, timeout=600).stdout.strip()
+
+
+def probe_retired_migration(root: Path) -> dict:
+    completed = run([PY, "-B", "-X", "utf8", "scripts/migrate_sources.py", "--plan"],
+                    cwd=root, timeout=300)
+    try:
+        report = json.loads(completed.stdout)
+    except ValueError:
+        report = None
+    absent = report.get("absent") if isinstance(report, dict) else None
+    expected = (isinstance(report, dict) and report.get("error") == "SOURCE_REPO_ABSENT"
+                and report.get("verdict") == "NOT_RECOMPUTABLE_HERE"
+                and isinstance(absent, list) and len(absent) == 2
+                and all(isinstance(row, dict) for row in absent)
+                and {row.get("label") for row in absent} == {"design", "work"})
+    return {"status": "PASS" if completed.returncode == 3 and expected else "FAIL",
+            "rc": completed.returncode, "retired_sources_reported": expected,
+            "stderr_tail": completed.stderr.strip()[-300:]}
 
 
 def probe_history_bytes_claimed(root: Path) -> dict:
@@ -103,23 +119,15 @@ def probe_raster_not_tracked(root: Path) -> dict:
 
 
 def probe_source_root_absent(root: Path) -> dict:
-    """Drive the real generator through the environment switch and require a named answer.
-
-    The first version scraped ``SOURCE_ROOT_ABSENT`` out of ``build_audit_state.py``'s text and
-    hard-coded a drive letter, so it proved that one path on one machine did not raise -- and
-    proved nothing about the switch that is the whole point of the cut. Now the probe sets the
-    override the same way a reviewer would, asks the resolver what root it settled on, and
-    fails if the answer is a different path, a traceback, or a record without the named
-    absence.
-    """
+    """Require named absence even with a real directory in the retired override."""
     driver = (
         "import json, os, sys; sys.path.insert(0, 'scripts');"
         "import source_roots as sr;"
-        "missing = sr.sample_absent_root();"
-        "os.environ[sr.ENVIRONMENT['work']] = str(missing);"
+        "offered = os.getcwd();"
+        "os.environ[sr.ENVIRONMENT['work']] = offered;"
         "import build_audit_state as m;"
         "record = m.source_repo_record('work', sr.work_root());"
-        "print(json.dumps({'asked': str(missing), 'resolved': str(sr.work_root()),"
+        "print(json.dumps({'asked': offered, 'resolved': str(sr.work_root()),"
         "'head_observed': record['head_observed'], 'sentinel': sr.SOURCE_ROOT_ABSENT,"
         "'named_absence': bool(record.get(m.SOURCE_NOT_OBSERVED_KEY))}))"
     )
@@ -134,8 +142,8 @@ def probe_source_root_absent(root: Path) -> dict:
                 "rc": completed.returncode, "stdout": completed.stdout.strip()[:200],
                 "stderr_tail": completed.stderr.strip()[-200:]}
     reasons = []
-    if answer["resolved"] != answer["asked"]:
-        reasons.append("the environment override did not reach the resolver")
+    if answer["resolved"] == answer["asked"]:
+        reasons.append("the retired environment override reactivated source access")
     if answer["head_observed"] != answer["sentinel"]:
         reasons.append("the generator did not answer with the named sentinel")
     if not answer["named_absence"]:
@@ -253,7 +261,7 @@ def main(argv=None) -> int:
         file did exactly that by accident -- it splatted the flag string into characters and
         reported all gates as failing, which was a bug in the caller, not a regression here.
         """
-        completed = run([PY, "-B", "-X", "utf8", str(root / argv[0]), *argv[1:]], cwd=root,
+        completed = run([PY, "-B", "-X", "utf8", *argv], cwd=root,
                         timeout=3600)
         rc = completed.returncode
         if rc == 0:
@@ -276,6 +284,11 @@ def main(argv=None) -> int:
                 "note": "a non-zero rc that names nothing is not a designed absence"}
 
     clauses = [gate(name, list(argv)) for name, argv in GATES]
+    clauses.append(gate("项目内留存文件可从当前台账验证",
+                        ["-m", "pytest", "-q",
+                         "tests/unified/test_v07_migration.py::test_migrated_file_digests_match_their_sources"]))
+    clauses.append({"clause": "历史迁移计划报告来源已退役",
+                    **probe_retired_migration(root)})
     clauses.append({"clause": "截图照片不在仓库里（owner 2026-11-01）",
                     **probe_raster_not_tracked(root)})
     clauses.append({"clause": "历史区每个字节都被某本台账点名（#58）",

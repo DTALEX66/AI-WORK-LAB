@@ -38,14 +38,12 @@ import pytest
 
 TARGET_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TARGET_ROOT / "scripts"))
-import source_roots  # noqa: E402  the one place roots outside this checkout are resolved
 CHECKER = TARGET_ROOT / "scripts" / "check_adapter_conformance.py"
 VERDICT = TARGET_ROOT / "config" / "adapter-conformance-verdict.json"
 HARNESS = TARGET_ROOT / "domains" / "work" / "workflow_core" / "adapter_conformance.py"
 REGISTRY = TARGET_ROOT / "config" / "adapter-registry.json"
 CONFORMANCE = TARGET_ROOT / "config" / "capability-conformance.json"
-WORK_SOURCE = source_roots.work_root() / "packages/client-neutral-core/scripts" / \
-              "adapter_conformance.py"
+HARNESS_SOURCE_SHA256 = "b4fb018e847417380f3cfa1d9d82568da68b3c755145ddab8164721c3572f86d"
 
 
 def _checker():
@@ -64,12 +62,7 @@ def _json(path: pathlib.Path) -> dict:
 def test_the_migrated_harness_is_byte_identical_to_the_source_it_came_from():
     """A migration claim is a digest comparison, not a filename match."""
     assert HARNESS.is_file(), "契约夹具没在仓里，动词表就仍然没有归属"
-    if not WORK_SOURCE.is_file():
-        pytest.skip("the read-only WORK-LAB checkout is not on this machine; the in-repo "
-                    "harness is still checked by every test below")
-    assert HARNESS.read_bytes() == WORK_SOURCE.read_bytes(), (
-        "迁入的 adapter_conformance.py 与来源不再逐字节相同：要么是被就地改过（应改为声明 patch），"
-        "要么是来源动了而这里没跟上")
+    assert hashlib.sha256(HARNESS.read_bytes()).hexdigest() == HARNESS_SOURCE_SHA256
 
 
 def test_the_verb_vocabulary_has_exactly_one_owner():

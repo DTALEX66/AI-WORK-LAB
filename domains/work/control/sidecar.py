@@ -254,6 +254,9 @@ class WorkflowSidecar:
         # 新链路双写：persistent revision hub（sidecar.v3_snapshot 由 live gate
         # 提供 transport verdict；watch 触发时数据已变化）。
         snapshot = self.v3_snapshot()
+        # The watch thread is the only publisher to this hub. Bind the
+        # payload to the revision this publication is about to allocate.
+        snapshot["revision"] = self.revision_hub.current_revision + 1
         self._revision = self.revision_hub.publish("observed", snapshot)
         # Persist the new revision so a restarted sidecar seeds its hub from
         # here, keeping Last-Event-ID cursors monotonic across restarts.

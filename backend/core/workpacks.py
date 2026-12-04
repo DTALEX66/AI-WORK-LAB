@@ -57,7 +57,13 @@ class WorkPacks:
         issues, _summary, absent_reason = self.issues_now()
         if issues is None:
             raise WorkPackError("WORK_ISSUE_SOURCE_ABSENT " + repr(absent_reason))
-        open_rows = [row for row in issues if row.get("status") == "OPEN"]
+        root = Path(project_root).resolve()
+        project_ids = {project_id}
+        project_ids.update(row["project_id"] for row in self.store.list_projects()
+                           if row.get("root_path") and Path(row["root_path"]).resolve() == root)
+        # Unattributed rows describe shared collectors; project-owned rows must bind this root.
+        open_rows = [row for row in issues if row.get("status") == "OPEN"
+                     and (row.get("projectId") is None or row["projectId"] in project_ids)]
         if not open_rows:
             raise WorkPackError("WORK_NO_OPEN_ISSUES")
         pack, reason = pack_projection.build_repair_pack(
@@ -75,11 +81,23 @@ class WorkPacks:
             if existing is None:
                 raise
             record = existing
-        return {"pack": pack, "record": record,
-                "handoff_text": pack_projection.render_handoff_text(pack)}
+        stored_pack = (record.get("payload") or {}).get("pack")
+        if not isinstance(stored_pack, dict):
+            raise WorkPackError("WORK_PACK_SNAPSHOT_MISSING")
+        return {"pack": stored_pack, "record": record,
+                "handoff_text": pack_projection.render_handoff_text(stored_pack)}
 
     def read_record(self, plan_id: str) -> dict | None:
         return repair_state.read_record(self.store, plan_id)
+
+    def manual_pack_readback(self, plan_id: str) -> dict:
+        record = self.read_record(plan_id) or {}
+        pack = (record.get("payload") or {}).get("pack")
+        if not isinstance(pack, dict) or pack.get("packId") != plan_id:
+            raise WorkPackError("WORK_PACK_SNAPSHOT_MISSING")
+        return {"pack_id": plan_id, "status": record["status"], "version": record["version"],
+                "readiness": pack.get("readiness"),
+                "handoff_text": pack_projection.render_handoff_text(pack)}
 
     # -- lifecycle ---------------------------------------------------------------
     def approve(self, plan_id: str, *, authorization_ref: str, expected_version: int) -> dict:

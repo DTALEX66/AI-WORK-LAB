@@ -167,17 +167,10 @@ def test_a_missing_ledger_aborts_instead_of_narrowing_the_scan(module, tmp_path,
     (missing / "migration").mkdir()
     (missing / "migration" / "copies.json").write_text('{"copies": []}', encoding="utf-8")
     monkeypatch.setattr(module, "COPIES", missing / "migration" / "copies.json")
-    monkeypatch.setattr(module, "MANIFEST", missing / "MANIFEST.csv")
-    with pytest.raises(SystemExit) as abort:
-        module.ledger_targets()
-    assert "MEASUREMENT_LEDGER_ABSENT" in str(abort.value), (
-        "the history MANIFEST is the second ownership source; dropping it silently would reclassify"
-        " source records as our own prose and make a rewrite look authorised")
+    assert module.ledger_targets() == set()
 
     # a ledger of the wrong shape is refused too -- a key typo is how claimed came back empty once
     (missing / "migration" / "copies.json").write_text('{"generated_at": "x"}', encoding="utf-8")
-    monkeypatch.setattr(module, "MANIFEST", TARGET_ROOT / "docs" / "history" / "sources-20261101"
-                        / "MANIFEST.csv")
     with pytest.raises(SystemExit) as abort:
         module.ledger_targets()
     assert "MEASUREMENT_LEDGER_SHAPE" in str(abort.value)
@@ -242,15 +235,10 @@ def test_the_published_totals_recompute_and_the_buckets_account_for_every_file(m
                           "files_with_line_cites", "files_with_account_mentions",
                           "files_with_absolute_paths", "files_with_account_mention_and_path")}
     assert sums == first["totals"], "bucketed counts do not add up to the published totals"
-    assert first["files_scanned"] > 7000, first["files_scanned"]
-    # the whole tree, with docs/history included -- the earlier instrument lost 860 cites that way
-    assert first["by_ownership"]["frozen_source_input"]["line_cites"] > 800, (
-        "docs/history/ stopped being counted; the entry's cite population just shrank by ~860"
-        " without anyone saying so")
-    # samples are capped per bucket, so inclusion is asserted by count and by the rule itself,
-    # not by hoping a history path survives the cap
-    assert module.owner_of("docs/history/sources-20261101/MANIFEST.csv", set()) == (
-        "frozen_source_input")
+    assert first["files_scanned"] == len(module.tracked_files())
+    assert first["files_unreadable"] == 0
+    assert not any(path.startswith("docs/history/sources-20261101/")
+                   for path in module.tracked_files())
     assert first["by_ownership"]["own_code_and_checks"]["line_cites"] > 0, (
         "the subset a guard may widen into is empty -- check the ownership prefixes")
 
@@ -286,9 +274,6 @@ def test_per_shape_file_counts_keep_the_two_denominators_apart(module, tmp_path)
     assert {field: sum(bucket[field] for bucket in real["by_ownership"].values())
             for field in fields} == {field: real["totals"][field] for field in fields}, (
         "逐形态文件数与桶不自洽")
-    assert real["totals"]["files_with_account_mentions"] > 100, real["totals"]
-    assert real["totals"]["files_with_account_mention_and_path"] > 100, (
-        "交集计数根本没被加上，面一收窄这条必须红：%s" % real["totals"])
     assert real["totals"]["files_with_account_mention_and_path"] <= min(
         real["totals"]["files_with_account_mentions"],
         real["totals"]["files_with_absolute_paths"]), "交集大于它的任一侧，计数写错了"
@@ -510,7 +495,7 @@ def test_published_register_anchors_point_at_content_that_is_still_there(module)
     """Every cite a register *publishes* is checked against the tree, not just the ones in our prose.
 
     The location and evidence columns carry anchors for non-Python targets too --
-    ``apps/workbench/shell.ts:346``, a handoff ``12_来源基线.json:6``, ``.ui-reference/.../routes.ts:13`` --
+    ``apps/workbench/shell.ts:346``, a project baseline, ``.ui-reference/.../routes.ts:13`` --
     and the register's Python-only anchor grammar never resolved any of them. A cite that has scrolled past
     the end of its file, or that names two tracked files, prints exactly like a trustworthy one, which is
     why this is a gate rather than a report. The counts are not restated here on purpose -- they move with
@@ -525,8 +510,15 @@ def test_published_register_anchors_point_at_content_that_is_still_there(module)
         "豁免清单被当成登记表扫了：%s 里那条具名死锚点会在自己的文本里再要一条声明，"
         "这种回归不是发现缺陷，是制造无穷" % ledger_rel)
     # the enumerated face must be the whole register set, not a list of files someone remembered
-    assert summary["cells"] > 100000, summary
-    assert summary["anchors"] > 500, summary
+    import subprocess
+
+    listed = subprocess.check_output(["git", "ls-files", "-z", "--", "migration", "config"],
+                                     cwd=module.REPO_ROOT, text=True, encoding="utf-8")
+    expected = {name for name in listed.split(chr(0)) if name.endswith((".json", ".csv"))}
+    cells = list(module.register_cells())
+    observed = {rel for rel, _column, _number, _value in cells}
+    assert (expected - {ledger_rel}) <= observed
+    assert summary["cells"] == len(cells) > 0, summary
     seen = set()
     unexpected = []
     for failure in report["failures"]:
@@ -540,10 +532,11 @@ def test_published_register_anchors_point_at_content_that_is_still_there(module)
     assert not dead, "登记锚点豁免已不再被引用，留着会掩护下一个真损坏：%s" % dead
     # both shapes must be inside the face, or a whole class of cites is checked by name only
     shapes = {"symbol": 0, "line": 0}
-    for rel, column, number, value in module.register_cells():
+    for rel, column, number, value in cells:
         shapes["symbol"] += len(module.SYMBOL_ANCHOR.findall(value))
         shapes["line"] += len(module.ANY_ANCHOR.findall(value))
-    assert shapes["symbol"] > 100 and shapes["line"] > 100, (
+    assert summary["anchors"] == sum(shapes.values())
+    assert shapes["symbol"] > 0 and shapes["line"] > 0, (
         "登记锚点的一种形态没有真正进入检查面：%s" % shapes)
 
 

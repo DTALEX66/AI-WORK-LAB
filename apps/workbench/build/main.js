@@ -1208,6 +1208,28 @@ function emptyTd(value, noun, hint, colspan) {
   const [head, note] = emptyWording(value, noun, hint);
   return el("td", { colspan: String(colspan) }, `${head} ${note}`);
 }
+const modeLabels = {
+  guided: "引导",
+  copilot: "协作",
+  director: "主导",
+  method: "方法",
+  production: "生产"
+};
+const stageLabels = {
+  draft: "草稿",
+  research: "调研",
+  direction: "方向",
+  system: "系统",
+  variant: "方案变体",
+  critique: "评议",
+  revision: "修订",
+  approved: "已批准",
+  render: "制作",
+  preflight: "预检",
+  packaged: "已打包",
+  delivered: "已交付",
+  archived: "已归档"
+};
 const field = (name, input) => el("label", { class: "handoff-field" }, name, input);
 const textBox = (placeholder, max = 2e3) => el("textarea", { placeholder, maxlength: max, rows: 2 });
 const needed = (value, message) => {
@@ -1217,18 +1239,90 @@ const needed = (value, message) => {
 const section = (label, ...nodes) => el("section", { class: "handoff-card" }, el("h3", {}, label), ...nodes);
 const fold = (label, ...nodes) => el("details", { class: "handoff-card" }, el("summary", {}, label), ...nodes);
 const option = (value, label) => el("option", { value }, label);
-const pageLink = (project2, task = "") => "#/handoffs?" + new URLSearchParams({ project: project2, ...task ? { task } : {} }).toString();
+const pageLink = (project2, task = "", create = false) => "#/handoffs?" + new URLSearchParams({
+  project: project2,
+  ...task ? { task } : {},
+  ...create ? { create: "1" } : {}
+}).toString();
+const recordLink = (project2, record) => "#/handoffs?" + new URLSearchParams({ project: project2, record }).toString();
+const taskKinds = { work: "工作", repair: "维护", improvement: "改进" };
+const isWorkRecord = (task) => Object.hasOwn(taskKinds, task.kind);
+const originLabel = (project2) => project2.data_origin === "test" ? "测试项目" : project2.data_origin === "demo" ? "演示项目" : "本机项目";
 const terminalLabels = {
   COMPLETED: "已完成",
   CANCELLED: "已取消",
   ARCHIVED: "已归档"
 };
+const lifecycleLabels = {
+  ...terminalLabels,
+  DRAFT: "草稿",
+  READY: "待开始",
+  ACTIVE: "进行中"
+};
 const taskIsClosed = (task) => Object.hasOwn(terminalLabels, task.lifecycle);
+function handoffProgress(task) {
+  const attempt = task.attempts.find((row) => row.attempt_id === task.current_attempt_id);
+  const current = task.results.find((result) => result.attempt_id === attempt?.attempt_id);
+  const change = current?.verifications.filter((row) => row.checks?.revision_requested).at(-1);
+  const technical = current?.verifications.filter((row) => row.axis === "technical").at(-1);
+  const finished = taskIsClosed(task);
+  let nextStep = "查看当前尝试的记录。";
+  if (finished) nextStep = "可查看历次交付。";
+  else if (change) nextStep = "根据退回意见，生成下一轮任务包。";
+  else if (current && technical?.outcome === "FAIL") nextStep = "查看核验失败原因，再决定复核或退回修改。";
+  else if (current && technical?.outcome !== "PASS") nextStep = "运行当前返回版本的技术核验。";
+  else if (current && task.acceptance.professional_required) nextStep = "登记评阅人的签字，或退回修改。";
+  else if (!attempt || attempt.execution_state === "PREPARED") nextStep = "生成任务包，准备人工交接。";
+  else if (attempt.execution_state === "WAITING_HANDOFF") nextStep = "下载任务包，交给执行者后确认交接。";
+  else if (attempt.execution_state === "HANDOFF_DECLARED") nextStep = "收到原件后，导入文件并填写交付说明。";
+  return { attempt, current, change, technical, finished, nextStep };
+}
+function queueTask(project2, task) {
+  const next = el("small", { "aria-live": "polite" });
+  const updated = typeof task.updated_at === "string" ? Date.parse(task.updated_at) : NaN;
+  const showNext = el("button", {
+    type: "button",
+    class: "ghost-btn",
+    "aria-label": `查看下一步 · ${task.title}`,
+    onclick: async () => {
+      showNext.disabled = true;
+      next.textContent = "正在读取当前尝试…";
+      try {
+        const detail = await api(`/v1/tasks/${encodeURIComponent(task.task_id)}`);
+        next.textContent = handoffProgress(detail).nextStep;
+      } catch (error) {
+        next.textContent = "下一步未读回。" + errMsg(error);
+      } finally {
+        showNext.disabled = false;
+      }
+    }
+  }, "查看下一步");
+  return el(
+    "li",
+    { class: "list-item" },
+    el(
+      "div",
+      {},
+      el("a", { href: pageLink(project2.project_id, task.task_id) }, task.title),
+      Number.isFinite(updated) ? el(
+        "small",
+        {},
+        "任务更新 · ",
+        el("time", { datetime: task.updated_at }, new Date(updated).toLocaleString("zh-CN"))
+      ) : "",
+      next
+    ),
+    showNext
+  );
+}
 function handoffQueue() {
   const queue = el("div", { "aria-live": "polite" });
-  const load = el("button", { type: "button", class: "ghost-btn", onclick: async () => {
+  const records = el("div", { "aria-live": "polite" });
+  const load = el("button", { type: "button", class: "ghost-btn", onclick: refreshQueue }, "刷新跨项目待办");
+  async function refreshQueue() {
     load.disabled = true;
     queue.replaceChildren(el("p", {}, "正在读取交接待办…"));
+    records.replaceChildren(el("p", {}, "正在读取工作任务…"));
     try {
       const [registry, ledger] = await Promise.all([
         api("/v1/projects"),
@@ -1236,21 +1330,55 @@ function handoffQueue() {
       ]);
       if (!Array.isArray(registry.unified) || !Array.isArray(ledger.tasks))
         throw new Error("服务返回的项目或任务列表不完整。");
-      const designProjects = new Map(registry.unified.filter((p) => p.source === "design").map((p) => [p.project_id, p]));
-      const rows = ledger.tasks.filter((task) => task.kind === "design" && !taskIsClosed(task) && designProjects.has(task.project_id));
-      queue.replaceChildren(rows.length ? el("ul", { class: "list" }, ...rows.reverse().map((task) => el("li", { class: "list-item" }, el(
-        "div",
-        {},
-        el("a", { href: pageLink(task.project_id, task.task_id) }, task.title),
-        el("small", {}, designProjects.get(task.project_id).display_name)
-      )))) : el("p", {}, "当前没有设计交接待办。"));
+      const designProjects = registry.unified.filter((project2) => project2.source === "design");
+      const projectById = new Map(registry.unified.map((project2) => [project2.project_id, project2]));
+      const workRows = ledger.tasks.filter(isWorkRecord).reverse();
+      records.replaceChildren(workRows.length ? el("ul", { class: "list" }, ...workRows.map((task) => {
+        const project2 = projectById.get(task.project_id);
+        return el("li", { class: "list-item" }, el(
+          "div",
+          {},
+          project2 ? el("a", { href: recordLink(project2.project_id, task.task_id) }, task.title) : el("strong", {}, task.title),
+          el("small", {}, `${project2?.display_name ?? "项目未读回"} · ${taskKinds[task.kind]} · ${lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)
+        ));
+      })) : el("p", {}, "当前没有工作、维护或改进任务记录。"));
+      const byProject = /* @__PURE__ */ new Map();
+      for (const task of ledger.tasks) {
+        if (task.kind !== "design" || taskIsClosed(task)) continue;
+        const rows = byProject.get(task.project_id) ?? [];
+        rows.push(task);
+        byProject.set(task.project_id, rows);
+      }
+      const orderedProjects = [...designProjects].sort((left, right) => Number(byProject.has(right.project_id)) - Number(byProject.has(left.project_id)));
+      queue.replaceChildren(orderedProjects.length ? el("div", {}, ...orderedProjects.map((project2) => {
+        const tasks2 = byProject.get(project2.project_id) ?? [];
+        tasks2.sort((left, right) => (right.updated_at ?? "").localeCompare(left.updated_at ?? ""));
+        return el(
+          "section",
+          {},
+          el("h4", {}, el("a", { href: pageLink(project2.project_id) }, project2.display_name)),
+          tasks2.length ? el("ul", { class: "list" }, ...tasks2.map((task) => queueTask(project2, task))) : el(
+            "p",
+            {},
+            "此项目当前没有交接待办。 ",
+            el("a", { href: pageLink(project2.project_id, "", true) }, "新建交接任务")
+          )
+        );
+      })) : el("p", {}, "当前没有登记的设计项目。"));
     } catch (error) {
       queue.replaceChildren(el("p", {}, "交接待办未读回。" + errMsg(error)));
+      records.replaceChildren(el("p", {}, "工作任务未读回。" + errMsg(error)));
     } finally {
       load.disabled = false;
     }
-  } }, "读取跨项目待办");
-  return el("section", { class: "panel" }, el("h3", {}, "设计交接待办"), load, queue);
+  }
+  void refreshQueue();
+  return el(
+    "div",
+    {},
+    el("section", { class: "panel" }, el("h3", {}, "设计交接待办"), load, queue),
+    el("section", { class: "panel" }, el("h3", {}, "工作与维护记录"), records)
+  );
 }
 function downloadFile(blob, filename) {
   const href = URL.createObjectURL(blob);
@@ -1259,6 +1387,187 @@ function downloadFile(blob, filename) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(href), 3e4);
+}
+function workTaskForm(projects2, requested) {
+  const available = projects2.filter((project2) => project2.source === "work");
+  const projectPick = el(
+    "select",
+    { "aria-label": "工作项目" },
+    option("", "请选择本机工作项目"),
+    ...available.map((project2) => option(project2.project_id, project2.display_name))
+  );
+  if (requested && available.some((project2) => project2.project_id === requested)) projectPick.value = requested;
+  const typePick = el("select", { "aria-label": "任务类型" }, option("repair", "维护修复"), option("work", "常规工作"));
+  const title = el("input", { maxlength: 180, required: "true" });
+  const materials = textBox("写下现象、复现条件或供执行者参考的材料");
+  const delivery = textBox("说明如何核验交付或修复结果");
+  delivery.required = true;
+  const status = el("p", { role: "status", "aria-live": "polite" });
+  const controls = el(
+    "fieldset",
+    { class: "handoff-card" },
+    el("legend", {}, "任务要求"),
+    field("工作项目", projectPick),
+    field("任务类型", typePick),
+    field("维护任务名称", title),
+    field("复现与材料", materials),
+    field("维护验收要求", delivery),
+    el("button", { type: "submit", class: "handoff-action" }, "创建维护任务")
+  );
+  const form = el("form", { onsubmit: async (event) => {
+    event.preventDefault();
+    if (controls.disabled) return;
+    controls.disabled = true;
+    status.textContent = "正在创建任务…";
+    try {
+      const project2 = available.find((item) => item.project_id === projectPick.value);
+      if (!project2) throw new Error("请先选择工作项目。");
+      const task = await api("/v1/tasks", {
+        project_id: project2.project_id,
+        kind: typePick.value,
+        title: needed(title.value, "请填写任务名称。"),
+        input_refs: [{ kind: "work_project", project_id: project2.project_id }],
+        acceptance: {
+          delivery: needed(delivery.value, "请填写验收要求。"),
+          materials: materials.value.trim(),
+          professional_required: false,
+          data_origin: project2.data_origin
+        }
+      });
+      if (controls.isConnected) window.location.hash = recordLink(project2.project_id, task.task_id);
+    } catch (error) {
+      status.textContent = errMsg(error);
+    } finally {
+      controls.disabled = false;
+    }
+  } }, controls, status);
+  const projectName = el("input", { maxlength: 120 });
+  const projectRoot = el("input", { placeholder: "本机已存在的项目目录" });
+  const register = el("button", { type: "button", class: "handoff-action", onclick: async () => {
+    if (controls.disabled) return;
+    register.disabled = true;
+    controls.disabled = true;
+    status.textContent = "正在登记项目…";
+    try {
+      const project2 = await api("/v1/projects", {
+        source: "work",
+        name: needed(projectName.value, "请填写项目名称。"),
+        root_path: needed(projectRoot.value, "请填写本机项目目录。")
+      });
+      available.push(project2);
+      projectPick.append(option(project2.project_id, project2.display_name));
+      projectPick.value = project2.project_id;
+      status.textContent = "工作项目已登记。";
+      newProject.open = false;
+    } catch (error) {
+      status.textContent = errMsg(error);
+    } finally {
+      controls.disabled = false;
+      register.disabled = false;
+    }
+  } }, "登记工作项目");
+  const newProject = fold("登记本机工作项目", field("工作项目名称", projectName), field("本机项目目录", projectRoot), register);
+  newProject.open = !available.length;
+  return el("div", { class: "handoff-page" }, el(
+    "div",
+    { class: "page-head" },
+    el("h2", {}, "新建维护任务"),
+    el("a", { href: "#/dashboard" }, "返回总览")
+  ), newProject, form);
+}
+async function workHandoffControls(task) {
+  if (task.kind !== "work" && task.kind !== "repair") return null;
+  const attempt = task.attempts.find((row) => row.attempt_id === task.current_attempt_id);
+  const finished = taskIsClosed(task);
+  const status = el("p", { role: "status", "aria-live": "polite" });
+  const controls = el(
+    "fieldset",
+    { class: "handoff-card", "aria-label": "维护人工交接" },
+    el("legend", {}, "维护人工交接"),
+    status
+  );
+  const action = (label, run, refresh2 = true) => el("button", {
+    type: "button",
+    class: "handoff-action",
+    onclick: async () => {
+      if (controls.disabled) return;
+      controls.disabled = true;
+      status.textContent = "正在处理…";
+      try {
+        await run();
+        status.textContent = "";
+        if (refresh2 && controls.isConnected) window.dispatchEvent(new Event("hashchange"));
+      } catch (error) {
+        status.textContent = errMsg(error);
+      } finally {
+        controls.disabled = false;
+      }
+    }
+  }, label);
+  if (!finished && (!attempt || attempt.execution_state === "PREPARED")) {
+    controls.append(action("生成维护任务包", async () => {
+      const prepared = attempt ?? await api(
+        `/v1/tasks/${task.task_id}/attempts`,
+        { idempotency_key: "initial-work-handoff" }
+      );
+      await api(`/v1/attempts/${prepared.attempt_id}/pack`, { manual: true });
+    }));
+    return controls;
+  }
+  if (!attempt?.pack_plan_id) return null;
+  const endpoint = `/v1/attempts/${encodeURIComponent(attempt.attempt_id)}`;
+  let pack;
+  try {
+    pack = await api(endpoint + "?view=manual-pack");
+  } catch (error) {
+    controls.append(el("p", {}, "维护任务包未读回。" + errMsg(error)));
+    return controls;
+  }
+  controls.append(
+    el("p", {}, `任务包状态 · ${pack.status}`),
+    ...pack.readiness?.reasons?.length ? [el("ul", {}, ...pack.readiness.reasons.map((reason) => el("li", {}, reason)))] : [],
+    action("下载维护任务包", async () => {
+      downloadFile(new Blob([pack.handoff_text], { type: "text/markdown" }), `AIWORKLAB-${pack.pack_id}.md`);
+    }, false)
+  );
+  if (finished) return controls;
+  if (attempt.execution_state === "WAITING_HANDOFF" && pack.status === "WAITING_APPROVAL") {
+    const grant = el("input", { maxlength: 200 });
+    controls.append(field("已获授权编号", grant), action("登记维护授权", async () => {
+      await api(endpoint + "/approval", {
+        authorization_ref: needed(grant.value, "请填写已有本机授权编号。"),
+        expected_version: pack.version
+      });
+    }));
+  } else if (attempt.execution_state === "WAITING_HANDOFF" && pack.status === "APPROVED") {
+    const version = el("input", { maxlength: 200 });
+    controls.append(field("交付目标版本", version), action("确认已交出维护任务包", async () => {
+      await api(endpoint + "/handoff-declarations", {
+        claim: "copiedByUser",
+        target_version: needed(version.value, "请填写与执行者约定的目标版本。"),
+        channel: "manual-file",
+        actor: attempt.data_origin === "live" ? "user" : "test-user",
+        expected_version: pack.version
+      });
+    }));
+  } else if (attempt.execution_state === "HANDOFF_DECLARED") {
+    const resultFile = el("input", { type: "file", accept: ".json,application/json" });
+    controls.append(field("维护结果 JSON", resultFile), action("导入维护结果", async () => {
+      const file = resultFile.files?.[0];
+      if (!file) throw new Error("请选择维护结果 JSON。");
+      if (file.size > 262144) throw new Error("维护结果超过服务的请求大小限制。");
+      const result = JSON.parse(await file.text());
+      if (!result || typeof result !== "object" || Array.isArray(result))
+        throw new Error("维护结果必须为 JSON 对象。");
+      await api(endpoint + "/results", { result, data_origin: attempt.data_origin });
+    }));
+  } else if (attempt.execution_state === "RESULT_RECEIVED") {
+    const latest = task.results.filter((result) => result.attempt_id === attempt.attempt_id).at(-1);
+    if (latest) controls.append(action("运行维护技术核验", async () => {
+      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: "technical" });
+    }));
+  }
+  return controls;
 }
 async function importImage(project2, file) {
   if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 32 * 1024 * 1024)
@@ -1282,19 +1591,98 @@ async function renderHandoffs(target) {
     target.append(el("h2", {}, "任务交接"), ...shapeNoticeRows({ [SHAPE_MISSING]: ["unified"] }));
     return;
   }
+  if (params.get("workCreate") === "1") {
+    target.append(workTaskForm(unified, params.get("project")));
+    return;
+  }
+  const recordId = params.get("record");
+  if (recordId !== null) {
+    const project22 = unified.find((row) => row.project_id === params.get("project"));
+    const back = el("a", { href: "#/dashboard" }, "返回总览");
+    if (!project22) {
+      target.append(section("工作任务记录", el("p", {}, "未找到链接中的项目。"), back));
+      return;
+    }
+    const task2 = await api(`/v1/tasks/${encodeURIComponent(recordId)}`);
+    if (task2.project_id !== project22.project_id || !isWorkRecord(task2)) {
+      target.append(section("工作任务记录", el("p", {}, "此任务不属于链接中的工作记录。"), back));
+      return;
+    }
+    const support = await api(
+      `/v1/tasks/${encodeURIComponent(task2.task_id)}/completion`
+    );
+    const state = support.supported ? "当前完成依据已读回" : support.historical_fact ? "有历史通过记录，当前完成依据不足" : "当前完成依据不足";
+    const workControls = await workHandoffControls(task2);
+    const { delivery, materials: materials2 } = task2.acceptance;
+    const workBrief = delivery || materials2 ? section(
+      "任务要求",
+      ...materials2 ? [el("h4", {}, "复现与材料"), el("p", { style: "white-space: pre-wrap;" }, materials2)] : [],
+      ...delivery ? [el("h4", {}, "验收要求"), el("p", { style: "white-space: pre-wrap;" }, delivery)] : [],
+      el("button", { type: "button", class: "ghost-btn", onclick: () => {
+        const body = `# ${task2.title}
+
+## 复现与材料
+${materials2 || "未填写"}
+
+## 验收要求
+${delivery || "未填写"}
+`;
+        downloadFile(new Blob([body], { type: "text/markdown" }), `AIWORKLAB-${task2.task_id}-brief.md`);
+      } }, "下载任务说明")
+    ) : null;
+    const resultPanels = task2.results.map((result, index) => {
+      const verificationRows = result.verifications.map((review) => el(
+        "li",
+        {},
+        el("strong", {}, `${review.axis === "technical" ? "技术核验" : "专业验收"} · ${review.outcome}`),
+        el("p", {}, review.detail),
+        ...(review.evidence_refs ?? []).map((ref) => el("small", {}, ref))
+      ));
+      return section(
+        `结果 ${index + 1}`,
+        el("p", {}, result.raw.summary || "未提供结果说明。"),
+        el("small", {}, result.content_sha256),
+        verificationRows.length ? el("ul", {}, ...verificationRows) : el("p", {}, "暂无核验记录。")
+      );
+    });
+    target.append(
+      el("div", { class: "page-head" }, el(
+        "div",
+        {},
+        el("h2", {}, task2.title),
+        el("p", {}, `${project22.display_name} · ${taskKinds[task2.kind]} · ${lifecycleLabels[task2.lifecycle] ?? task2.lifecycle} · ${originLabel(project22)}`)
+      ), back),
+      section(
+        "账本完成依据",
+        el("p", {}, state),
+        ...support.problems.length ? [el("ul", {}, ...support.problems.map((problem) => el("li", {}, problem)))] : []
+      ),
+      ...workBrief ? [workBrief] : [],
+      ...workControls ? [workControls] : [],
+      section("尝试记录", task2.attempts.length ? el("ul", { class: "list" }, ...task2.attempts.map((attempt2) => el("li", { class: "list-item" }, el(
+        "div",
+        {},
+        el("strong", {}, attempt2.execution_state),
+        el("small", {}, attempt2.attempt_id)
+      ), attempt2.attempt_id === task2.current_attempt_id ? "当前尝试" : "历史尝试"))) : el("p", {}, "尚无尝试记录。")),
+      ...resultPanels.length ? resultPanels : [section("结果", el("p", {}, "尚无结果记录。"))]
+    );
+    return;
+  }
   const projects2 = unified.filter((row) => row.source === "design");
   const projectId = params.get("project");
   const designProject = params.get("designProject");
-  const project2 = projectId !== null ? projects2.find((row) => row.project_id === projectId) : designProject !== null ? projects2.find((row) => row.root_path === designProject) : projects2[0];
+  const creating = params.get("create") === "1";
+  const project2 = projectId !== null ? projects2.find((row) => row.project_id === projectId) : designProject !== null ? projects2.find((row) => row.root_path === designProject) : creating && projects2.length > 1 ? void 0 : projects2[0];
   const notice = el("p", { role: "status", "aria-live": "polite", class: "handoff-notice" });
   const panel = el("fieldset", { class: "handoff-board", "aria-label": "任务交接" });
   const left = el("div", { class: "handoff-index" });
   const right = el("div", { class: "handoff-detail" });
   panel.append(left, right);
   target.append(el("div", { class: "handoff-page" }, el("h2", {}, "任务交接"), notice, panel));
-  function refresh2(projectId2 = project2?.project_id ?? "", taskId = params.get("task") ?? "") {
+  function refresh2(projectId2 = project2?.project_id ?? "", taskId = params.get("task") ?? "", create = false) {
     if (!panel.isConnected) return;
-    const next = pageLink(projectId2, taskId);
+    const next = pageLink(projectId2, taskId, create);
     if (window.location.hash === next) window.dispatchEvent(new Event("hashchange"));
     else window.location.hash = next;
   }
@@ -1319,11 +1707,11 @@ async function renderHandoffs(target) {
   const name = el("input", { maxlength: 120, placeholder: "项目名称" });
   const createProject = action("创建项目", async () => {
     const created = await api("/v1/projects", { source: "design", name: needed(name.value, "请填写项目名称。") });
-    refresh2(created.project_id, "");
+    refresh2(created.project_id, "", creating);
   });
   const projectBox = el(
     "select",
-    { "aria-label": "选择设计项目", onchange: () => refresh2(projectBox.value, "") },
+    { "aria-label": "选择设计项目", onchange: () => refresh2(projectBox.value, "", creating) },
     ...projects2.map((p) => option(p.project_id, p.display_name))
   );
   left.append(section(
@@ -1338,6 +1726,89 @@ async function renderHandoffs(target) {
     return;
   }
   projectBox.value = project2.project_id;
+  const phaseView = el("div");
+  const phaseEndpoint = `/v1/projects/${encodeURIComponent(project2.project_id)}/design-state`;
+  const showPhase = ({ state, allowed_transitions, modes }) => {
+    const stage = el(
+      "select",
+      {},
+      option("", "仅保存模式或对象引用"),
+      ...allowed_transitions.map((value) => option(value, stageLabels[value] ?? value))
+    );
+    const reason = textBox("记录阶段或对象的变更原因");
+    const refs = textBox('对象引用 JSON，如 {"brief":"artifact://brief-v2"}');
+    const currentMode = state?.user_mode ?? "director";
+    const mode = el("select", {}, ...Object.keys(modes).map((value) => option(value, modeLabels[value] ?? value)));
+    mode.value = currentMode;
+    const approval = el("input", { placeholder: "本机阶段签字回执" });
+    const instructions = el("code");
+    const modeHint = el("p");
+    const history = state && fold(
+      "阶段历史与对象",
+      el("ul", {}, ...state.history.map((row) => el(
+        "li",
+        {},
+        `${stageLabels[row.from_stage] ?? row.from_stage} → ${stageLabels[row.to_stage] ?? row.to_stage} · ${row.reason}`
+      ))),
+      el("dl", {}, ...Object.entries(state.objects).flatMap(([key, ref]) => [el("dt", {}, key), el("dd", {}, ref)]))
+    );
+    if (history) history.open = modes[currentMode].disclosure === "high";
+    const review = el(
+      "div",
+      {},
+      el("p", {}, "用当前工作区的数据库与签字台账运行以下命令参数，签字后粘贴回执。"),
+      instructions,
+      field("阶段签字回执编号", approval)
+    );
+    const syncReview = () => {
+      const selected2 = modes[mode.value];
+      review.hidden = ![...modes[currentMode].human_approval_points, ...selected2.human_approval_points].includes(stage.value);
+      const signoff = selected2.human_approval_points.length ? "需要阶段签字：" + selected2.human_approval_points.map((value) => stageLabels[value] ?? value).join("、") : "该模式无额外阶段签字要求。";
+      modeHint.textContent = signoff + (selected2.auto_quality_gate ? " 导入成果后自动核验。" : " 导入成果后手动核验。");
+      instructions.textContent = `scripts/human_approval.py --store <数据库> --ledger <签字台账> --design-project-id ${project2.project_id} --target-stage ${stage.value}`;
+      approval.value = "";
+    };
+    mode.addEventListener("change", syncReview);
+    stage.addEventListener("change", syncReview);
+    syncReview();
+    phaseView.replaceChildren(
+      el("p", {}, state ? `当前阶段 · ${stageLabels[state.stage] ?? state.stage} · r${state.revision}` : "当前阶段 · 草稿（尚未保存）"),
+      field("工作模式", mode),
+      modeHint,
+      field("下一阶段", stage),
+      field("变更原因", reason),
+      field("对象引用（可选）", refs),
+      review,
+      action("保存项目阶段", async () => {
+        let objects;
+        if (refs.value.trim()) {
+          try {
+            objects = JSON.parse(refs.value);
+          } catch {
+            throw new Error("对象引用必须是有效的 JSON。");
+          }
+        }
+        if (!review.hidden && (mode.value !== currentMode || objects !== void 0))
+          throw new Error("请先单独保存模式或对象引用，再为当前修订签字。");
+        const update = await api(phaseEndpoint, {
+          expected_revision: state?.revision ?? 0,
+          reason: needed(reason.value, "请填写变更原因。"),
+          ...stage.value ? { stage: stage.value } : {},
+          ...mode.value !== currentMode ? { user_mode: mode.value } : {},
+          ...!review.hidden ? { approval_ref: needed(approval.value, "请填写阶段签字回执。") } : {},
+          ...objects !== void 0 ? { object_refs: objects } : {}
+        });
+        showPhase(update);
+        notice.textContent = "项目阶段已保存。";
+      }),
+      ...history ? [history] : []
+    );
+  };
+  left.append(fold(
+    "设计项目阶段",
+    action("读取项目阶段", async () => showPhase(await api(phaseEndpoint))),
+    phaseView
+  ));
   const [listing, planList, types] = await Promise.all([
     api("/v1/tasks?project_id=" + encodeURIComponent(project2.project_id)),
     api(`/projects/${project2.root_path}/assistance-plans?limit=100`),
@@ -1351,7 +1822,7 @@ async function renderHandoffs(target) {
   const tasks2 = listing.tasks.filter((row) => row.kind === "design");
   const unfinished = tasks2.filter((row) => !taskIsClosed(row));
   const completed = tasks2.filter((row) => taskIsClosed(row));
-  const selected = tasks2.find((row) => row.task_id === params.get("task")) ?? (params.has("task") ? void 0 : unfinished.at(-1) ?? completed.at(-1));
+  const selected = tasks2.find((row) => row.task_id === params.get("task")) ?? (creating || params.has("task") ? void 0 : unfinished.at(-1) ?? completed.at(-1));
   const list = el("nav", { "aria-label": "项目任务", class: "handoff-tasks" }, ...[...unfinished].reverse().concat([...completed].reverse()).map((task2) => el(
     "a",
     { href: pageLink(project2.project_id, task2.task_id), "aria-current": selected === task2 ? "page" : null },
@@ -1431,9 +1902,15 @@ async function renderHandoffs(target) {
       notice.textContent = "方案已保存，可创建任务。";
     })
   );
-  const title = el("input", { maxlength: 180, placeholder: "例如：修改启动页视觉" });
+  const title = el("input", {
+    maxlength: 180,
+    placeholder: "例如：修改启动页视觉",
+    "data-route-focus": creating ? "true" : null
+  });
   const criteria = textBox("收到成果时，你会检查什么");
   const materials = textBox("写下供执行者参考的材料、要求或说明");
+  const scoringPolicy = textBox("粘贴质量门政策 JSON", 16e3);
+  const designCommands = textBox("粘贴命令数组 JSON", 16e3);
   const newTask = fold(
     "新建交接任务",
     planForm,
@@ -1443,8 +1920,38 @@ async function renderHandoffs(target) {
     field("任务名称", title),
     field("交接材料", materials),
     field("验收要求", criteria),
+    fold(
+      "能力命令（可选）",
+      el("p", {}, "命令按能力名称声明。省略项目编号时，使用本项目。"),
+      field("能力命令 JSON", designCommands)
+    ),
+    fold("评分政策（可选）", field("评分政策 JSON", scoringPolicy)),
     action("创建任务", async () => {
       const id = needed(plans.value, "请先创建或选择方案。");
+      let policy;
+      if (scoringPolicy.value.trim()) {
+        try {
+          policy = JSON.parse(scoringPolicy.value);
+        } catch {
+          throw new Error("评分政策必须是有效的 JSON。");
+        }
+      }
+      let commands;
+      if (designCommands.value.trim()) {
+        let input;
+        try {
+          input = JSON.parse(designCommands.value);
+        } catch {
+          throw new Error("能力命令必须是有效的 JSON。");
+        }
+        if (!Array.isArray(input) || !input.length)
+          throw new Error("请提供至少一条能力命令。");
+        commands = input.map((command) => {
+          if (command === null || typeof command !== "object" || Array.isArray(command))
+            throw new Error("每条能力命令必须是 JSON 对象。");
+          return { project_id: project2.root_path, ...command };
+        });
+      }
       const created = await api("/v1/tasks", {
         project_id: project2.project_id,
         kind: "design",
@@ -1454,6 +1961,8 @@ async function renderHandoffs(target) {
           professional_required: true,
           returned_asset_required: true,
           materials: materials.value.trim(),
+          ...commands ? { design_commands: commands } : {},
+          ...policy !== void 0 ? { quality_scoring_policy: policy } : {},
           ...pin?.plan === id ? { revision_policy: "IMMUTABLE_PIN", plan_revision: pin.revision } : {},
           delivery: needed(criteria.value, "请填写验收要求。"),
           data_origin: project2.data_origin
@@ -1462,7 +1971,7 @@ async function renderHandoffs(target) {
       refresh2(project2.project_id, created.task_id);
     })
   );
-  newTask.open = requestedPlan !== null || !tasks2.length;
+  newTask.open = creating || requestedPlan !== null || !tasks2.length;
   planForm.open = !planList.plans.length;
   left.append(newTask);
   if (!selected) {
@@ -1470,28 +1979,24 @@ async function renderHandoffs(target) {
     return;
   }
   const task = await api("/v1/tasks/" + selected.task_id);
-  const attempt = task.attempts.find((a) => a.attempt_id === task.current_attempt_id);
-  const current = task.results.find((result) => result.attempt_id === attempt?.attempt_id);
+  const { attempt, current, change, technical, finished, nextStep } = handoffProgress(task);
   const reload = () => refresh2(project2.project_id, task.task_id);
-  const finished = taskIsClosed(task);
-  const origin = project2.data_origin === "test" ? "测试项目" : project2.data_origin === "demo" ? "演示项目" : "本机项目";
-  const change = current?.verifications.filter((v) => v.checks?.revision_requested).at(-1);
-  const technical = current?.verifications.filter((v) => v.axis === "technical").at(-1);
-  let nextStep = "查看当前尝试的记录。";
-  if (finished) nextStep = "可查看历次交付。";
-  else if (change) nextStep = "根据退回意见，生成下一轮任务包。";
-  else if (current && technical?.outcome === "FAIL") nextStep = "查看核验失败原因，再决定复核或退回修改。";
-  else if (current && technical?.outcome !== "PASS") nextStep = "运行当前返回版本的技术核验。";
-  else if (current && task.acceptance.professional_required) nextStep = "登记评阅人的签字，或退回修改。";
-  else if (!attempt || attempt.execution_state === "PREPARED") nextStep = "生成任务包，准备人工交接。";
-  else if (attempt.execution_state === "WAITING_HANDOFF") nextStep = "下载任务包，交给执行者后确认交接。";
-  else if (attempt.execution_state === "HANDOFF_DECLARED") nextStep = "收到原件后，导入文件并填写交付说明。";
+  const origin = originLabel(project2);
   right.append(section(
     task.title,
     el("p", {}, task.acceptance.delivery || "未填写交付要求"),
     el("small", {}, (finished ? terminalLabels[task.lifecycle] : "人工交接") + " · " + origin),
     el("p", {}, el("strong", {}, "下一步　"), nextStep)
   ));
+  const snapshot = task.acceptance.design_project_state;
+  if (snapshot) right.append(section(
+    "任务固定阶段",
+    el("p", {}, `${stageLabels[snapshot.stage] ?? snapshot.stage} · r${snapshot.revision}`),
+    ...snapshot.user_mode ? [el("small", {}, modeLabels[snapshot.user_mode] ?? snapshot.user_mode)] : []
+  ));
+  if (task.acceptance.design_commands?.length) {
+    right.append(fold("任务能力命令", el("ul", {}, ...task.acceptance.design_commands.map((command) => el("li", {}, command.command_id, " · ", el("code", {}, command.capability), " · ", command.document)))));
+  }
   if (!finished && (!attempt || attempt.execution_state === "PREPARED" || change)) {
     right.append(section(change ? "再次交接" : "准备交接", action(change ? "生成下一轮任务包" : "生成任务包", async () => {
       const prepared = attempt?.execution_state === "PREPARED" ? attempt : await api(
@@ -1586,8 +2091,14 @@ async function renderHandoffs(target) {
       }), preview2);
     }
     for (const review of result.verifications) {
-      const label = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? "技术核验" : "专业验收") + " · " + review.outcome;
-      history.append(el("p", { class: "handoff-review" }, el("strong", {}, label), "　" + (review.detail || "")));
+      const label = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? review.checks?.automatic_technical ? "自动技术核验" : "技术核验" : "专业验收") + " · " + review.outcome;
+      history.append(el(
+        "p",
+        { class: "handoff-review" },
+        el("strong", {}, label),
+        review.checks?.quality_scoring ? ` · 评分 ${review.checks.quality_scoring.score} 分` : "",
+        "　" + (review.detail || "")
+      ));
     }
     if (result !== current || finished || change) continue;
     const path = "/v1/results/" + result.result_id + "/verifications";
@@ -1606,10 +2117,47 @@ async function renderHandoffs(target) {
     })));
     if (task.acceptance.professional_required && technical?.outcome === "PASS") {
       const approval = el("input", { placeholder: "本机签字回执编号" });
+      const policy = task.acceptance.quality_scoring_policy;
+      const scoreFields = [];
+      if (policy) {
+        const scores = policy.dimensions.map((dimension) => ({
+          dimension,
+          input: el("input", { type: "number", min: 0, max: 100, step: "any" })
+        }));
+        const note = textBox("写下实际评阅结论");
+        const blockers = textBox("每行一条，若没有可留空");
+        const statement = el("textarea", { readonly: true, rows: 3 });
+        scoreFields.push(
+          el("p", {}, `政策 ${policy.gate_id} · 总分至少 ${policy.minimum_total}`),
+          ...scores.map(({ dimension, input }) => field(
+            `${dimension.title}（权重 ${dimension.weight}，最低 ${policy.minimum_dimensions[dimension.id] ?? 0}）`,
+            input
+          )),
+          field("评阅结论", note),
+          field("硬阻断", blockers),
+          field("签字说明", statement),
+          action("生成并选中签字说明", async () => {
+            statement.value = "";
+            if (scores.some(({ input }) => !input.value || !input.validity.valid))
+              throw new Error("请为每项填写 0 到 100 的分数。");
+            statement.value = JSON.stringify({
+              note: needed(note.value, "请填写评阅结论。"),
+              scores: Object.fromEntries(scores.map(({ dimension, input }) => [dimension.id, input.valueAsNumber])),
+              blockers: blockers.value.split("\n").map((value) => value.trim()).filter(Boolean)
+            });
+            notice.textContent = "请复制签字说明，粘贴到本机签字命令的说明提示中。";
+            requestAnimationFrame(() => {
+              statement.focus();
+              statement.select();
+            });
+          })
+        );
+      }
       history.append(fold(
         "登记专业验收",
         el("p", {}, "请在本机运行 scripts/human_approval.py，为此版本签字。"),
         el("code", {}, result.result_id),
+        ...scoreFields,
         field("签字回执编号", approval),
         action("登记通过", async () => {
           await api(path, { axis: "professional", professional_verdict: "PASS", approval_ref: needed(approval.value, "请填写回执编号。") });
@@ -1968,12 +2516,14 @@ const OFFLINE = {
   }
 };
 const ROUTE_VIEWS = [
+  { hash: "#/dashboard", view: "dashboard", label: "总览", entry: "工作总览" },
+  { hash: "#/projects", view: "projects", label: "项目", entry: "工作总览" },
+  { hash: "#/handoffs", view: "handoffs", label: "任务交接", entry: "工作总览" },
   // 设计辅助：拿到一个目标、看清它、找到参考与方法。
   { hash: "", view: "workbench", label: "工作台", entry: "设计辅助" },
   // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
   // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
   { hash: "#/assistant", view: "assistant", label: "设计辅助", entry: "设计辅助" },
-  { hash: "#/dashboard", view: "dashboard", label: "仪表盘", entry: "设计辅助" },
   { hash: "#/intake", view: "intake", label: "输入与目标", entry: "设计辅助" },
   { hash: "#/analysis", view: "analysis", label: "分析与方案", entry: "设计辅助" },
   { hash: "#/prompts", view: "prompt-intelligence", label: "提示词工程", entry: "设计辅助" },
@@ -1985,8 +2535,6 @@ const ROUTE_VIEWS = [
   // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
   { hash: "#/knowledge", view: "knowledge", label: "知识与提示词库", entry: "知识与提示词库" },
   // 我的方案：从项目到交付与证据，找回工作也在这里。
-  { hash: "#/projects", view: "projects", label: "项目", entry: "我的方案" },
-  { hash: "#/handoffs", view: "handoffs", label: "任务交接", entry: "我的方案" },
   { hash: "#/plan", view: "plan", label: "目标生成包", entry: "我的方案" },
   { hash: "#/records", view: "records", label: "制作记录与待继续", entry: "我的方案" },
   { hash: "#/deliverables", view: "deliverables", label: "交付中心", entry: "我的方案" },
@@ -2009,7 +2557,7 @@ const ROUTE_VIEWS = [
   { hash: "#/states", view: "ui-states", label: "界面状态", entry: "设置与诊断" },
   { hash: "#/components", view: "ui-components", label: "组件规范", entry: "设置与诊断" }
 ];
-const NAV_DAILY_VIEWS = ["assistant", "knowledge", "projects", "settings"];
+const NAV_DAILY_VIEWS = ["dashboard", "projects", "handoffs", "assistant", "knowledge", "settings"];
 function viewLabel(view) {
   return ROUTE_VIEWS.find((route) => route.view === view)?.label ?? view;
 }
@@ -2349,20 +2897,14 @@ async function renderDashboard(target) {
     el(
       "div",
       {},
-      el("h2", {}, "仪表盘"),
-      el("p", {}, "项目、品牌、预检与交付已可读回；研究、设计领域、协作尚未开放（见能力登记表）。")
+      el("h2", {}, "我的工作台"),
+      el("p", {}, "从项目待办进入任务交接、核验和评阅。")
     ),
     el(
       "div",
       { class: "page-actions" },
-      el("button", {
-        type: "button",
-        class: "primary-btn",
-        onclick: () => {
-          window.location.hash = "";
-        }
-      }, "+ 新建项目"),
-      el("a", { href: "#/handoffs", class: "ghost-btn" }, "查看项目待办与任务交接")
+      el("a", { href: "#/handoffs?create=1", class: "primary-btn" }, "新建设计任务"),
+      el("a", { href: "#/handoffs?workCreate=1", class: "ghost-btn" }, "新建维护任务")
     )
   );
   const grid = el(
@@ -2413,12 +2955,6 @@ async function renderDashboard(target) {
       )) : [emptyLi(projects2, "尚无项目", "在工作台新建项目后读回此处")]
     ),
     el("p", { class: "view-hint" }, recentIds.length ? "按本机最近打开的项目排序（仅保存项目 id 于本机，不上传）。" : "本机尚未记录打开过的项目，暂按服务返回顺序显示。")
-  );
-  const trendPanel = el(
-    "div",
-    { class: "panel" },
-    el("h3", {}, "设计质量趋势 · 未读回"),
-    el("p", { class: "view-hint" }, "无质量读回路由（见能力登记表 quality / Human Jury）；不以演示序列充当评分。")
   );
   const researchCard = CAPABILITY_REGISTRY.find((c) => c.capabilityId === "research-insights");
   const deliveryCard = CAPABILITY_REGISTRY.find((c) => c.capabilityId === "design-domain-model");
@@ -2532,11 +3068,130 @@ async function renderDashboard(target) {
       )
     ))
   );
+  const activityView = el("div", { "aria-live": "polite" });
+  const activityLabels = {
+    LIVE: "有活动",
+    ACTUAL_ZERO: "已确认无活动",
+    STALE: "观察已过期",
+    UNKNOWN: "证据不足",
+    UNAUTHORIZED: "未获准观察"
+  };
+  const loadActivity = el("button", { type: "button", class: "ghost-btn", onclick: async () => {
+    loadActivity.disabled = true;
+    activityView.replaceChildren(el("p", {}, "正在读取客户端活动…"));
+    try {
+      const data = await api("/work/observer/projection");
+      const activity = data.client_activity;
+      if (activity?.scope !== "canonical_execution_observations" || !Array.isArray(activity.clients))
+        throw new Error("客户端活动证据不可用。");
+      activityView.replaceChildren(activity.clients.length ? el(
+        "ul",
+        { class: "list" },
+        ...activity.clients.map((row) => el(
+          "li",
+          { class: "list-item" },
+          el(
+            "div",
+            {},
+            el("strong", {}, row.client_id),
+            el("small", {}, row.project_id || "未关联项目")
+          ),
+          el(
+            "div",
+            {},
+            activityLabels[row.state] ?? "证据不足",
+            (row.state === "LIVE" || row.state === "ACTUAL_ZERO") && Number.isSafeInteger(row.active_observed_executions) ? ` · ${row.active_observed_executions} 个活动执行` : ""
+          )
+        ))
+      ) : el("p", {}, "当前没有客户端执行观察记录。"));
+    } catch (error) {
+      activityView.replaceChildren(el("p", {}, "客户端活动未读回。" + errMsg(error)));
+    } finally {
+      loadActivity.disabled = false;
+    }
+  } }, "读取客户端活动");
+  const observerActivity = el(
+    "section",
+    { class: "panel" },
+    el("h3", {}, "客户端活动"),
+    el("p", {}, "仅统计已观察的执行。"),
+    loadActivity,
+    activityView
+  );
+  const pricingView = el("div", { "aria-live": "polite" });
+  const priceLabels = {
+    UNKNOWN: "无报价",
+    INVALID: "报价无效",
+    STALE: "报价已过期",
+    NOT_METERED: "订阅计费",
+    USAGE_COVERAGE_INCOMPLETE: "用量覆盖不完整"
+  };
+  const tokenLabels = {
+    input_tokens: "输入",
+    output_tokens: "输出",
+    cache_read_tokens: "缓存读取",
+    cache_write_tokens: "缓存写入"
+  };
+  const loadPricing = el("button", { type: "button", class: "ghost-btn", onclick: async () => {
+    loadPricing.disabled = true;
+    pricingView.replaceChildren(el("p", {}, "正在读取用量估价…"));
+    try {
+      const data = await api("/work/observer/projection");
+      const pricing = data.usage_pricing;
+      if (pricing?.scope !== "canonical_usage_samples" || !Array.isArray(pricing.models))
+        throw new Error("估价证据不可用。");
+      pricingView.replaceChildren(pricing.models.length ? el(
+        "ul",
+        { class: "list" },
+        ...pricing.models.map((row) => {
+          const amount = row.price_status === "ESTIMATED" && typeof row.estimated_cost === "string" && row.currency ? `${row.estimated_cost} ${row.currency}` : priceLabels[row.price_status] ?? "无可用估价";
+          return el(
+            "li",
+            { class: "list-item" },
+            el(
+              "div",
+              {},
+              el("strong", {}, `${row.provider} / ${row.model}`),
+              el("small", {}, row.project_id),
+              ...Object.entries(tokenLabels).map(([key, label]) => {
+                const reading = row.measured_tokens?.[key];
+                const value = reading?.total != null && Number.isFinite(reading.total) ? `${reading.total.toLocaleString("zh-CN")} token（${reading.measured_samples} / ${row.sample_count} 条样本）` : "无实测数据";
+                return el("small", {}, `${label} · ${value}`);
+              }),
+              el("small", {}, row.latency_ms?.total == null ? "延迟 · 无实测数据" : `累计延迟 · ${row.latency_ms.total} ms（${row.latency_ms.measured_samples} / ${row.sample_count} 条样本）`)
+            ),
+            el(
+              "div",
+              {},
+              el("strong", {}, amount),
+              el("small", {}, `${row.priced_sample_count} / ${row.sample_count} 条样本有估价依据`),
+              row.price_source ? el("small", {}, `报价来源 ${row.price_source}`) : "",
+              row.price_valid_until ? el("small", {}, `有效至 ${row.price_valid_until}`) : ""
+            )
+          );
+        })
+      ) : el("p", {}, "当前没有用量样本。"));
+    } catch (error) {
+      pricingView.replaceChildren(el("p", {}, "用量估价未读回。" + errMsg(error)));
+    } finally {
+      loadPricing.disabled = false;
+    }
+  } }, "读取用量估价");
+  const observerPricing = el(
+    "section",
+    { class: "panel" },
+    el("h3", {}, "用量估价"),
+    el("p", {}, "金额依据本机报价计算，实际费用以账单为准。"),
+    loadPricing,
+    pricingView
+  );
   target.replaceChildren(
     pageHead,
     handoffQueue(),
+    observerActivity,
+    observerPricing,
     grid,
-    el("div", { class: "two-col spaced-top" }, recentPanel, trendPanel),
+    recentPanel,
     modulePanels,
     // Pack 01_RESEARCH_AND_PRODUCT §101: the home page should offer 「继续项目」. It is
     // derived from the SAME local recency record the 最近项目 panel uses (project ids only,
@@ -3292,191 +3947,66 @@ function rightsFacts(data) {
   ));
   return nodes;
 }
-const EVIDENCE_PROJECTION_UNREADABLE = {
-  receipts: [],
-  reasonCounts: { integrity: {}, currency: {} },
-  taskCounts: {}
-};
-const PROJECTION_RECEIPT_LIMIT = 12;
-function projectionStateWord(receipt) {
-  if (!receipt.verified) return "NOT VERIFIED";
-  return receipt.current ? "VERIFIED CURRENT" : "VERIFIED NOT CURRENT";
-}
-function projectionCount(value) {
-  return typeof value === "number" ? String(value) : "—";
-}
-function projectionReasonList(group, noneText) {
-  const entries = Object.entries(group ?? {}).sort((a, b) => a[0].localeCompare(b[0]));
-  if (!entries.length) return el("p", { class: "view-hint" }, noneText);
-  return el("ul", { class: "list" }, ...entries.map(([token2, count]) => el(
-    "li",
-    { class: "list-item" },
-    el("div", {}, en(token2), el("small", {}, "该理由命中的字节声明数")),
-    el("span", { class: "tag warn" }, String(count))
-  )));
-}
-function projectionReasonLine(label, reasons) {
-  if (!reasons.length) return el("small", {}, `${label}：无`);
-  return el(
-    "small",
-    {},
-    label + "：",
-    ...reasons.slice(0, 3).flatMap((reason, index) => index === 0 ? [en(reason)] : [" · ", en(reason)]),
-    ...reasons.length > 3 ? [el("span", {}, ` 等 ${reasons.length} 项`)] : []
-  );
-}
-function projectionReceiptRows(receipts) {
-  const shown = receipts.slice(0, PROJECTION_RECEIPT_LIMIT);
-  const rest = receipts.length - shown.length;
-  return el(
-    "ul",
-    { class: "list" },
-    ...shown.map((receipt) => el(
-      "li",
-      { class: "list-item" },
-      el(
-        "div",
-        {},
-        el("strong", {}, receipt.id),
-        el(
-          "small",
-          { class: "value-mono" },
-          `subject ${receipt.subjectSha.slice(0, 12)} · ${receipt.kind}`
-        ),
-        projectionReasonLine("完整性理由", receipt.integrityReasons),
-        projectionReasonLine("时效理由", receipt.currencyReasons)
-      ),
-      el(
-        "span",
-        { class: receipt.verified ? receipt.current ? "tag ok" : "tag info" : "tag bad" },
-        en(projectionStateWord(receipt))
-      )
-    )),
-    ...rest > 0 ? [el(
-      "li",
-      { class: "list-item" },
-      el(
-        "div",
-        {},
-        el("strong", {}, `其余 ${rest} 条未逐条列出`),
-        el("small", {}, "上方计数覆盖全部记录；此处只是不再展开，不是没有这些记录。")
-      )
-    )] : []
-  );
-}
-function evidenceProjectionPanel(data, unread) {
-  const refusal = data.error ? `服务端在响应里给出了拒绝码 ${String(data.error)}。` : "";
-  if (unread) {
-    return el(
-      "p",
-      { class: "error" },
-      `${refusal}${unread}；证据链状态未读回。未读回不等于已验证，也不等于没有问题。`
-    );
-  }
-  if (data.error) {
-    return el(
-      "p",
-      { class: "error" },
-      `证据链状态未读回：${String(data.error)}。服务端拒绝时没有给出任何计数，本页不会替它补一个，也不会把拒绝解释成"没有证据问题"。`
-    );
-  }
-  const totals = data.totals;
-  const receipts = Array.isArray(data.receipts) ? data.receipts : [];
-  if (!totals || typeof totals.records !== "number") {
-    return el(
-      "p",
-      { class: "error" },
-      "证据链状态未读回：响应没有给出 totals.records。缺少计数不得被当作 0 条记录。"
-    );
-  }
-  if (!Array.isArray(data.receipts)) {
-    return el(
-      "p",
-      { class: "error" },
-      "证据链状态未读回：响应没有给出 receipts 集合，无法逐条判断，也不会显示任何计数。"
-    );
-  }
-  return el(
-    "div",
-    {},
-    el(
-      "div",
-      { class: "kpi-grid" },
-      kpiCard(projectionCount(totals.records), "条收据", "config/task-ledger-r3.json"),
-      kpiCard(projectionCount(totals.verified), "字节可复现", "在其绑定提交上重算"),
-      kpiCard(projectionCount(totals.unverified), "不可复现", "含未通过 outcome 的行"),
-      kpiCard(projectionCount(totals.current), "仍适用当前检出", "verified 的子集")
-    ),
-    el("h4", {}, "完整性理由分布（为何这些字节不再在其声称的来源处）"),
-    projectionReasonList(
-      data.reasonCounts?.integrity,
-      "没有完整性理由：本次读回没有发现无法复现的字节声明。"
-    ),
-    el("h4", {}, "时效理由分布（为何完整的收据不再描述当前检出的字节）"),
-    projectionReasonList(
-      data.reasonCounts?.currency,
-      "没有时效理由：所有完整收据引用的文件都与当前检出一致。"
-    ),
-    el("h4", {}, "逐条收据"),
-    receipts.length ? projectionReceiptRows(receipts) : el("p", { class: "view-hint" }, "账本没有任何收据；这是读回来的空账本，不是读回失败。"),
-    el(
-      "p",
-      { class: "view-hint" },
-      `判定对象为当前检出 ${data.subjectSha ? data.subjectSha.slice(0, 12) : "（响应未给出）"}，来源 ${data.ledger ?? "（响应未给出）"}。该读回对当前检出重新计算，不读取 reports/current/（生成物绑定它写下时所在的提交）。"仍适用当前检出"是"字节可复现"的子集：完整的收据若引用的文件已移动，它仍是诚实的历史，但不是今天这份代码的证据。`
-    )
-  );
-}
-async function runEvidenceProjection(host) {
-  host.replaceChildren(el(
-    "p",
-    { class: "view-loading" },
-    "正在对当前检出重算证据链完整性（逐条复算字节声明，约一秒）…"
-  ));
+const QUALIFICATION_EVIDENCE_LIMIT = 12;
+async function runQualificationEvidence(host) {
+  host.replaceChildren(el("p", { class: "view-loading" }, "正在读取本工作区的能力探测记录…"));
   try {
-    const data = await apiOrEmpty(
-      "/evidence-projection",
-      EVIDENCE_PROJECTION_UNREADABLE
+    const data = await apiOrEmpty("/v1/qualification-evidence", {});
+    const unread = shapeNotice(data);
+    const records = data.records;
+    if (data.error || unread || !Array.isArray(records) || data.count !== records.length || typeof data.candidate_version !== "string") {
+      host.replaceChildren(el(
+        "p",
+        { class: "error" },
+        "能力探测记录未读回：" + (data.error || unread || "响应缺少一致的记录、计数或候选版本。")
+      ));
+      return;
+    }
+    const shown = records.slice(-QUALIFICATION_EVIDENCE_LIMIT).reverse();
+    host.replaceChildren(
+      el("p", {}, `共 ${records.length} 条记录 · 当前候选 ${data.candidate_version.slice(0, 12)}`),
+      ...shown.map((record) => el(
+        "p",
+        {},
+        `${record.capability_id} · ${record.operation} · `,
+        el("span", { lang: "en" }, String(record.outcome)),
+        ` · ${record.data_origin} · ${record.observed_at} · `,
+        record.matches_running_candidate === true ? "对应当前候选" : "候选版本不匹配"
+      )),
+      ...records.length > shown.length ? [el(
+        "p",
+        { class: "view-hint" },
+        `其余 ${records.length - shown.length} 条未逐条列出。`
+      )] : [],
+      el("p", { class: "view-hint" }, "这里展示探测记录；当前资格仍由能力目录结合有效期、数据来源和授权判定。")
     );
-    host.replaceChildren(evidenceProjectionPanel(data, shapeNotice(data)));
   } catch (error) {
     const envelope = error.serviceEnvelope;
     const code = typeof envelope?.["error"] === "string" ? envelope["error"] : errMsg(error);
-    host.replaceChildren(el(
-      "p",
-      { class: "error" },
-      `证据链状态未读回：${String(code)}。服务端在拒绝时没有给出任何计数或收据列表，本页不会把一次拒绝显示成"没有证据问题"。`
-    ));
+    host.replaceChildren(el("p", { class: "error" }, `能力探测记录未读回：${String(code)}。`));
   }
 }
-function evidenceProjectionPanelBox() {
-  const out = el(
+function qualificationEvidencePanel() {
+  const output = el(
     "div",
-    { class: "evidence-projection-outcome", id: "evidence-projection-outcome" },
-    el(
-      "p",
-      { class: "view-hint" },
-      "尚未读回证据链完整性：这一判定要对当前检出逐条复算，不在页面构建时自动执行，也不读取任何生成物。未读回不等于已验证。"
-    )
+    { class: "evidence-projection-outcome", id: "qualification-evidence-outcome" },
+    el("p", { class: "view-hint" }, "尚未读取能力探测记录。")
   );
-  const run = el(
+  const button2 = el(
     "button",
-    { type: "button", class: "ghost-btn", id: "evidence-projection-run" },
-    "读回证据链完整性"
+    { type: "button", class: "ghost-btn", id: "qualification-evidence-run" },
+    "读取能力探测记录"
   );
-  run.onclick = () => {
-    void runEvidenceProjection(out);
+  button2.onclick = () => {
+    void runQualificationEvidence(output);
   };
   return el(
     "div",
     { class: "panel" },
-    el("h3", {}, "证据链完整性 · Human EVIDENCE"),
-    run,
-    out,
-    el(
-      "p",
-      { class: "view-hint" },
-      "来源 GET /api/evidence-projection（src/design_lab/governance/evidence_readback.py 依 design-lab/schemas/evidence-projection.schema.json 校验自身后才应答）。本页只读回，不修改账本：账本行由验证运行时写入，投影状态由这条读回呈现。"
-    )
+    el("h3", {}, "AIWORKLAB 能力探测记录"),
+    button2,
+    output,
+    el("p", { class: "view-hint" }, "来源 GET /api/v1/qualification-evidence。")
   );
 }
 function evidenceRightsColumn(data, unread) {
@@ -4525,6 +5055,24 @@ async function renderCapabilityLibrary(target, opts = {}) {
     "热度（非质量分）"
   ];
   const researchCard = CAPABILITY_REGISTRY.find((c) => c.capabilityId === "research-insights");
+  const readiness = data.evidenceReadiness;
+  const evidencePanel = readiness && Array.isArray(readiness.capabilities) ? el(
+    "section",
+    { class: "panel" },
+    el("h3", {}, "设计能力有效证据"),
+    el("p", { class: "view-hint" }, readiness.state === "NO_FUSION_BINDINGS" ? "当前检出尚未登记能力与复验证据的绑定。" : `证据读取状态 · ${readiness.state}`),
+    el("ul", { class: "list" }, ...readiness.capabilities.map((row) => el(
+      "li",
+      { class: "list-item" },
+      el(
+        "div",
+        {},
+        el("strong", {}, row.title),
+        el("small", {}, `历史 ${row.recordedLevel ?? "无记录"} · 当前 ${row.effectiveLevel} · 要求 ${row.requiredLevel}`)
+      ),
+      el("small", {}, row.requiresRequalification ? "需重新验证" : row.meetsFloor ? "达到证据要求" : "证据等级不足")
+    )))
+  ) : null;
   target.replaceChildren(
     el(
       "div",
@@ -4581,6 +5129,7 @@ async function renderCapabilityLibrary(target, opts = {}) {
         )
       )
     ),
+    ...evidencePanel ? [evidencePanel] : [],
     el(
       "div",
       { class: "panel" },
@@ -10616,11 +11165,11 @@ async function renderEvidence(target) {
         )
       ),
       systems,
-      el("p", { class: "view-hint" }, "版本链（brief / direction 逐版本）在工作台点单条时读回；本页为只读证据视图，不修改 lineage。交付登记的两项读回（预检 / 收据）需要选中交付包后点击执行；证据链完整性由上方卡片对当前检出读回（GET /api/evidence-projection），但 E0–E5 的逐条证据记录仍无服务路由。"),
+      el("p", { class: "view-hint" }, "版本链（brief / direction 逐版本）在工作台点单条时读回；本页为只读证据视图，不修改 lineage。交付登记的预检和收据需要选中交付包后读取。能力探测记录由上方卡片读取。"),
       ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp)
     );
     return done;
-  }, evidenceProjectionPanelBox());
+  }, qualificationEvidencePanel());
 }
 const PROJECT_STAGES = [
   { key: "brief", label: "Brief", panelId: "#pd-brief-editor", state: "IMPLEMENTED" },
@@ -12234,7 +12783,9 @@ function mountAppShell() {
       target.replaceChildren(...Array.from(pendingView.childNodes));
       target.removeAttribute("aria-busy");
       announceRoute(viewLabel(view));
-      if (document.activeElement === document.body) target.focus({ preventScroll: true });
+      const routeFocus = target.querySelector?.("[data-route-focus]");
+      if (routeFocus) routeFocus.focus();
+      else if (document.activeElement === document.body) target.focus({ preventScroll: true });
     }).catch((error) => {
       if (generation !== routeGeneration || current() !== view || token !== routeToken) return;
       target.replaceChildren(el("p", { class: "error" }, `视图读回失败：${errMsg(error)}`));
@@ -12268,7 +12819,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
   }));
   const navList = el(
     "nav",
-    { class: "nav", "aria-label": "DESIGN-LAB 导航" },
+    { class: "nav", "aria-label": "AIWORKLAB 导航" },
     ...navGroupChunks(B10_NAV, (n) => el(
       "button",
       {
@@ -12311,19 +12862,12 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
     el(
       "div",
       { class: "brand" },
-      el("div", { class: "brand-mark", "aria-hidden": "true" }),
+      el("div", { class: "brand-mark fusion-mark", "aria-hidden": "true" }, "AW"),
       el(
         "div",
         {},
-        el("h1", {}, "DESIGN-LAB"),
-        // 16 characters do not fit a 168px rail on one line; break at the phrase's own seam
-        // instead of wherever the browser runs out of room (measured: it split 设计 in two).
-        el(
-          "small",
-          {},
-          el("span", { class: "brand-line" }, "专业视觉智能"),
-          el("span", { class: "brand-line" }, "与可复用设计能力系统")
-        )
+        el("h1", {}, "AIWORKLAB"),
+        el("small", {}, "个人工作台")
       )
     ),
     navList,
@@ -12333,7 +12877,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
     el(
       "div",
       { class: "sidebar-footer" },
-      el("div", { class: "avatar", "aria-hidden": "true" }, "D/L"),
+      el("div", { class: "avatar", "aria-hidden": "true" }, "AW"),
       el(
         "div",
         {},

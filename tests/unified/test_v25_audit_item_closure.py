@@ -264,7 +264,8 @@ def _plant_receipt(path, digest, head, when, failed):
     steps = {name: {"exit_code": 0} for name in
              ("gate", "boot_probe", "migration", "registers", "source_repos")}
     steps["suite"] = {"exit_code": 1 if failed else 0, "failed": failed, "errors": 0,
-                      "passed": 600, "line": "%d failed, 600 passed" % failed}
+                      "passed": 600, "skipped": 0, "deselected": 0,
+                      "line": "%d failed, 600 passed" % failed}
     document = dict(candidate_digest=digest + "0" * (64 - len(digest)), head_commit=head,
                     generated_at=when, candidate_files=7000, **steps)
     path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
@@ -288,10 +289,16 @@ def test_a_failed_measurement_is_refused_as_the_register_binding(tmp_path, monke
     green = _plant_receipt(archive / "CLOSURE-STATE-aabbccddeeff0011.json",
                            "aabbccddeeff0011", "1" * 40, "2026-11-06T15:00:00+00:00", 0)
     red_live = _plant_receipt(tmp_path / "CLOSURE-STATE.json",
-                              "eeff001122334455", "2" * 40, "2026-11-06T16:00:00+00:00", 5)
+                              "aabbccddeeff0011", "2" * 40, "2026-11-06T16:00:00+00:00", 5)
     monkeypatch.setattr(closure, "RECEIPT", red_live)
     monkeypatch.setattr(closure, "ARCHIVE_DIR", archive)
     monkeypatch.setattr(closure, "subprocess_ancestor", lambda sha: True)
+
+    invalid = json.loads(green.read_text(encoding="utf-8"))
+    for change in ({"passed": 0}, {"exit_code": 1}, {"skipped": 1}, {"deselected": 1},
+                   {"passed": True}, {"errors": None}):
+        assert not closure.suite_is_green({**invalid, "suite": {**invalid["suite"], **change}})
+    assert not closure.suite_is_green({})
 
     document, source, skipped = closure._receipt()
     assert document["candidate_digest"].startswith("aabbccddeeff0011"), (

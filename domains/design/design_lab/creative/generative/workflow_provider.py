@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 
 from jsonschema import Draft202012Validator
 
@@ -248,6 +249,23 @@ def provider_declaration() -> dict:
     return declaration
 
 
+def validate_registry_entry(entry: dict, known_capabilities: set[str]) -> None:
+    """Validate a provider declaration before publishing it to consumers."""
+    schema = json.loads(PROVIDER_SCHEMA.read_text(encoding="utf-8"))
+    error = next(Draft202012Validator(schema).iter_errors(entry), None)
+    if error is not None:
+        raise GenerativeError(f"registry entry violates the provider capability schema: {error.message}")
+
+    # A provider reference is a logical address, never a filesystem path or URL.
+    for field in ("provider_id", "endpoint_ref"):
+        value = entry[field]
+        if re.fullmatch(r"provider:[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", value) is None:
+            raise GenerativeError(f"{field} must be a logical provider reference")
+    unknown = set(entry["capabilities"]) - known_capabilities
+    if unknown:
+        raise GenerativeError("unknown provider capability: " + ", ".join(sorted(unknown)))
+
+
 def registry_entry() -> dict:
     """Provider-capability registry entry for the shared provider registry."""
     entry = {
@@ -264,8 +282,5 @@ def registry_entry() -> dict:
         "license_risk_note": "the ComfyUI distribution licence and the licence of every checkpoint "
                              "must be adjudicated by the owner before bundled delivery (DL-P0-190)",
     }
-    schema = json.loads(PROVIDER_SCHEMA.read_text(encoding="utf-8"))
-    errors = list(Draft202012Validator(schema).iter_errors(entry))
-    if errors:
-        raise GenerativeError(f"registry entry violates the provider capability schema: {errors[0].message}")
+    validate_registry_entry(entry, {CAPABILITY})
     return entry

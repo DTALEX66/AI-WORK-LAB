@@ -156,7 +156,7 @@ class ApprovalLedger:
 
 
 def mint_interactively(ledger: ApprovalLedger, *, result_id: str, subject_fingerprint: str,
-                       prompt_reader=None, require_tty: bool = True) -> dict:
+                       prompt_reader=None, require_tty: bool = True, scope: str = "professional") -> dict:
     """Mint one approval from a person at a terminal.
 
     This is the only live-origin path. An HTTP client cannot reach it: the request
@@ -181,7 +181,7 @@ def mint_interactively(ledger: ApprovalLedger, *, result_id: str, subject_finger
     statement = reader("你验收了什么（一句话，会原文存档）：")
     return ledger.record(result_id=result_id, subject_fingerprint=subject_fingerprint,
                          verifier_ref=reference, statement=statement.strip(),
-                         data_origin="live" if require_tty else "test")
+                         data_origin="live" if require_tty else "test", scope=scope)
 
 
 def _read_line_from_tty(prompt: str) -> str:

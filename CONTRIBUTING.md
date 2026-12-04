@@ -51,6 +51,6 @@
 那会让已认证的复制摘要与磁盘不符。
 
 现算的这个数不写死在本文件里：它就是顶层入口的数字段键 `crlf_tracked_files`
-（口径：排除 `docs/history/`、`docs/authority-202610/`、随包资源与 `vendor/`），
+（口径：排除随包资源与 `vendor/`），
 由 `scripts/check_project_current.py --check` 每次重算。新写的文件一律 LF；
 **CRLF 文件数只许变少、不许变多**——变多说明有新文件写在了这条边界的错误一侧。

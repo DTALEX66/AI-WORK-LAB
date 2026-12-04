@@ -16,126 +16,154 @@
         "line_text": "\"description\": \"唯一权威设计项目状态（DL-V2 P1-A）。设计过程保存为显式状态而非聊天消息；每次修改产生 State N -> command/decision -> State N+1 -> quality evaluation。\",",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_EXCLUDED_CAPABILITY",
+      "decided_at": "2026-12-03",
+      "reason": "旧 DESIGN-LAB 的包导出文件仅重导出项目状态、命令与模式，融合运行层无该旧导入入口消费者。旧导入路径作为历史兼容范围留存；三个运行行为来源仍分别待决。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "design-lab/core/commands.py",
       "source_sha256": "5806e452a11ad8d02bd9a1b72c67128cc6ab81cd7d8de3e6a368604ae4d25f52",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "packages/contracts/schemas-design/design-command.schema.json::#对设计对象的显式命令",
+      "authority": "domains/design/design_lab/design_commands.py::validate_handoff_commands",
       "cite_check": {
-        "path": "packages/contracts/schemas-design/design-command.schema.json",
-        "fragment": "对设计对象的显式命令",
+        "path": "domains/design/design_lab/design_commands.py",
+        "symbol": "validate_handoff_commands",
         "path_exists": true,
-        "anchor_found": true,
-        "line_text": "\"description\": \"对设计对象的显式命令：领域要求 capability，runtime 决定由哪个 adapter 执行（capability-based，不绑定具体工具/模型）。\",",
-        "matches": 1
+        "symbol_defined": true,
+        "line_text": "top-level definition validate_handoff_commands"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "原能力命令验证由融合交接创建入口承接。保留已知能力校验、项目归属与合同字段约束。命令随任务包绑定和导出，经接口与浏览器实测。旧模块和新入口均不直接执行外部工具。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "design-lab/core/project_state.py",
       "source_sha256": "90dbbd3ee2a97e2363054a60ed963f2594214257a76fe73bb9b6238ff021a1c3",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "packages/contracts/schemas-design/design-project-state.schema.json::#唯一权威设计项目状态",
+      "authority": "backend/v1.py::#def _v1_update_design_state(",
       "cite_check": {
-        "path": "packages/contracts/schemas-design/design-project-state.schema.json",
-        "fragment": "唯一权威设计项目状态",
+        "path": "backend/v1.py",
+        "fragment": "def _v1_update_design_state(",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "\"description\": \"唯一权威设计项目状态（DL-V2 P1-A）。设计过程保存为显式状态而非聊天消息；每次修改产生 State N -> command/decision -> State N+1 -> quality evaluation。\",",
+        "line_text": "def _v1_update_design_state(self, handler, match):",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "统一项目阶段入口保留阶段图、合法回退、历史及对象修订，以 SQLite 保存并拒绝过期写入。任务可以校验导入快照，并默认固定项目当前阶段。覆盖旧阶段与对象机制，模式控制和质量判定由各自入口承担。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "design-lab/core/providers.py",
       "source_sha256": "083af62dd68a6faeb180d26fe3d26a72e4f219fc885ac00833f840fee837dbf9",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "domains/design/design_lab/creative/generative/workflow_provider.py::provider_declaration",
+      "authority": "domains/design/design_lab/creative/generative/workflow_provider.py::validate_registry_entry",
       "cite_check": {
         "path": "domains/design/design_lab/creative/generative/workflow_provider.py",
-        "symbol": "provider_declaration",
+        "symbol": "validate_registry_entry",
         "path_exists": true,
         "symbol_defined": true,
-        "line_text": "top-level definition provider_declaration"
+        "line_text": "top-level definition validate_registry_entry"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "现行 Provider 声明出口接替旧 SPI 的声明检查，验证 Schema 版本、非空能力列表、发布方能力白名单和逻辑端点，拒绝绝对路径及遍历引用。实际 ComfyUI 主机执行仍按分期另验。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "design-lab/core/quality_gate.py",
       "source_sha256": "1c35a5b22dcd76ecccdcb670f94015fb0afaeeaca1461e8ad5670267552d2827",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "packages/contracts/schemas-design/quality-gate.schema.json::#质量门禁：分层评分",
+      "authority": "domains/design/design_lab/assurance/quality_scoring.py::evaluate",
       "cite_check": {
-        "path": "packages/contracts/schemas-design/quality-gate.schema.json",
-        "fragment": "质量门禁：分层评分",
+        "path": "domains/design/design_lab/assurance/quality_scoring.py",
+        "symbol": "evaluate",
         "path_exists": true,
-        "anchor_found": true,
-        "line_text": "\"description\": \"质量门禁：分层评分与 hard blockers 独立；blocker 不可被加权平均覆盖（DL-V2 P1-E）。\",",
-        "matches": 1
+        "symbol_defined": true,
+        "line_text": "top-level definition evaluate"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "融合仓离线评分入口接替旧纯评分器，按总分、分项下限及独立硬阻断作出决定。Schema 输入更严格；仓内回归验证高分遇阻断、单项低分及加权阈值。该裁决覆盖评分器去向，工作台与专业签字的接线另行验收。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "design-lab/core/user_modes.py",
       "source_sha256": "bcf00d9267257124db1b7a8d1b04ee76e58c647c8b922fda5f95d81bbcadcfdb",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "packages/contracts/schemas-design/user-modes.schema.json::#\"guided\", \"copilot\", \"director\", \"method\", \"production\"",
+      "authority": "backend/core/design_modes.py::stage_approval_subject",
       "cite_check": {
-        "path": "packages/contracts/schemas-design/user-modes.schema.json",
-        "fragment": "\"guided\", \"copilot\", \"director\", \"method\", \"production\"",
+        "path": "backend/core/design_modes.py",
+        "symbol": "stage_approval_subject",
         "path_exists": true,
-        "anchor_found": true,
-        "line_text": "\"id\": {\"enum\": [\"guided\", \"copilot\", \"director\", \"method\", \"production\"]},",
-        "matches": 1
+        "symbol_defined": true,
+        "line_text": "top-level definition stage_approval_subject"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "五种模式表保留披露度、控制度、自动核验与签字节点；工作台应用披露度，项目阶段按模式验证本机签字，返回版本按固定模式运行技术核验。当前控制度为模式说明，权限由原有访问控制及签字门承担。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "design-lab/scripts/effective_evidence.py",
       "source_sha256": "4e2f787e6786d8a32a0a05f7ca22a54726698254edca788be9cee826ff509322",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "domains/design/design_lab/readiness/__init__.py::#Module boundary:",
+      "authority": "domains/design/design_lab/readiness/capability_evidence.py::assess",
       "cite_check": {
-        "path": "domains/design/design_lab/readiness/__init__.py",
-        "fragment": "Module boundary:",
+        "path": "domains/design/design_lab/readiness/capability_evidence.py",
+        "symbol": "assess",
         "path_exists": true,
-        "anchor_found": true,
-        "line_text": "Module boundary: this package answers \"what is *claimed*, what is *recorded*, and",
-        "matches": 1
+        "symbol_defined": true,
+        "line_text": "top-level definition assess"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环",
+      "reason": "融合只读能力目录保留历史等级，以经复验的现行任务收据计算有效等级与门槛。旧提交、需要重验的运行证据和跨任务引用不能越级；独立验证的结构收据仍可支持 E1。未接入融合证据绑定时据实显示 E0。旧索引与脚本保留历史追溯，来源裁决不等于宿主、交付或真实业务验收。见审计 §15.81–15.82。"
     },
     {
       "repo": "design",
       "path": "design-lab/scripts/resolve_open_design_locator.py",
       "source_sha256": "714635d38a35455243cb27bc1c925a05a652e62f925a9c9ad29284eeebce74e4",
       "proposed_category": "UNREGISTERED_DEV_TOOLING",
-      "authority": "migration/source-coverage-design.csv::#design,design-lab/scripts/resolve_open_design_locator.py",
+      "authority": "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（design · design-lab/scripts/resolve_open_design_locator.py）",
       "cite_check": {
-        "path": "migration/source-coverage-design.csv",
-        "fragment": "design,design-lab/scripts/resolve_open_design_locator.py",
+        "path": "docs/CODEX-AUDIT-ENTRY.md",
+        "fragment": "开发工具裁决已保留（design · design-lab/scripts/resolve_open_design_locator.py）",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "design,design-lab/scripts/resolve_open_design_locator.py,NO,,OWNER_DECISION_PENDING,,,,NONE（无现成权威覆盖此行）→ scripts/build_source_coverage.py::adjudicate_unregistere",
+        "line_text": "- 开发工具裁决已保留（design · design-lab/scripts/resolve_open_design_locator.py）。原判为开发工具，范围为历史迁移与开发取证，未纳入产品运行面。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
@@ -151,8 +179,12 @@
         "line_text": "| 迁移脚本与台账 | `tests/unified/test_v07_migration.py` + `scripts/migrate_sources.py --plan`（`unmanaged` 必须为 0） |",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
@@ -167,42 +199,54 @@
         "symbol_defined": true,
         "line_text": "top-level definition archive_ledger"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "scripts/collect_design_capability_candidates.py",
       "source_sha256": "fd028ec4b990a1373dd2c4a899831f22dcb2174f4845d443563df2154790ad5c",
       "proposed_category": "UNREGISTERED_DEV_TOOLING",
-      "authority": "migration/source-coverage-design.csv::#design,scripts/collect_design_capability_candidates.py",
+      "authority": "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（design · scripts/collect_design_capability_candidates.py）",
       "cite_check": {
-        "path": "migration/source-coverage-design.csv",
-        "fragment": "design,scripts/collect_design_capability_candidates.py",
+        "path": "docs/CODEX-AUDIT-ENTRY.md",
+        "fragment": "开发工具裁决已保留（design · scripts/collect_design_capability_candidates.py）",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "design,scripts/collect_design_capability_candidates.py,NO,,OWNER_DECISION_PENDING,,,,NONE（无现成权威覆盖此行）→ scripts/build_source_coverage.py::adjudicate_unregistered,",
+        "line_text": "- 开发工具裁决已保留（design · scripts/collect_design_capability_candidates.py）。原判为开发工具，范围为历史迁移与开发取证，未纳入产品运行面。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
       "path": "scripts/deepseek_test_gate_report.py",
       "source_sha256": "0cd1e3582e28c683213148fcdf718718a5ac80682a83fb83bbdc40e32c247331",
       "proposed_category": "UNREGISTERED_DEV_TOOLING",
-      "authority": "migration/source-coverage-design.csv::#design,scripts/deepseek_test_gate_report.py",
+      "authority": "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（design · scripts/deepseek_test_gate_report.py）",
       "cite_check": {
-        "path": "migration/source-coverage-design.csv",
-        "fragment": "design,scripts/deepseek_test_gate_report.py",
+        "path": "docs/CODEX-AUDIT-ENTRY.md",
+        "fragment": "开发工具裁决已保留（design · scripts/deepseek_test_gate_report.py）",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "design,scripts/deepseek_test_gate_report.py,NO,,OWNER_DECISION_PENDING,,,,NONE（无现成权威覆盖此行）→ scripts/build_source_coverage.py::adjudicate_unregistered,0cd1e3582e2",
+        "line_text": "- 开发工具裁决已保留（design · scripts/deepseek_test_gate_report.py）。原判为开发工具，范围为历史迁移与开发取证，未纳入产品运行面。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
@@ -218,8 +262,12 @@
         "line_text": "- **数字不手抄。** 登记表由生成器现算；改完内容就重跑对应 `scripts/build_*.py`，",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "design",
@@ -235,42 +283,53 @@
         "line_text": "| **任何一次删改测试** | `scripts/build_test_census.py --check` 必须 rc=0；确属有意减少才 `--allow` 重生成清单 |",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
       "path": "apps/observer/scripts/u19_webview_e2e.py",
       "source_sha256": "d3e5d06728e9112e88a3da0425fe561af71fd7bcf64b11892cbb172eed442afd",
       "proposed_category": "UNREGISTERED_DEV_TOOLING",
-      "authority": "migration/source-coverage-work.csv::#work,apps/observer/scripts/u19_webview_e2e.py",
+      "authority": "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（work · apps/observer/scripts/u19_webview_e2e.py）",
       "cite_check": {
-        "path": "migration/source-coverage-work.csv",
-        "fragment": "work,apps/observer/scripts/u19_webview_e2e.py",
+        "path": "docs/CODEX-AUDIT-ENTRY.md",
+        "fragment": "开发工具裁决已保留（work · apps/observer/scripts/u19_webview_e2e.py）",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "work,apps/observer/scripts/u19_webview_e2e.py,NO,,OWNER_DECISION_PENDING,,,,NONE（无现成权威覆盖此行）→ scripts/build_source_coverage.py::adjudicate_unregistered,d3e5d0672",
+        "line_text": "- 开发工具裁决已保留（work · apps/observer/scripts/u19_webview_e2e.py）。原判为开发工具，范围为历史迁移与开发取证，未纳入产品运行面。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
       "path": "apps/observer/scripts/usage_rollup.py",
       "source_sha256": "3a5ea70fc77d8edde87059e8b13cd6f99c176243b9745408f00ef8aa938b0c9e",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "domains/work/workflow_core/canonical_store.py::#def projection(self)",
+      "authority": "backend/core/observer_usage_pricing.py::project_usage_pricing",
       "cite_check": {
-        "path": "domains/work/workflow_core/canonical_store.py",
-        "fragment": "def projection(self)",
+        "path": "backend/core/observer_usage_pricing.py",
+        "symbol": "project_usage_pricing",
         "path_exists": true,
-        "anchor_found": true,
-        "line_text": "def projection(self) -> dict[str, Any]:",
-        "matches": 1
+        "symbol_defined": true,
+        "line_text": "top-level definition project_usage_pricing"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环",
+      "reason": "融合仓权威账本使用稳定样本 ID 重建分项目、提供方与模型汇总，保留输入、输出、缓存读写、延迟、实测覆盖及零值。过期报价、订阅和证据不足分别呈现，币种不混加，估价与已对账费用分开。现行只读 API 替代旧事件字典与 USD 合计。定向采集和 HTTP、旧库升级、Chromium 结果见审计 §15.75–15.76。"
     },
     {
       "repo": "work",
@@ -286,73 +345,92 @@
         "line_text": "| 云构建 / 远程 CI / 远程部署 / 发布 | **禁止**（§6 的首次上传不含云 CI 触发、部署或发布） |",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_EXCLUDED_CAPABILITY",
+      "decided_at": "2026-12-03",
+      "reason": "旧 Observer 编译产物收据与发布二进制绑定；本批交付范围为本机融合工作台，远程构建和发布仍按独立分期。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
       "path": "apps/observer/src/observer_evidence.py",
       "source_sha256": "e4f940b2316a352d0ca2d495548ef7599364a5a981adc0417d90d6d7411a9875",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "domains/work/control/evidence_range_reader.py::name_is_sensitive",
+      "authority": "backend/core/observer_evidence.py::project_envelope",
       "cite_check": {
-        "path": "domains/work/control/evidence_range_reader.py",
-        "symbol": "name_is_sensitive",
+        "path": "backend/core/observer_evidence.py",
+        "symbol": "project_envelope",
         "path_exists": true,
         "symbol_defined": true,
-        "line_text": "top-level definition name_is_sensitive"
+        "line_text": "top-level definition project_envelope"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环",
+      "reason": "保留证据转换的现行职责：用量和延迟经本地采集与权威投影，封套经环回读回、整文件摘要、schema 和引用边界校验，敏感来源记录拒绝且诊断不回原文。旧 otel-openinference-fixture 转换器只用于合成摘要，退役旧事件形状和夹具身份；本裁决不形成真实 OpenTelemetry 连接资格。见审计 §15.76–15.78。"
     },
     {
       "repo": "work",
       "path": "apps/observer/src/observer_runtime.py",
       "source_sha256": "d6996be9f296f06452c882dc9e69a601656484bdd6ec48b470f6f299aecdb667",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "docs/CODEX-AUDIT-ENTRY.md::#| F09 Observer 独立入口靠偶然导入顺序 |",
+      "authority": "domains/work/control/sidecar.py::create_server",
       "cite_check": {
-        "path": "docs/CODEX-AUDIT-ENTRY.md",
-        "fragment": "| F09 Observer 独立入口靠偶然导入顺序 |",
+        "path": "domains/work/control/sidecar.py",
+        "symbol": "create_server",
         "path_exists": true,
-        "anchor_found": true,
-        "line_text": "| F09 Observer 独立入口靠偶然导入顺序 | 干净进程 import 失败；统一服务未挂任何 WORK 消费面 | 包内相对导入修好；Observer/Control 经同一内核挂载且复用同一 CanonicalStore（不建第二账本） | `GET /api/work/surface-map`、同上 F",
-        "matches": 1
+        "symbol_defined": true,
+        "line_text": "top-level definition create_server"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环",
+      "reason": "以权威账本、统一只读入口和独立 sidecar 替代旧内存事件运行时。开发实测验证独立进程启动、初始快照、权威写入后的连续观察、同进程回放、重启时明确要求重同步、拒绝写入。统一入口保留有限快照。旧内存事件与历史仪表盘形状退役，守住工作台实际观察覆盖。见审计 §15.79–15.80。"
     },
     {
       "repo": "work",
       "path": "apps/observer/src/observer_state_classification.py",
       "source_sha256": "d5c034a11357feb36e24a452375beaba9804190e05a795636a1cdc987c8b6009",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "domains/work/control/sse_hub.py::LIVE",
+      "authority": "backend/core/observer_activity.py::project_client_activity",
       "cite_check": {
-        "path": "domains/work/control/sse_hub.py",
-        "symbol": "LIVE",
+        "path": "backend/core/observer_activity.py",
+        "symbol": "project_client_activity",
         "path_exists": true,
         "symbol_defined": true,
-        "line_text": "top-level definition LIVE"
+        "line_text": "top-level definition project_client_activity"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "统一只读投影依据已获准项目和适配器观察能力、权威执行记录、来源质量及心跳进行五态分类。已确认零与未知严格分离；计数仅覆盖权威库中的已观察执行。定向 HTTP 与 Chromium 实测使用测试执行，不代表真实客户端持续采集。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
       "path": "apps/observer/src/observer_store.py",
       "source_sha256": "1f9ed34e6b7d14060cff840947103399f9ac679cbb07c269fefd169108972416",
       "proposed_category": "UNREGISTERED_TARGET_PATH_PRESENT",
-      "authority": "domains/work/workflow_core/canonical_store.py::CanonicalStore",
+      "authority": "backend/core/work_surfaces.py::observer_snapshot",
       "cite_check": {
-        "path": "domains/work/workflow_core/canonical_store.py",
-        "symbol": "CanonicalStore",
+        "path": "backend/core/work_surfaces.py",
+        "symbol": "observer_snapshot",
         "path_exists": true,
         "symbol_defined": true,
-        "line_text": "top-level definition CanonicalStore"
+        "line_text": "top-level definition observer_snapshot"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_TARGET_PATH_PRESENT",
+      "decided_at": "2026-12-03",
+      "reason": "统一入口在 Workflow 权威库上复用 composition_root 生成 v3 快照。写入动词返回 OBSERVER_IS_READ_ONLY；投影、快照及拒绝登记有定向实测。旧 .hermes 文件地址仅用于旧部署。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -365,11 +443,15 @@
         "fragment": "Client USER_GLOBAL desired state",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "\"note\": \"Client USER_GLOBAL desired state (rules/skills/plugins/workflow-policy) MANAGE with apply_supported=false. DESIGN-LAB design domain OUT OF SCOPE. No st",
+        "line_text": "\"note\": \"Client USER_GLOBAL desired state (rules/skills/plugins/workflow-policy) MANAGE with apply_supported=false. AIWORKLAB design execution is outside this c",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_EXCLUDED_CAPABILITY",
+      "decided_at": "2026-12-03",
+      "reason": "旧三项目边界中的 Open Design 全局客户端管理；本批保留适配登记，跨项目全局管理按外部集成范围处理。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -385,8 +467,12 @@
         "line_text": "| AAOS、ASTRYN | 不在写入范围 |",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_EXCLUDED_CAPABILITY",
+      "decided_at": "2026-12-03",
+      "reason": "旧契约围绕 AAOS 候选提升与查询；当前批次保持跨仓只读边界，提升运行由对应集成阶段处理。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -401,8 +487,12 @@
         "symbol_defined": true,
         "line_text": "top-level definition main"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧脚本逐字节绑定 Observer dist 的 HTML 与动态资源供 CDP 测量追溯，属于旧界面构建审计工具。融合工作台的单文件 Vite 可重建性有独立守卫；不据此声称替代旧版多资产渲染收据。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -417,42 +507,54 @@
         "symbol_defined": true,
         "line_text": "top-level definition requirement_claims"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "仅量测旧 150×480 HUD 壳的浏览器几何，作为历史验证工具留存。当前桌面和 HUD 缺口仍按能力表记录。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
       "path": "scripts/audit/text_legibility_via_cdp.py",
       "source_sha256": "01695440ea757e61e8177f1bdfa51b89bec2f3d737b4e7f994373f3025b522b8",
       "proposed_category": "UNREGISTERED_DEV_TOOLING",
-      "authority": "migration/source-coverage-work.csv::#work,scripts/audit/text_legibility_via_cdp.py",
+      "authority": "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（work · scripts/audit/text_legibility_via_cdp.py）",
       "cite_check": {
-        "path": "migration/source-coverage-work.csv",
-        "fragment": "work,scripts/audit/text_legibility_via_cdp.py",
+        "path": "docs/CODEX-AUDIT-ENTRY.md",
+        "fragment": "开发工具裁决已保留（work · scripts/audit/text_legibility_via_cdp.py）",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "work,scripts/audit/text_legibility_via_cdp.py,NO,,OWNER_DECISION_PENDING,,,,NONE（无现成权威覆盖此行）→ scripts/build_source_coverage.py::adjudicate_unregistered,01695440e",
+        "line_text": "- 开发工具裁决已保留（work · scripts/audit/text_legibility_via_cdp.py）。原判为开发工具，范围为历史迁移与开发取证，未纳入产品运行面。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
       "path": "scripts/audit/topbar_geometry_via_cdp.py",
       "source_sha256": "02a3ce08812dbfa6ce7aea85a0acb01f60e389eea325c0922d2675e3d136f976",
       "proposed_category": "UNREGISTERED_DEV_TOOLING",
-      "authority": "migration/source-coverage-work.csv::#work,scripts/audit/topbar_geometry_via_cdp.py",
+      "authority": "docs/CODEX-AUDIT-ENTRY.md::#开发工具裁决已保留（work · scripts/audit/topbar_geometry_via_cdp.py）",
       "cite_check": {
-        "path": "migration/source-coverage-work.csv",
-        "fragment": "work,scripts/audit/topbar_geometry_via_cdp.py",
+        "path": "docs/CODEX-AUDIT-ENTRY.md",
+        "fragment": "开发工具裁决已保留（work · scripts/audit/topbar_geometry_via_cdp.py）",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "work,scripts/audit/topbar_geometry_via_cdp.py,NO,,OWNER_DECISION_PENDING,,,,NONE（无现成权威覆盖此行）→ scripts/build_source_coverage.py::adjudicate_unregistered,02a3ce088",
+        "line_text": "- 开发工具裁决已保留（work · scripts/audit/topbar_geometry_via_cdp.py）。原判为开发工具，范围为历史迁移与开发取证，未纳入产品运行面。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -465,11 +567,15 @@
         "fragment": "与两个原仓的切割已完成",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "- **与两个原仓的切割已完成，且这一轮起由单一开关可复验**：运行面与测试面（`backend/`、`domains/`、`packages/`、",
+        "line_text": "1. **独立交付核验。** 与两个原仓的切割已完成。当前应用启动、工作台重建、安装包及项目内索引的复验证据见审计 §15.111–§15.117。清理后的正式候选以 Git 当前状态和对应的全量收据核对。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -482,11 +588,15 @@
         "fragment": "与两个原仓的切割已完成",
         "path_exists": true,
         "anchor_found": true,
-        "line_text": "- **与两个原仓的切割已完成，且这一轮起由单一开关可复验**：运行面与测试面（`backend/`、`domains/`、`packages/`、",
+        "line_text": "1. **独立交付核验。** 与两个原仓的切割已完成。当前应用启动、工作台重建、安装包及项目内索引的复验证据见审计 §15.111–§15.117。清理后的正式候选以 Git 当前状态和对应的全量收据核对。",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -501,8 +611,12 @@
         "symbol_defined": true,
         "line_text": "top-level definition OUT_OF_SCOPE_RULES"
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "针对旧本地临时树和只读 Git 对象的单次清理脚本，随历史归档保留；本次 ACL 拒绝另有具名阻断。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -518,8 +632,12 @@
         "line_text": "- **数字不手抄。** 登记表由生成器现算；改完内容就重跑对应 `scripts/build_*.py`，",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_DEV_TOOLING",
+      "decided_at": "2026-12-03",
+      "reason": "旧仓定位、开发验证、治理报告或一次性维护用途；保留原件和归档证据。具体职责见受托裁定工作单。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     },
     {
       "repo": "work",
@@ -535,14 +653,18 @@
         "line_text": "（Qoder 用户配置目录里那份 `agents.md` 的 UNIVERSAL_AGENT_CORE），也不覆盖",
         "matches": 1
       },
-      "decided_by": null,
-      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判"
+      "decided_by": "Codex（项目 owner 明确授权代为裁定）",
+      "note": "执行人提议 + 出处按锚现查（符号/片段锚，不靠行号）；锚找到唯一一行不等于语义等价，那一步由具名真人判",
+      "category": "UNREGISTERED_EXCLUDED_CAPABILITY",
+      "decided_at": "2026-12-03",
+      "reason": "旧规则快照渲染器用于部署其他客户端，当前项目以 AGENTS.md 的用户级规则为入口，客户端规则部署按独立范围。",
+      "authorization": "全都你来裁定决定 我只要项目结果闭环"
     }
   ],
   "counts": {
     "rows": 32,
     "unresolved_cites": 0,
-    "decided": 0
+    "decided": 32
   },
   "unresolved_cites": []
 }

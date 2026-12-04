@@ -34,137 +34,15 @@ import pytest
 
 TARGET_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TARGET_ROOT / "scripts"))
-import source_roots  # noqa: E402  the one place roots outside this checkout are resolved
 #: venv 解释器的布局是平台的，不是机器的：Windows 是 Scripts/python.exe，POSIX 是 bin/python（审计 N05）。
 VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
-WORK_SOURCE = source_roots.work_root()
-DESIGN_SOURCE = source_roots.design_root()
 BRIDGE_PACKAGED = (TARGET_ROOT / "domains" / "design" / "design_lab" / "resources"
                    / "adobe" / "photoshop-native-assemble.jsx")
 BRIDGE_SOURCE_OF_TRUTH = (TARGET_ROOT / "integrations" / "hosts" / "adobe"
                           / "photoshop-reconstruction" / "legacy-assemble.jsx")
-#: owner 2026-11-01 规则的唯一归档台账：覆盖登记表的 archive_* 三列逐行现算自它。
-ARCHIVE_LEDGER = (TARGET_ROOT / "docs" / "history" / "sources-20261101" / "MANIFEST.csv")
-
-#: Classes that would mean the register did not actually decide anything.
-UNEXPLAINED = {"", "SOURCE_UNREGISTERED", "COPIED_MISSING_IN_TARGET"}
-
-#: The rows the adjudication ladder genuinely could not decide, enumerated by path.
-#: This used to be 226 rows sharing one template reason and a guard test that only
-#: looked for the literal word "owner" — that cannot fail, so it was not a check.
-#: A row may join this set only by a deliberate edit here, and a row that leaves it
-#: must be picked up by an authority-backed class instead.
-PENDING_OWNER_DECISIONS = {
-    "work": frozenset({
-        "apps/observer/scripts/u19_webview_e2e.py",
-        "apps/observer/scripts/usage_rollup.py",
-        "apps/observer/scripts/write_artifact_receipt.py",
-        "apps/observer/src/observer_evidence.py",
-        "apps/observer/src/observer_runtime.py",
-        "apps/observer/src/observer_state_classification.py",
-        "apps/observer/src/observer_store.py",
-        "integrations/archeaxis/contracts/open_design_client_seam.py",
-        "integrations/archeaxis/contracts/promotion_contract.py",
-        "scripts/audit/bundle_provenance.py",
-        "scripts/audit/hud_strip_geometry_via_cdp.py",
-        "scripts/audit/text_legibility_via_cdp.py",
-        "scripts/audit/topbar_geometry_via_cdp.py",
-        "scripts/maintenance/absorb_local_assets.py",
-        "scripts/maintenance/converge_u02_runtime_paths.py",
-        "scripts/maintenance/finish_tmp_tree_cleanup.py",
-        "scripts/maintenance/record_documentation_drifts.py",
-        "services/policy/universal_agent_core.py",
-    }),
-    "design": frozenset({
-        "design-lab/core/__init__.py",
-        "design-lab/core/commands.py",
-        "design-lab/core/project_state.py",
-        "design-lab/core/providers.py",
-        "design-lab/core/quality_gate.py",
-        "design-lab/core/user_modes.py",
-        "design-lab/scripts/effective_evidence.py",
-        "design-lab/scripts/resolve_open_design_locator.py",
-        "scripts/amend_source_lock_presence.py",
-        "scripts/archive_records.py",
-        "scripts/collect_design_capability_candidates.py",
-        "scripts/deepseek_test_gate_report.py",
-        "scripts/generate_current_reports.py",
-        "scripts/run_python_tests.py",
-    }),
-}
-
-#: Classes that must each carry a resolvable ``file:line`` authority citation.
-ADJUDICATED_CLASSES = {"UNREGISTERED_TARGET_PATH_PRESENT", "UNREGISTERED_EXCLUDED_CAPABILITY",
-                       "UNREGISTERED_DEV_TOOLING"}
-_CITATION = re.compile(r"^(.+?):(\d+)$")
-
-
 def _read(csv_path: Path) -> list[dict]:
     with csv_path.open(encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
-
-
-def _ledger_rows() -> list[dict]:
-    """The 2026-11-01 archive ledger as rows: one per coverage row, fan-out included."""
-    return _read(ARCHIVE_LEDGER)
-
-
-def _ledger_index() -> dict:
-    """The same ledger keyed by (repo, path), read independently of the builder.
-
-    Read here rather than taken from the builder so the register and the ledger are
-    compared by two separate readers of the same file: a builder that quietly invented
-    its own ledger would still have to match these rows. Two verdicts for one source
-    file are a refusal, not a last-write-wins.
-    """
-    out = {}
-    for row in _ledger_rows():
-        key = (row["repo"], row["path"].replace("\\", "/"))
-        if key in out and out[key] != row:
-            pytest.fail("同一来源文件在台账里有两种去向：" + key[1])
-        out[key] = row
-    return out
-
-
-def _absent_source_note(roots: list[Path]) -> str | None:
-    """Name a read-only source root this machine does not have, or ``None`` if all are here.
-
-    Only the *root's* absence is a machine prerequisite. A root that exists still has to
-    agree byte for byte with the register, so naming the absence can never swallow the drift
-    these nodes exist to catch -- which is the difference between a skip and an excuse.
-    """
-    missing = [str(root) for root in roots if not root.is_dir()]
-    if not missing:
-        return None
-    named = {entry["name"]: entry["root"] for entry in source_roots.absent_roots()}
-    return ("the read-only source root(s) %s are not on this machine (%s); the registers "
-            "enumerate those trees, so this run cannot re-verify them here"
-            % (", ".join(missing), ", ".join(sorted(named))))
-
-
-def _coverage(tmp_path_factory) -> dict:
-    out = tmp_path_factory.mktemp("coverage") / "source-coverage.json"
-    completed = subprocess.run(
-        [VENV_PYTHON, "-B", "-X", "utf8",
-         str(TARGET_ROOT / "scripts" / "build_source_coverage.py"),
-         "--json-out", str(out)],
-        cwd=str(TARGET_ROOT), capture_output=True, text=True, timeout=3000,
-        encoding="utf-8", errors="replace")
-    if completed.returncode == 3:
-        # The builder's designed answer to a missing source tree. It is a prerequisite of this
-        # machine, not a register defect -- and the refusal is checked by name, so an rc=3 for
-        # anything else still fails here instead of being excused.
-        payload = json.loads((completed.stdout.strip().splitlines() or ["{}"])[-1])
-        assert payload.get("error") == "SOURCE_REPO_ABSENT", payload
-        pytest.skip("build_source_coverage refused with SOURCE_REPO_ABSENT: %s"
-                    % ", ".join(entry["root"] for entry in payload["absent"]))
-    assert completed.returncode == 0, completed.stderr[-2000:]
-    return json.loads(out.read_text(encoding="utf-8"))
-
-
-@pytest.fixture(scope="module")
-def coverage(tmp_path_factory) -> dict:
-    return _coverage(tmp_path_factory)
 
 
 _COVERAGE_MODULE = None
@@ -354,180 +232,113 @@ def test_a_code_needle_mentioned_in_prose_above_the_statement_cites_the_statemen
     finally:
         module.REPO_ROOT = original
 
-def test_coverage_register_accounts_for_every_source_file(coverage):
-    note = _absent_source_note([WORK_SOURCE, DESIGN_SOURCE])
-    if note:
-        pytest.skip(note)
-    for label, repo in (("work", WORK_SOURCE), ("design", DESIGN_SOURCE)):
-        document = coverage["repos"][label]
-        listed = subprocess.check_output(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-            cwd=str(repo)).decode("utf-8").split("\0")
-        files = sorted(x for x in set(listed) if x
-                       and not {".mimosa", "__pycache__", ".pytest_cache", ".venv",
-                                "node_modules"} & set(Path(x).parts)
-                       and (repo / x).is_file())
-        rows = _read(TARGET_ROOT / ("migration/source-coverage-" + label + ".csv"))
-        # 登记人群 = 来源工作树 ∪ 台账点名的来源路径。台账是永久记录，工作树只是某一个分支的检出，
-        # 只比工作树就会漏掉"分支头有、检出没展开"的文件——那一行曾经静静少掉一个来源文件。
-        ledger_paths = {entry["path"] for entry in _ledger_rows() if entry["repo"] == label}
-        assert sorted({row["path"] for row in rows}) == sorted(set(files) | ledger_paths), (
-            label + "：登记表人群不等于「工作树 ∪ 台账」，要么漏了盘上的文件，要么丢了台账点名的文件")
-        assert document["reconciles"] is True, document["class_counts"]
-        assert sum(document["class_counts"].values()) == document["rows"], label
-
-
-def test_coverage_register_leaves_no_row_undecided(coverage):
-    """"无未解释遗漏" as a falsifiable claim, not a substring match.
-
-    The clause V01 checks has two halves. The first is that no row sits in a class
-    that means "we did not look". The second, added on 2026-10-31, is that the
-    remaining undecided population equals an enumerated set: 226 rows carrying one
-    template reason passed the old assertion because that reason contained the
-    literal word "owner", which is not a decision and was not a check.
-    """
-    for label in ("work", "design"):
-        rows = _read(TARGET_ROOT / ("migration/source-coverage-" + label + ".csv"))
-        for row in rows:
-            assert row["class"], row
-            assert row.get("reason") or row["class"].startswith("COPIED_VERIFIED"), row
-            assert row["class"] not in UNEXPLAINED, row
-            if row["class"] in ADJUDICATED_CLASSES:
-                cites = [c.strip() for c in re.split(r";| → ", row.get("authority", ""))]
-                assert cites and cites != [""], row
-                for cite in cites:
-                    ok, why = _coverage_module().resolve_authority_cite(cite)
-                    assert ok, (row["class"], cite, why)
-
-        pending = [row for row in rows if row["class"] == "OWNER_DECISION_PENDING"]
-        assert frozenset(row["path"] for row in pending) == PENDING_OWNER_DECISIONS[label], (
-            label, sorted(frozenset(row["path"] for row in pending)
-                          - PENDING_OWNER_DECISIONS[label]),
-            sorted(PENDING_OWNER_DECISIONS[label]
-                   - frozenset(row["path"] for row in pending)))
-        assert len(pending) == len(PENDING_OWNER_DECISIONS[label]), label
-        assert pending and all(row["path"].endswith(".py") for row in pending)
-        # one row, one justification: no shared template may cover the population
-        reasons = [row["reason"] for row in pending]
-        assert len(set(reasons)) == len(reasons), [
-            reason for reason in set(reasons) if reasons.count(reason) > 1][:3]
-        for row in pending:
-            assert row["reason"].count("待 owner 判定") == 1, row
-            # the justification names this row's own bytes, not the class it fell into
-            assert row["reason"].startswith("待 owner 判定（本行字节 "
-                                            + row["source_sha256"][:12] + "）"), row
-            assert "NONE（无现成权威覆盖此行）" in row["authority"], row
-            # the half after the arrow is a citation like any other, and the pending population is
-            # exactly the rows the loop above does not reach -- so until now an unresolvable anchor
-            # on a pending row would have stayed invisible. The joiner in this template carries no
-            # leading space, which is why the split cannot assume one; the resolver's own refusal of
-            # a missing name is planted in the anchor node, and this consumes that same function.
-            cite = re.split(r";|\s*→\s*", row["authority"])[-1].strip()
-            ok, why = _coverage_module().resolve_authority_cite(cite)
-            assert ok, (row["path"], cite, why)
-        adjudicated = [row for row in rows if row["class"] in ADJUDICATED_CLASSES]
-        assert adjudicated, label
-        # the register must say which population it adjudicated, per repo
-        document = coverage["repos"][label]
-        assert document["adjudicated_by_authority_count"] == len(adjudicated), label
-        assert sorted(document["adjudicated_by_authority"]) == sorted(
-            row["path"] for row in adjudicated), label
-        assert document["pending_reason_duplicates"] == {}, document["pending_reason_duplicates"]
-        assert document["pending_owner_decision_count"] == len(pending), label
-
-
-def test_archive_disposition_enumeration_equals_every_published_value(coverage):
-    """owner 2026-11-01 规则的去向列：声明词表与实际行值的双向差集必须都是空集。
-
-    三列 ``archive_*`` 由 ``docs/history/sources-20261101/MANIFEST.csv`` 现算，不是第二份
-    归档台账。这里同时钉住四件事：每个来源文件都有一个非空去向（"每个来源文件都有一行去向"
-    这条不变式不因规则而缩水）、行值全在词表内、词表里没有失效项、以及台账人群与登记表
-    人群双向相等。行数不写死在本文件里：它等于台账该仓的行数，来源树一旦移动，红的是台账
-    过期而不是一个被手抄的数字。抽样复验的是位置真的持有该来源的字节，不是又一次自我声明。
-    """
+def test_coverage_register_accounts_for_every_source_file(tmp_path, monkeypatch):
+    """The enumerated population includes the checkout and ledger-only paths."""
     module = _coverage_module()
-    declared = set(module.ARCHIVE_DISPOSITIONS)
-    assert len(declared) == len(module.ARCHIVE_DISPOSITIONS), "词表里有重复项"
-    ledger = _ledger_index()
-    rows_by_repo = collections.Counter(entry["repo"] for entry in _ledger_rows())
-    actual = set()
-    for label in ("work", "design"):
-        rows = _read(TARGET_ROOT / ("migration/source-coverage-" + label + ".csv"))
-        ledger_paths = {path for (repo, path) in ledger if repo == label}
-        assert len(rows) == rows_by_repo[label], (
-            label + "：登记表的行数与台账的行数不再是同一个人群（"
-            + str(len(rows)) + " vs " + str(rows_by_repo[label]) + "）")
-        assert {row["path"] for row in rows} == ledger_paths, label
-        assert all({"archive_disposition", "archive_target", "archive_evidence"}
-                   <= set(row) for row in rows), label + "：三列必须都已发布"
-        blank = [row["path"] for row in rows if not row["archive_disposition"]]
-        assert blank == [], (label + "：这些来源文件在 owner 规则下没有去向：" + str(blank[:5]))
-        actual |= {row["archive_disposition"] for row in rows}
-        findings = module.archive_vocabulary_findings(rows)
-        assert findings == [], (label + "：" + " | ".join(findings[:3]))
-    assert actual - declared == set(), ("行值不在声明词表内：" + str(sorted(actual - declared)))
-    assert declared - actual == set(), ("词表声明了没有任何行使用的失效项："
-                                        + str(sorted(declared - actual)))
-    # 去向是"位置"，不是"能力已验证"：ARCHIVED_IN_REPO 的行仍由 class 说迁移事实
-    archived = [row for label in ("work", "design")
-                for row in _read(TARGET_ROOT / ("migration/source-coverage-" + label + ".csv"))
-                if row["archive_disposition"] == "ARCHIVED_IN_REPO"]
-    assert archived, "ARCHIVED_IN_REPO 一行都没有：词表已经失效"
-    for row in archived[::37]:
-        payload = module._read_bytes_any(TARGET_ROOT / row["archive_target"])
-        assert payload is not None, (row["path"], row["archive_target"])
-        assert hashlib.sha256(payload).hexdigest() == row["source_sha256"], (
-            "归档位置并不持有该来源的字节：" + row["archive_target"])
+    repo = tmp_path / "source"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "present.md").write_text("working-tree file", encoding="utf-8")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules/cache.js").write_text("dependency", encoding="utf-8")
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "preserved.md").write_bytes(b"ledger-only data")
+    monkeypatch.setattr(module, "REPO_ROOT", target)
+    ledger = {"branch-only.md": {"repo": "work", "target_rel": "preserved.md",
+                                "sha256": hashlib.sha256(b"ledger-only data").hexdigest()}}
+    document = module.build("work", repo, {}, {}, {}, {"reachable": ["backend.py"]}, ledger)
+    assert {row["path"] for row in document["rows"]} == {"present.md", "branch-only.md"}
+    assert document["enumerated_files"] == document["ledger_only_files"] == 1
+    assert document["reconciles"] and sum(document["class_counts"].values()) == 2
 
 
-def test_archive_dispositions_are_recomputed_from_the_ledger_not_remembered(coverage):
-    """每一行的处置都能由台账的 action 现算出来，且排除行的两种理由分得开。
-
-    台账把 5102 COPIED 与 300 DUPLICATED 记成两类 action；本表把它们归入同一个处置，因为
-    两者的字节都在本仓历史区（DUPLICATED 是同 SHA 去重后指回那份原件），上一项测试已逐行
-    复验其字节。EXCLUDED 则必须能按 reason 现算出「缓存与构建」和「截图照片」两族，否则
-    owner 后加的「截图照片去掉」在登记表里就消失了。台账里一旦出现 FAILED 或任何未登记的
-    action，本表拒绝发布——所以这里断言的是映射关系，不是某个记忆住的数字。
-    """
+def test_coverage_register_leaves_no_row_undecided(tmp_path, monkeypatch):
+    """A named decision covers the assessed bytes, and byte drift reopens the decision."""
     module = _coverage_module()
-    ledger = _ledger_index()
-    counts = collections.Counter()
-    excluded_families = collections.Counter()
-    for label in ("work", "design"):
-        for row in _read(TARGET_ROOT / ("migration/source-coverage-" + label + ".csv")):
-            entry = ledger[(label, row["path"])]
-            assert row["archive_disposition"] == module.ARCHIVE_ACTION_LABELS[entry["action"]], (
-                label, row["path"], entry["action"], row["archive_disposition"])
-            counts[row["archive_disposition"]] += 1
-            if row["archive_disposition"] == "EXCLUDED_BY_OWNER_RULE":
-                excluded_families[module._excluded_family(entry["reason"])] += 1
-                assert "owner 2026-11-01" in row["archive_evidence"], row
-                assert row["archive_target"] == "", row
-    expected = collections.Counter(
-        module.ARCHIVE_ACTION_LABELS[entry["action"]] for entry in _ledger_rows())
-    assert dict(counts) == dict(expected), (dict(counts), dict(expected))
-    assert set(excluded_families) == {"缓存与构建", "截图照片"}, dict(excluded_families)
-    summary = coverage["owner_rule_archive"]
-    rows_by_repo = collections.Counter(entry["repo"] for entry in _ledger_rows())
-    for label in ("work", "design"):
-        assert sum(summary["counts_by_repo"][label].values()) == rows_by_repo[label], label
-    assert summary["excluded_by_family"] == dict(excluded_families), summary
-    assert summary["ledger_actions"] == dict(collections.Counter(
-        entry["action"] for entry in _ledger_rows())), summary
-    assert set(summary["ledger_actions"]) <= set(module.ARCHIVE_ACTION_LABELS), summary
+    relative = "sample_component.py"
+    path = tmp_path / relative
+    path.write_bytes(b"def sample(): return 1\n")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(module, "owner_decisions", lambda: [{
+        "repo": "work", "path": relative, "source_sha256": digest,
+        "decided_by": "fixture reviewer", "category": "UNREGISTERED_DEV_TOOLING",
+        "authority": "fixture authority", "reason": "one local diagnostic",
+    }])
+    applied = module.adjudicate_unregistered("work", tmp_path, relative, {}, digest)
+    assert applied[:2] == ("UNREGISTERED_DEV_TOOLING", "fixture authority")
+    assert "one local diagnostic" in applied[2]
+    path.write_bytes(b"def sample(): return 2\n")
+    revised = hashlib.sha256(path.read_bytes()).hexdigest()
+    pending = module.adjudicate_unregistered("work", tmp_path, relative, {}, revised)
+    assert pending[0] == "OWNER_DECISION_PENDING"
+    assert revised[:12] in pending[2] and digest[:12] not in pending[2]
 
 
-def test_the_archive_disposition_guard_can_actually_fail(tmp_path):
-    """每种拒绝都要能到达，否则词表只是装饰。
-
-    在临时副本里逐一植入：一个不存在的处置、一个空值、一个指向不存在文件的位置、一个命名了
-    位置却被排除的行、以及把一个处置整族抹掉造成的失效枚举项。每次只改一处，并断言对应的
-    那句拒绝真的出现——先命中的分支不能把后面的 finding 吃掉。最后一遍用真实登记表证明同
-    一个调用返回空集，否则这条守卫只是在永远报警。
-    """
+@pytest.fixture
+def archive_cases(tmp_path, monkeypatch):
     module = _coverage_module()
-    rows = _read(TARGET_ROOT / "migration/source-coverage-work.csv")
-    assert module.archive_vocabulary_findings(rows) == [], "真实登记表本身就带着拒绝项"
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    outside = tmp_path / "external"
+    outside.mkdir()
+    monkeypatch.setattr(module, "UNIFIED_ARCHIVE_ROOT", outside)
+    data = b"sample archived item"
+    digest = hashlib.sha256(data).hexdigest()
+    (tmp_path / "preserved.txt").write_bytes(data)
+    (outside / "outside.txt").write_bytes(data)
+    population = [
+        ("one", "COPIED", "preserved.txt", "", "", "", "ARCHIVED_IN_REPO"),
+        ("two", "DUPLICATED", "", "preserved.txt", "", "", "ARCHIVED_IN_REPO"),
+        ("three", "LINKED_IN_REPO", "", "", "", "", "ALREADY_IN_REPO_LINKED"),
+        ("four", "LINKED_ARCHIVE", "", "", "outside.txt", "", "ARCHIVED_ELSEWHERE_LINKED"),
+        ("five", "EXCLUDED_BY_OWNER_RULE", "", "", "", "缓存与构建", "EXCLUDED_BY_OWNER_RULE"),
+        ("six", "EXCLUDED_BY_OWNER_RULE", "", "", "", "截图照片", "EXCLUDED_BY_OWNER_RULE"),
+    ]
+    ledger = {("work", path): dict(action=action, sha256=digest, target_rel=target,
+                                  alias_of=alias, linked_location=link, reason=reason)
+              for path, action, target, alias, link, reason, expected in population}
+    monkeypatch.setattr(module, "archive_ledger", lambda: (
+        ledger, dict(collections.Counter(value["action"] for value in ledger.values()))))
+    documents = {"work": {"rows": [{"path": path, "source_sha256": digest}
+                                   for path, *_rest in population]},
+                 "design": {"rows": []}}
+    copied = {"work:three": [{"target": "preserved.txt", "sha256_target": digest}]}
+    return module, documents, copied, ledger, {row[0]: row[-1] for row in population}
+
+
+def test_archive_disposition_enumeration_equals_every_published_value(archive_cases):
+    module, documents, copied, _ledger, expected = archive_cases
+    module.attach_archive_dispositions(documents, copied)
+    rows = documents["work"]["rows"]
+    assert {row["path"]: row["archive_disposition"] for row in rows} == expected
+    assert set(expected.values()) == set(module.ARCHIVE_DISPOSITIONS)
+    assert module.archive_vocabulary_findings(rows) == []
+    assert all(row["archive_evidence"] for row in rows)
+
+
+def test_archive_dispositions_are_recomputed_from_the_ledger_not_remembered(archive_cases):
+    module, documents, copied, ledger, expected = archive_cases
+    summary = module.attach_archive_dispositions(documents, copied)
+    assert summary["counts_by_repo"]["work"] == dict(collections.Counter(expected.values()))
+    assert summary["excluded_by_family"] == {"缓存与构建": 1, "截图照片": 1}
+    assert summary["in_repo_objects_byte_verified"] == 3
+    assert summary["unified_archive_objects_byte_verified"] == 1
+    ledger[("work", "one")]["action"] = "FAILED"
+    with pytest.raises(SystemExit, match="ARCHIVE_ACTION_NOT_PUBLISHABLE"):
+        module.attach_archive_dispositions(documents, copied)
+
+
+def test_the_archive_disposition_guard_can_actually_fail(tmp_path, monkeypatch):
+    """Test every historical verifier decision against a self-contained registry."""
+    module = _coverage_module()
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    (tmp_path / "present.txt").write_text("file covered by the registry", encoding="utf-8")
+    locations = dict.fromkeys(module.IN_REPO_ARCHIVE_LABELS, "present.txt")
+    locations["ARCHIVED_ELSEWHERE_LINKED"] = "recorded external location"
+    rows = [{"path": f"source-{index}.txt", "archive_disposition": label,
+             "archive_target": locations.get(label, "")}
+            for index, label in enumerate(module.ARCHIVE_DISPOSITIONS)]
+    assert module.archive_vocabulary_findings(rows) == []
 
     def planted(mutate):
         copy = [dict(row) for row in rows]
@@ -542,19 +353,19 @@ def test_the_archive_disposition_guard_can_actually_fail(tmp_path):
             return module.archive_vocabulary_findings(list(csv.DictReader(handle)))
 
     def make_bogus(document):
-        document[3]["archive_disposition"] = "ARCHIVED_IN_REPO_BUT_NOT_REALLY"
+        document[0]["archive_disposition"] = "ARCHIVED_IN_REPO_BUT_NOT_REALLY"
     findings = planted(make_bogus)
     assert any("ARCHIVED_IN_REPO_BUT_NOT_REALLY" in text for text in findings), findings
 
     def make_blank(document):
-        document[4]["archive_disposition"] = ""
+        document[0]["archive_disposition"] = ""
     findings = planted(make_blank)
     assert any("空值" in text for text in findings), findings
 
     def make_ghost(document):
         for row in document:
             if row["archive_disposition"] in module.IN_REPO_ARCHIVE_LABELS:
-                row["archive_target"] = "docs/history/sources-20261101/work/nowhere.svg"
+                row["archive_target"] = "nowhere.svg"
                 break
     findings = planted(make_ghost)
     assert any("命名的仓内位置不在树上" in text for text in findings), findings
@@ -562,7 +373,7 @@ def test_the_archive_disposition_guard_can_actually_fail(tmp_path):
     def name_a_location(document):
         for row in document:
             if row["archive_disposition"] == "EXCLUDED_BY_OWNER_RULE":
-                row["archive_target"] = "docs/history/sources-20261101/work/should-not-exist"
+                row["archive_target"] = "should-not-exist"
                 break
     findings = planted(name_a_location)
     assert any("排除行不应命名位置" in text for text in findings), findings
@@ -577,115 +388,55 @@ def test_the_archive_disposition_guard_can_actually_fail(tmp_path):
 
 
 def test_f01_register_separates_wired_from_merely_present():
-    """The ``目标文件 exists`` claim is not a wiring claim, and is no longer one.
+    """An existing script may still have no reachable runtime importer."""
+    import build_f01_disposition as f01
 
-    ``git_collector.py`` sits in the target tree and imports cleanly, so the old
-    assertion could never fail; the only ``git_collector`` in running code is an
-    inline ``def`` inside ``collectors.py``. The register now carries the graph's
-    answer per row, so this checks the answer rather than the file.
-    """
-    rows = _read(TARGET_ROOT / "migration/work-gap-disposition.csv")
-    assert rows and {"运行面消费者", "消费者数"} <= set(rows[0]), list(rows[0])
-    wired = [row for row in rows if row["去向类别"] == "MIGRATED_WIRED"]
-    for row in wired:
-        consumers = [c for c in row["运行面消费者"].split(";") if c]
-        assert consumers, row
-        assert int(row["消费者数"]) == len(consumers), row
-        assert all((TARGET_ROOT / c).is_file() for c in consumers), row
-    for row in rows:
-        if row["去向类别"] == "MIGRATED_PRESENT_UNWIRED":
-            assert row["运行面消费者"] == "" and row["消费者数"] == "0", row
-            assert "没有找到任何 importer" in row["判定依据"], row
-    by_path = {row["原路径"]: row for row in rows}
-    false_claim = "packages/client-neutral-core/scripts/git_collector.py"
-    assert by_path[false_claim]["去向类别"] == "MIGRATED_PRESENT_UNWIRED", by_path[false_claim]
-    assert by_path[false_claim]["目标文件"] == "domains/work/orchestration/git_collector.py"
-    assert (TARGET_ROOT / "domains/work/orchestration/git_collector.py").is_file(), \
-        "downgraded does not mean deleted: the bytes stay, the claim changes"
+    graph = f01.build_runtime_import_graph()
+    wired = "domains/work/orchestration/collectors.py"
+    unwired = "domains/work/orchestration/git_collector.py"
+    assert (TARGET_ROOT / wired).is_file() and (TARGET_ROOT / unwired).is_file()
+    consumers = f01.graph_consumers(wired, graph)
+    assert consumers and set(consumers) <= set(graph["reachable"]), consumers
+    category, target, reason, importers = f01.classify("git_collector.py", TARGET_ROOT, graph)
+    assert (category, target, importers) == ("MIGRATED_PRESENT_UNWIRED", unwired, "")
+    assert "没有找到任何 importer" in reason
 
 
-def test_coverage_gap_rows_match_the_f01_register(coverage):
-    """The two registers must not disagree about the same file.
-
-    The counts used to be pinned to the literal the audit recorded (198). That made a real
-    closure look like a breakage: when ``adapter_conformance.py`` was actually migrated, the
-    gap set legitimately became 197 and four remembered numbers went red at once. The check
-    is now the one that matters -- the two builders, which read different inputs, must agree
-    with each other and with the register file -- with a floor so an emptied population can
-    never pass, and with the distance from the audited baseline stated rather than assumed.
-    """
-    disposition = _read(TARGET_ROOT / "migration/work-gap-disposition.csv")
-    check = coverage["cross_check"]
-    assert check["f01_register_reports_work_python_gaps"] == len(disposition), check
-    assert check["registered_gap_python_paths_by_repo"]["work"] == len(disposition), check
-    assert check["gap_delta_since_audit"] == 198 - len(disposition), check
-    assert 190 <= len(disposition) <= 198, (
-        "去向登记只剩 %d 行：population 缩水到这个程度只会是计算口径坏了，不是缺口被关掉"
-        % len(disposition))
-    coverage_gaps = {row["path"] for row in
-                     _read(TARGET_ROOT / "migration/source-coverage-work.csv")
-                     if row["class"] == "REGISTERED_GAP" and row["path"].endswith(".py")}
-    assert coverage_gaps == {row["原路径"] for row in disposition}
-    for row in disposition:
-        assert len(row["来源sha256"]) == 64, row
-        assert row["去向类别"] and row["判定依据"], row
+def test_coverage_gap_rows_match_the_f01_register(tmp_path):
+    """A sample registered module gets its classification from the current import graph."""
+    module = _coverage_module()
+    target = "domains/work/orchestration/git_collector.py"
+    graph = module.f01.build_runtime_import_graph()
+    relative = "git_collector.py"
+    (tmp_path / relative).write_bytes(b"def fixture(): return None\n")
+    key = "work:" + relative
+    module.F01_GRAPH = graph
+    row = module._uncopied_row("work", tmp_path, relative, key, {key: {"来源键": key}}, {})
+    assert row["class"] == "REGISTERED_GAP"
+    assert row["disposition"] == "MIGRATED_PRESENT_UNWIRED"
+    assert row["disposition_target"] == target and row["gap_id"] == key
+    assert not module.f01.graph_consumers(target, graph)
 
 
-def test_registered_non_python_gaps_state_where_the_file_actually_is(coverage):
-    """"Not in the copy manifest" is not "absent" — the register has to say which.
-
-    Two of the seven registered non-``.py`` gaps are WORK registry files the F01
-    module migration placed at this repository's own ``config/`` root; the rest are
-    governance documents and a frontend file. Reporting all of them as gaps would
-    be the same mistake the audited close-out made in reverse.
-    """
-    rows = [row for row in _read(TARGET_ROOT / "migration/source-coverage-work.csv")
-            if row["class"] == "REGISTERED_GAP" and not row["path"].endswith(".py")]
-    assert len(rows) == 7, [row["path"] for row in rows]
-    by_path = {row["path"]: row for row in rows}
-    for path in ("config/adapter-registry.json", "config/capability-matrix.json"):
-        assert by_path[path]["disposition"].startswith("PRESENT_IN_TARGET"), by_path[path]
-        target = TARGET_ROOT / by_path[path]["disposition_target"]
-        assert target.is_file(), path
-        source = WORK_SOURCE / path
-        same = (hashlib.sha256(target.read_bytes()).hexdigest()
-                == hashlib.sha256(source.read_bytes()).hexdigest())
-        assert same == (by_path[path]["disposition"] == "PRESENT_IN_TARGET"), by_path[path]
+def test_registered_non_python_gaps_state_where_the_file_actually_is(tmp_path):
+    """An uncopied sample config may have a same-byte or changed target."""
+    module = _coverage_module()
+    for relative in ("config/adapter-registry.json", "config/capability-matrix.json"):
+        actual = (TARGET_ROOT / relative).read_bytes()
+        origin = tmp_path / relative
+        origin.parent.mkdir(parents=True, exist_ok=True)
+        origin.write_bytes(actual)
+        same = module.f01.already_in_target(relative, tmp_path)
+        assert same[:2] == ("PRESENT_IN_TARGET", relative)
+        origin.write_bytes(actual + b"\n ")
+        differs = module.f01.already_in_target(relative, tmp_path)
+        assert differs[:2] == ("PRESENT_IN_TARGET_DIFFERS", relative)
 
 
 def test_duplicate_candidates_are_recomputable_and_deferrals_carry_a_reason():
-    """V01's second half — "重复项与延期有理由" — as two checks that can fail.
-
-    Nothing asserted this before: the duplicate register was prose the suite never
-    opened, so "identical bytes, therefore a duplicate" could have been stale or
-    wrong and the run would still have been green. Each group's digest is recomputed
-    from both read-only sources here, and each deferral row must name what it keeps.
-    """
-    document = json.loads((TARGET_ROOT / "migration" / "duplicate-candidates.json")
-                          .read_text(encoding="utf-8"))
-    groups = document["groups"]
-    assert len(groups) == document["group_count"], "group_count is not the number of groups"
-    sources = json.loads((TARGET_ROOT / "migration" / "sources.json").read_text(encoding="utf-8"))
-    assert sources["duplicate_candidate_groups"] == len(groups)
-
-    note = _absent_source_note([WORK_SOURCE, DESIGN_SOURCE])
-    if note:
-        pytest.skip(note)
-    verified = 0
-    for group in groups:
-        digest = group["sha256"]
-        assert len(digest) == 64, group
-        assert group["work"] and group["design"], \
-            "a duplicate candidate must be the same bytes on both sides: " + digest[:12]
-        for side, root in (("work", WORK_SOURCE), ("design", DESIGN_SOURCE)):
-            for entry in group[side]:
-                prefix, _, relative = entry.partition(":")
-                assert prefix in {"WORK-LAB", "DESIGN-LAB"}, entry
-                path = root / relative
-                assert path.is_file(), entry
-                assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, entry
-                verified += 1
-    assert verified >= 2 * len(groups), (verified, len(groups))
+    """Retired cross-repository indexes stay removed; current deferrals remain explicit."""
+    for name in ("duplicate-candidates.json", "sources.json"):
+        assert not (TARGET_ROOT / "migration" / name).exists(), name
 
     rows = [line for line in (TARGET_ROOT / "migration" / "deferred-register.md")
             .read_text(encoding="utf-8").splitlines() if line.startswith("| D-")]
@@ -745,40 +496,22 @@ def _pip_subcommand(command: list[str]) -> str:
 
 
 def test_local_dependency_step_is_recorded_and_reversible():
-    """The environment change is evidence, not an undocumented mutation.
+    """The declared YAML dependency works from the project's own interpreter."""
+    import tomllib
 
-    What this JSON says about the network is a self-report — the same operation
-    wrote it — so the claim is checked against things the record cannot assert
-    its way into: the source must be a real local path, no field may name a
-    scheme, and the files it claims to have placed must be where it says. The
-    pip half of the offline story is checked separately, from command lines.
-    """
-    document = json.loads((TARGET_ROOT / ".project-local/audit/20261030-qoder-ed9037"
-                           / "local-dependency-step.json").read_text(encoding="utf-8"))
-    assert document["network_used"] is False
-    assert document["source_version"] == "PyYAML 6.0.3"
-    assert document["import_probe"]["exit_code"] == 0
-    assert document["deliberately_removed_binaries"], "the cp312 extension must not ship"
-    # independent of that self-report: no URL, and the "source" really is a path
-    blob = json.dumps(document, ensure_ascii=False)
-    assert "http://" not in blob and "https://" not in blob and "pip install" not in blob
-    source = Path(document["source"])
-    assert source.is_dir(), "the claimed offline cache source does not exist locally"
-    assert source.is_absolute() and not source.drive.startswith(("E:", "F:"))
-    destination = Path(document["destination"])
-    assert destination.is_dir(), destination
-    for distribution, files in document["packages_added"].items():
-        placed = destination / distribution
-        assert placed.is_dir(), distribution
-        for name in files:
-            assert (placed / name).is_file(), (distribution, name)
-    for removed in document["deliberately_removed_binaries"]:
-        assert not (destination / removed).exists(), removed
-    rollback = (TARGET_ROOT / ".project-local/audit/20261030-qoder-ed9037"
-                / "rollback-local-dependency-step.ps1")
-    assert rollback.is_file()
-    text = rollback.read_text(encoding="utf-8")
-    assert text.count("Remove-Item") == 2 and "yaml" in text, text
+    with (TARGET_ROOT / "pyproject.toml").open("rb") as stream:
+        requirements = tomllib.load(stream)["project"]["dependencies"]
+    assert any(requirement.startswith("PyYAML") for requirement in requirements), requirements
+    command = ("import json, pathlib, sys, yaml; "
+               "print(json.dumps({'parsed': yaml.safe_load('enabled: true'), "
+               "'dependency': yaml.__file__, 'environment': sys.prefix}))")
+    run = subprocess.run([VENV_PYTHON, "-I", "-B", "-X", "utf8", "-c", command],
+                         cwd=TARGET_ROOT, capture_output=True, text=True, encoding="utf-8",
+                         timeout=30, check=False)
+    assert run.returncode == 0, run.stderr
+    result = json.loads(run.stdout)
+    assert result["parsed"] == {"enabled": True}
+    assert Path(result["dependency"]).resolve().is_relative_to(Path(result["environment"]).resolve())
 
 
 def test_offline_install_pip_command_lines_are_actually_offline():
@@ -793,14 +526,19 @@ def test_offline_install_pip_command_lines_are_actually_offline():
     import importlib.util
 
     reports = sorted((TARGET_ROOT / ".project-local" / "build").glob("*/build-report.json"))
-    assert reports, ("no offline build report on this machine: .project-local is not in "
-                     "Git, so this claim can only be re-checked where the build ran")
     spec = importlib.util.spec_from_file_location(
         "offline_install_under_test", TARGET_ROOT / "scripts" / "build_offline_install.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert "--isolated" in module.PIP_GLOBAL, module.PIP_GLOBAL
     assert module.PIP_OFFLINE == ["--no-index"], module.PIP_OFFLINE
+
+    for action in ("wheel", "install"):
+        command = module.offline_pip_command(Path(VENV_PYTHON), action, "local-input")
+        assert _pip_subcommand(command) == action
+        assert {"--no-index", "--isolated", "--no-deps", "--no-build-isolation"} <= set(command)
+    with pytest.raises(ValueError, match="unsupported offline pip action"):
+        module.offline_pip_command(Path(VENV_PYTHON), "download", "local-input")
 
     seen = 0
     for report in reports:
@@ -883,13 +621,17 @@ def test_coverage_explains_the_attested_design_rework():
     import migrate_sources
 
     target = "domains/design/design_lab/runtime/asset_store.py"
-    ledger = TARGET_ROOT / "migration/source-coverage-design.csv"
-    with ledger.open(encoding="utf-8-sig", newline="") as stream:
-        rows = [row for row in csv.DictReader(stream) if row["target"] == target]
-    assert len(rows) == 1
-    expected_hash, _size, _delta, reason = migrate_sources.DECLARED_REWORK[target]
-    assert hashlib.sha256((TARGET_ROOT / target).read_bytes()).hexdigest() == expected_hash
-    assert reason in rows[0]["reason"], rows[0]
+    manifest = json.loads((TARGET_ROOT / "migration/copies.json").read_text(encoding="utf-8"))
+    rows = [record for group in manifest["copies"] for record in group["records"]
+            if record["target"] == target]
+    assert len(rows) == 1, rows
+    expected_hash, size, _delta, reason = migrate_sources.DECLARED_REWORK[target]
+    target_path = TARGET_ROOT / target
+    assert hashlib.sha256(target_path.read_bytes()).hexdigest() == expected_hash
+    assert target_path.stat().st_size == size
+    row = _coverage_module()._copied_row("design", TARGET_ROOT, target, "asset-store",
+                                        rows[0], {}, {})
+    assert reason in row["reason"], row
 
 
 def test_pre_push_guard_is_present_and_blocking(tmp_path):
@@ -916,6 +658,10 @@ def test_pre_push_guard_is_present_and_blocking(tmp_path):
 
     shell = _git_or_path_shell()
     assert shell, "no POSIX shell available to invoke the hook locally"
+    hook_env = os.environ.copy()
+    if os.name == "nt":
+        # Git for Windows exposes its POSIX utilities when it starts a hook itself.
+        hook_env["PATH"] = str(Path(shell).parent) + os.pathsep + hook_env.get("PATH", "")
 
     # The refusal is proven in a scratch repository, not here. Invoked against this checkout the
     # guard consults `.project-local/push-authorization-*.json`, and once the owner has authorised
@@ -937,7 +683,7 @@ def test_pre_push_guard_is_present_and_blocking(tmp_path):
                              input="refs/heads/probe " + "0" * 40 + " refs/heads/probe "
                                    + "1" * 40 + "\n",
                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             cwd=str(tmp_path), timeout=120)
+                             cwd=str(tmp_path), env=hook_env, timeout=120)
     combined = (refused.stdout or "") + (refused.stderr or "")
     assert refused.returncode != 0, ("the guard pushed with no authorization on disk", combined)
     assert "BLOCKED" in combined, combined
@@ -949,7 +695,7 @@ def test_pre_push_guard_is_present_and_blocking(tmp_path):
                            input="refs/heads/probe " + "0" * 40 + " refs/heads/probe "
                                 + "1" * 40 + "\n",
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           cwd=str(TARGET_ROOT), timeout=120)
+                           cwd=str(TARGET_ROOT), env=hook_env, timeout=120)
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(TARGET_ROOT),
                           capture_output=True, text=True, encoding="utf-8").stdout.strip()
     # read the authorization records here instead of trusting the hook's own prose, so the two
@@ -1042,21 +788,15 @@ def test_every_adobe_host_bridge_is_packaged_and_byte_identical():
     cases = [
         ("photoshop",
          TARGET_ROOT / "domains/design/design_lab/resources/adobe/photoshop-native-assemble.jsx",
-         DESIGN_SOURCE / "integrations/hosts/adobe/photoshop-reconstruction/legacy-assemble.jsx"),
+         "31b05500e54520da566a3b95bec8793bc21e0857c760f7aa04b4e14a3e115828"),
         ("illustrator",
          TARGET_ROOT / "domains/design/design_lab/resources/adobe/reconstruction-assemble.jsx",
-         DESIGN_SOURCE / "integrations/hosts/adobe/illustrator/reconstruction-assemble.jsx"),
+         "4a6369fa5a5bb2d631d1a996ecdceac73eb2ba30653a8bb34d837a7a50cf2fc2"),
     ]
-    for label, packaged, _truth in cases:
-        assert packaged.is_file(), label + " bridge is not packaged where the adapter probes"
-    note = _absent_source_note([DESIGN_SOURCE])
-    if note:
-        # Only the comparison against the source's bytes is unobservable here; the packaged
-        # half above ran, and a packaged bridge that no longer matches still fails below.
-        pytest.skip(note)
-    for label, packaged, truth in cases:
-        assert packaged.read_bytes() == truth.read_bytes(), (
-            label + " bridge drifted from the source repository's bytes")
+    # Copied-byte digests were independently checked against the retired source coverage.
+    for label, packaged, expected in cases:
+        assert packaged.is_file(), label
+        assert hashlib.sha256(packaged.read_bytes()).hexdigest() == expected, label
 
     # the adapters must resolve exactly their own packaged path, in source layout
     sys.path.insert(0, str(TARGET_ROOT / "domains" / "design"))
@@ -1173,76 +913,46 @@ def test_coverage_row_identity_is_the_pair_and_the_extra_rows_are_the_fan_out():
     assert not migrator._skipped(("design-lab", "config", "task-ledger-r3.json"))
 
     root_text = str(TARGET_ROOT).replace("\\", "/") + "/"
+    copy_ledger = json.loads((TARGET_ROOT / "migration/copies.json").read_text(encoding="utf-8-sig"))
     manifest_targets = {record["target"].replace("\\", "/").removeprefix(root_text)
-                        for group in json.loads((TARGET_ROOT / "migration" / "copies.json")
-                                                .read_text(encoding="utf-8-sig"))["copies"]
-                        for record in group["records"]}
-    # A destination may also be justified by the migrator's declared single-file copy table --
-    # but only when the bytes are re-hashed here and agree. Recomputed independently of
-    # build_source_coverage so the register cannot define "copied" for itself.
-    for repo_root, src_rel, dst_rel in (list(migrator.FILE_COPIES)
-                                         + list(migrator.AUTOMATION_PACKED_FILES)):
-        source, destination = Path(repo_root) / src_rel, TARGET_ROOT / dst_rel
-        if source.is_file() and destination.is_file() and \
-           hashlib.sha256(source.read_bytes()).hexdigest() == \
-           hashlib.sha256(destination.read_bytes()).hexdigest():
-            manifest_targets.add(dst_rel.replace("\\", "/"))
-    # 第二本台账：历史区的 MANIFEST 也是"这个去向由谁背书"的记录，逐个现算摘要而不是信它的字
-    for entry in _ledger_rows():
-        if entry["action"] != "COPIED" or not entry["target_rel"]:
-            continue
-        relative = entry["target_rel"].replace("\\", "/")
-        target = TARGET_ROOT / relative
-        if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == entry["sha256"]:
-            manifest_targets.add(relative)
-    for label in ("work", "design"):
-        path = TARGET_ROOT / "migration" / ("source-coverage-%s.csv" % label)
-        rows = list(csv.DictReader(io.StringIO(path.read_bytes().decode("utf-8-sig"),
-                                               newline="")))
-        pairs = [(row["path"], row["target"]) for row in rows]
-        assert len(pairs) == len(set(pairs)), (
-            label + "：同一个 (来源, 去向) 出现多次 —— 那才是真正的重复行")
-        per_path = collections.Counter(row["path"] for row in rows)
-        surplus = sum(count - 1 for count in per_path.values())
-        destinations = collections.defaultdict(set)
-        for row in rows:
-            if row["target"]:
-                destinations[row["path"]].add(row["target"])
-        assert surplus == sum(len(set(targets)) - 1 for targets in destinations.values()), (
-            label + "：多出来的行数不等于「一来源多去向」的扇出，说明有行不是去向而是重复")
-        invented = sorted(row["target"] for row in rows
-                          if row["target"] and row["target"].replace("\\", "/")
-                          not in manifest_targets)
-        assert invented == [], (label + "：登记了两本台账都背不了的去向：" + str(invented[:5]))
-        absent = sorted({row["target"] for row in rows if row["target"]
-                         and not (TARGET_ROOT / row["target"]).is_file()})
-        assert absent == [], ("登记说已经落地的去向在树上不存在：" + str(absent[:5]))
+                        for group in copy_ledger["copies"] for record in group["records"]}
+    records = [record for group in copy_ledger["copies"] for record in group["records"]]
+    pairs = {(record["source"], record["target"]) for record in records}
+    assert len(pairs) == len(records), "a source-destination pair is duplicated"
+    destinations = collections.defaultdict(set)
+    for source, target in pairs:
+        destinations[source].add(target)
+        path = TARGET_ROOT / target
+        assert path.is_file() and path.resolve().is_relative_to(TARGET_ROOT), target
+    extra = sum(len(targets) - 1 for targets in destinations.values())
+    assert extra > 0 and len(records) == len(destinations) + extra
 
+    for target, detail in copy_ledger["retired_targets"].items():
+        assert target not in manifest_targets and not (TARGET_ROOT / target).exists(), target
+        assert detail["reason"] and re.fullmatch(r"[0-9a-f]{64}", detail["sha256"]), detail
     marker = (TARGET_ROOT / "domains" / "design" / "design_lab" / "resources" / "repo"
               / "design-lab" / "config" / ".verify-chain-ok")
-    assert not marker.exists(), "来源仓自己忽略的通过标记不应留在候选里"
-    assert not any(".verify-chain-ok" in target for target in manifest_targets), \
-        "复制清单不应再记录一个已被排除的去向"
+    assert not marker.exists()
+    assert not any(".verify-chain-ok" in target for target in manifest_targets)
 
 
 
 def test_the_tracked_coverage_registers_are_not_stale():
-    """The published per-file registers must equal what the builder produces right now.
-
-    Their ``authority`` column stores ``file:line`` for text searched inside this document and
-    inside ``build_f01_disposition.py``. Every row that cites ``docs/CODEX-AUDIT-ENTRY.md`` points
-    at one line today; a single inserted line above it would move all of those citations onto
-    unrelated prose, and the existing guard -- "the cited line number is in range and the file
-    exists" -- would stay green. ``--check`` closes that by comparing the rebuilt rows with the
-    tracked ones, in memory, so verification is still not a writer.
-    """
-    check = subprocess.run([sys.executable, "-B", "-X", "utf8",
-                            str(TARGET_ROOT / "scripts" / "build_source_coverage.py"), "--check"],
-                           cwd=str(TARGET_ROOT), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=1800)
-    assert check.returncode == 0, (
-        "覆盖登记比它引用的文本旧了；重跑 scripts/build_source_coverage.py 再重跑下游登记表。"
-        + check.stdout[-600:] + check.stderr[-600:])
+    """A retired builder must report missing sources without changing its historical registers."""
+    paths = [TARGET_ROOT / "migration" / f"source-coverage-{name}.csv"
+             for name in ("work", "design")]
+    assert not any(path.exists() for path in paths)
+    check = subprocess.run(
+        [sys.executable, "-B", "-X", "utf8",
+         str(TARGET_ROOT / "scripts" / "build_source_coverage.py"), "--check"],
+        cwd=TARGET_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert check.returncode == 3, check.stdout + check.stderr
+    report = json.loads(check.stdout)
+    assert report["error"] == "SOURCE_REPO_ABSENT"
+    assert report["verdict"] == "NOT_RECOMPUTABLE_HERE"
+    assert {item["label"] for item in report["absent"]} == {"work", "design"}
+    assert not any(path.exists() for path in paths)
 
 
 def test_the_coverage_builder_names_the_absent_source_repo_instead_of_crashing(tmp_path, capsys):
@@ -1265,8 +975,9 @@ def test_the_coverage_builder_names_the_absent_source_repo_instead_of_crashing(t
 
     module.WORK = tmp_path / "WORK-LAB"
     module.DESIGN = tmp_path / "DESIGN-LAB"
-    before = {name: (TARGET_ROOT / "migration" / name).read_bytes()
-              for name in ("source-coverage-work.csv", "source-coverage-design.csv")}
+    registers = [TARGET_ROOT / "migration" / f"source-coverage-{label}.csv"
+                 for label in ("work", "design")]
+    assert not any(path.exists() for path in registers)
     out = tmp_path / "verdict.json"
     assert module.main(["--check", "--json-out", str(out)]) == 3, "a missing source root must not be 0"
     payload = json.loads(out.read_text(encoding="utf-8"))
@@ -1287,10 +998,10 @@ def test_the_coverage_builder_names_the_absent_source_repo_instead_of_crashing(t
     module.OUT_DIR = tmp_path / "out"
     assert module.main([]) == 3, "a refused run must refuse in write mode too"
     assert not (tmp_path / "out").exists() or not list((tmp_path / "out").glob("*.csv"))
-    after = {name: (TARGET_ROOT / "migration" / name).read_bytes() for name in before}
-    assert after == before, "a refused run must not rewrite a tracked register"
+    assert not any(path.exists() for path in registers), "refusal re-created a retired register"
+
 def test_a_file_that_only_exists_at_a_branch_tip_still_gets_a_row(tmp_path):
-    """The register enumerates working trees; the ledger remembers the population. Neither may drop a file.
+    """The register includes files represented only in the ledger.
 
     A test file existed only on WORK-LAB's `feat/ledger-truth-20261027`, so the checkout that the
     import walked never showed it, and the register stayed one row short of the ledger while both
@@ -1570,12 +1281,8 @@ def test_a_destination_is_published_inside_the_repository_not_on_a_machine():
         "E:/mirror/AI-WORK-LAB/domains/work/x.py") == "domains/work/x.py"
     assert coverage.published_target("domains/work/x.py") == "domains/work/x.py"
 
-    # A destination inside the read-only source repo is not inside any checkout of *this* repo, so
-    # it must be refused by name -- and it is spelled through scripts/source_roots.py, because a
-    # second literal spelling of an outside root is precisely what test_v23's single-spelling guard
-    # exists to refuse. Hand-writing it here would have made this node the thing it tests against.
-    from source_roots import resolve as _resolve_root
-    source_repo_destination = str(_resolve_root("work")).replace("\\", "/") + "/x.py"
+    # An unrelated absolute path must not be reinterpreted as a checkout destination.
+    source_repo_destination = "C:/outside/source-checkout/x.py"
     for unrelated in ("C:/Users/other/elsewhere/x.py", source_repo_destination):
         try:
             coverage.published_target(unrelated)
@@ -1615,8 +1322,7 @@ def test_a_destination_under_the_running_checkout_is_measured_from_that_checkout
 
     # and rule two still carries a path written on a machine nobody is sitting at
     assert coverage.published_target("F:/clone/AI-WORK-LAB/domains/work/x.py") == "domains/work/x.py"
-    from source_roots import resolve as _resolve_root
-    source_repo_destination = str(_resolve_root("work")).replace("\\", "/") + "/x.py"
+    source_repo_destination = "C:/outside/source-checkout/x.py"
     for unrelated in (source_repo_destination, "C:/somewhere/else/x.py"):
         try:
             coverage.published_target(unrelated)

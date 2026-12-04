@@ -266,7 +266,7 @@ ROWS: dict[str, dict] = {
         log="随全量回归一起产生",
         claim=_pytest("tests/unified/test_v11_audit_rework.py::test_f09_clean_process_imports_the_work_entry_points"),
         limit="Observer 写请求被真实拒绝并留痕、Control 校验生效、composition_root 现读解析到仓库根；"
-              "旧兼容消费者的映射在 migration/route-surface.csv 逐条登记（164 个端点全部实测）"),
+              "旧兼容消费者的映射和逐路由实测判定见 migration/route-surface.csv"),
     "F10": dict(
         result="PASS", kinds="测试(合成夹具) + 受控本地探测记录",
         root="纯函数常量、SQLite 文件存在或 FTS5 编译选项就能产生 VERIFIED；_derive 在 "
@@ -289,8 +289,8 @@ ROWS: dict[str, dict] = {
         entry="python -m backend（统一 CLI）+ GET /api/health、/api/projects、/api/v1/capabilities、"
               "/api/v1/tools 与两域代表接口；scripts/boot_probe.py 逐路由执行",
         unverified="不代表所有 WORK 旧接口已完成融合；兼容面 89 条按 migration/route-surface.csv 单独判定",
-        cmd=BOOT_CMD, log="migration/route-surface.csv（164 行逐路由实测判定）",
-        claim=dict(kind="register", target="migration/route-surface.csv#164"),
+        cmd=BOOT_CMD, log="migration/route-surface.csv（逐路由实测判定）",
+        claim=dict(kind="register", target="migration/route-surface.csv#166"),
         receipt_key="boot_probe",
         limit="独立复审=NOT_RUN；本轮新增：/api/health 在未构建 UI 的检出里不再谎报 store 故障"
               "（test_v24 三个用例双向钉住）"),
@@ -421,9 +421,15 @@ def _definitions() -> dict[str, tuple[str, str, str]]:
 
 
 def suite_is_green(document: dict) -> bool:
-    """Did this measurement end with nothing failing? Absence of the field is not green either."""
-    suite = document.get("suite") or {}
-    return not suite.get("failed") and not suite.get("errors")
+    """Require a completed, nonempty run with no skips or filtering."""
+    suite = document.get("suite")
+    if not isinstance(suite, dict):
+        return False
+    counters = ("exit_code", "passed", "failed", "errors", "skipped", "deselected")
+    if any(type(suite.get(key)) is not int for key in counters):
+        return False
+    return suite["passed"] > 0 and all(suite[key] == 0 for key in counters if key != "passed")
+
 
 
 def _label(document: dict) -> str:
@@ -442,7 +448,7 @@ def candidate_receipts() -> list[tuple[str, dict, Path]]:
     means copying *that* file -- copying whatever happens to be live would publish one run's digest
     next to another run's bytes.
     """
-    found: dict[str, tuple[str, dict, Path]] = {}
+    found: list[tuple[str, dict, Path]] = []
     sources = [("live", RECEIPT)]
     if ARCHIVE_DIR.is_dir():
         sources += [("archive", path) for path in ARCHIVE_DIR.glob("CLOSURE-STATE-*.json")]
@@ -451,9 +457,9 @@ def candidate_receipts() -> list[tuple[str, dict, Path]]:
             document = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
-        digest = str(document.get("candidate_digest", "")) or str(path)
-        found.setdefault(digest, (origin, document, path))
-    return sorted(found.values(),
+        if isinstance(document, dict):
+            found.append((origin, document, path))
+    return sorted(found,
                   key=lambda item: str(item[1].get("generated_at", "")), reverse=True)
 
 

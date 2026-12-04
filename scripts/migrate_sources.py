@@ -89,9 +89,6 @@ AUTOMATION_PACKED_FILES = [
     # automation_connectors resolves these straight under resources/repo/ (source_root=())
     (DESIGN_SOURCE_ROOT, "integrations/adapter-registry.json",
      "domains/design/design_lab/resources/repo/integrations/adapter-registry.json"),
-    (DESIGN_SOURCE_ROOT,
-     "docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json",
-     "domains/design/design_lab/resources/repo/docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json"),
 ]
 
 FILE_COPIES = [
@@ -764,8 +761,22 @@ INIT_FILES = [
 #: 本仓新增、不是来源树复制件的文件。迁移器不写它；只有实际字节与声明匹配时才认领，
 #: 否则仍列入 unmanaged，不能用路径白名单掩盖后续漂移。
 LOCAL_ADDITIONS = {
+    'domains/design/design_lab/resources/repo/integrations/automation-connector-evidence.json': ('c26c6cee1de870864b7fbd6e67946a252534abab2f259e253e3559cf6902e4c6', 2939,
+        "Project-local connector evidence extracted from the historical delivery manifest."),
+    "domains/design/design_lab/readiness/capability_evidence.py": (
+        "8df3e2c2e428dda9aaab1bbd401d43b0020b6f7304d50a36a641a0dbc727c287", 3815,
+        "按当前经复验的收据计算设计能力证据等级。"),
+    "domains/design/design_lab/project_state.py": (
+        "17ef740075fb2c35ddc2351e308d3cfcaba751d7060204be6e1f5767d9d2de9e", 1756,
+        "交接时校验来源项目阶段和回退历史。"),
+    "domains/design/design_lab/design_commands.py": (
+        "545bc4519a3c768a8d6a13322ae4e3fb31dd57c906ce730aee2c97385c8be166", 2108,
+        "设计交接声明的能力、命令与项目约束。"),
+    "domains/design/design_lab/assurance/quality_scoring.py": (
+        "5c58c1fdce159e728ff528b7ad799ec991d732dff36812c3f449a98826ddb134", 2975,
+        "离线设计评分政策入口，保留单项下限及硬阻断。"),
     "apps/workbench/handoffs.ts": (
-        "c6e06ce16117d0067cd05bd5157fe541faf8efd3b771df1a118475f2b430bba6", 21996,
+        "c570f1f88eefaa7de23faa3bf7dddd8115b6c0aee48d480fd0d1c23b38d7af1d", 47233,
         "融合工作台的人工任务包、版本原件及评阅入口。"),
     "domains/design/design_lab/runtime/sqlite_open.py": (
         "1f761daa72a0cdf1e917c76ca7c09fb60b60918ccdbb60cfbc021a4e22570c41", 4661,
@@ -799,8 +810,31 @@ PATCHED_TARGETS = frozenset(rel for rel, _old, _new, _reason in PATCHES)
 #: these files; the attestation only distinguishes *declared* rework from *unexplained*
 #: rework, which is the thing the plan used to lump together.
 DECLARED_REWORK = {
+    "domains/design/design_lab/automation_connectors.py": ("a3fcfc8e3c6ce3d90d2495006cfee266eb53bd607f83a57ed47d031a668b041f", 8343, 7,
+        "Load project-local connector evidence instead of a historical archive manifest."),
+    "packages/capabilities/reconstruction/runtime_roots.py": (
+        "fe1a3c37007d6402945f4113407be3714d135ba9b0fed20b7d50c857b19f6ad8", 2376, 9,
+        "安装态重建可显式选择所属工作区，写入沿用项目路径守卫。"),
+    "packages/capabilities/reconstruction/providers/registry.py": (
+        "5c99751ff8cc090082ebf927d2df0069cb1851ddb536b72cf20da533cf325d83", 39531, 12,
+        "重建模型登记从当前项目资源读回，读取元数据时无需初始化工作区。"),
+    "apps/workbench/index.html": (
+        "c273f62da2488ee7fecb04733222d6957206ecd87205469150e67c6afbdc8fa8", 12231, 8,
+        "统一工作台入口与设计专项页面使用 AIWORKLAB 产品身份。"),
+    "apps/workbench/tests/appshell.mjs": (
+        "39d2b1f8b14ebdb949c24366c3d9e75477a4bd803a8d241ebc1794bdc8d1eb56", 257296, 205,
+        "证据页直接读取本项目能力探测记录。"),
+    "domains/design/design_lab/governance/reporting.py": (
+        "39b9ba41077a06ef5dcc9bc731587e7be7695ad5b957dd3a3a61e91af83f0c26", 42590, 4,
+        "设计运行证据只在其受测提交上有效。"),
+    "domains/work/workflow_core/canonical_store.py": (
+        "243dced0f1364ff05a9a1da737f883e504e1774cf71bc90d84264e16d8d9f3e6", 91537, 25,
+        "接通 Observer 用量与延迟的统一采集和读回。"),
+    "domains/design/design_lab/creative/generative/workflow_provider.py": (
+        "adc7006aee9a344772ae421aa0eb83bccc28c6a68f7b0f822d44d096fd66ed1b", 13734, 15,
+        "Provider 声明在发布前检查逻辑端点及已注册能力。"),
     "apps/workbench/style.css": (
-        "e748958315636bd547771a7b0e77660bbfdfeefe926d027e5c27ea343be70242", 127707, 21,
+        "331e9b5fd669790c3904128edf56f22217487adee04cf7269725d22d541c0dac", 127889, 26,
         "为任务交接增加项目列表、版本评阅、原件预览与窄屏布局。"),
     "domains/design/design_lab/image_assets.py": (
         "60293144cc381f619a28095218e3a7e6f18a6b55458c1a46bb52f6ed71b6029f", 9249, 17,
@@ -824,14 +858,14 @@ DECLARED_REWORK = {
         "af54b2d2237df22b4c033759b8930bfac25a926e4c38a3407100d3baf2e33677", 5255, 14,
         "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
     "domains/design/design_lab/http_service.py": (
-        "6f010c3bf0f931ef239f2905604ec043daac0775534c0d4426418cf004fd153e", 90101, 68,
-        "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
+        "f1880a340343339f4fd48d30aa0c2f23f18d56cf068785852b4879cf63a55d8a", 87023, 62,
+        "账本投影退役，证据读回指向 AIWORKLAB 当前接口。"),
     # 本仓自己的 Vite 产物。来源字节是来源仓那一份 TS 源的构建输出（b465af83…），而本仓的同名
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "0af27e19662450806ddae6c27edb35a1bdbc8ad2e4fc823e2b29dde97a13013b", 653973, 435,
-        "本仓工作台 TypeScript 源码构建，包含目录三态和统一任务交接页。"),
+        "2fd0449d2741c88f498bb616f4338678551520065dd602deb7ebc3cb308319bb", 679060, 1030,
+        "证据页直接读取本项目能力探测记录。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "fcf1fa721945cd80c2e159aacd3a8960ce89ad76a39e0270a2cab90376e6b0bb", 15746, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
@@ -839,8 +873,8 @@ DECLARED_REWORK = {
         "c4b614eebb8e3bbfae3f63e3f1165ab601553f671a5a201f42e124cca23b35ad", 43539, 7,
         "F01: 兄弟模块裸导入只在脚本目录恰好留在 sys.path 上时可解析，改为包内相对导入"),
     "domains/work/control/sidecar.py": (
-        "98ce5565707da17304fa2cde1c9ffe04e278ae85219295334bd43b23aa9862b8", 42788, 82,
-        "F09: 迁入统一内核，复用同一 CanonicalStore 而非第二账本"),
+        "db8038ebe98b40c165f6988d0c83325b8866df2bc9ca3d7ea5f7b2cbddb94f59", 43005, 85,
+        "F09: 统一 CanonicalStore；独立观察流载荷与发布修订一致。"),
     "domains/work/control/sse_hub.py": (
         "511d817125c4349d581466fec01c55f422ec6504945e323969aa77edc21d890e", 6568, 5,
         "F09/SSE: 帧渲染供统一内核消费面复用，帧内声明非持续流"),
@@ -880,11 +914,11 @@ DECLARED_REWORK = {
         "61e7ca615a3353bb636a6e14bbde511f8657f2b7cd654340b1783bf6e761d633", 9054, 10,
         "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的仓内资源副本，同步同一改动"),
     "apps/workbench/contracts.ts": (
-        "9ea0f4edd2917a818e8445a2a64d2b303d729371d1de8048db8eaa5ededcf0c8", 24425, 6,
+        "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "8d12b984c8734e25d271f600faa4b6847710156ad67fee9de8fb33a583f31d8d", 759983, 18,
-        "保留目录行的三态读回，导航表与渲染器增加统一任务交接入口。"),
+        "5ddf56d1b5ed6f76177389d4604b954622bf5eb4a44bed8403a8232174fbd03c", 758134, 355,
+        "证据页直接读取本项目能力探测记录。"),
     "packages/contracts/schemas/workflow/software-update-postflight.schema.json": (
         "af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86", 3399, 2,
         "本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 "
@@ -915,7 +949,7 @@ class MigrationRefused(RuntimeError):
 #: walk-based copy did not consult -- that divergence between the copy engine's reading and
 #: the registers' ``git ls-files`` reading is recorded in docs/CODEX-AUDIT-ENTRY.md §11
 #: rather than being smoothed over.
-SOURCE_IGNORED_NAMES = frozenset({"node_modules", ".verify-chain-ok"})
+SOURCE_IGNORED_NAMES = frozenset({"node_modules", ".verify-chain-ok", "record-archive-crosswave.json"})
 
 
 def _skipped(rel_parts) -> bool:
@@ -1264,6 +1298,17 @@ def main(argv=None) -> int:
                         help="destination root (isolated rehearsal; the default is this repository)")
     args = parser.parse_args(argv)
 
+    if args.apply:
+        if args.confirm != "REBUILD-MIGRATION":
+            print("APPLY_CONFIRMATION_REQUIRED pass --confirm REBUILD-MIGRATION", file=sys.stderr)
+            return 2
+        missing = [entry["name"] for entry in source_roots.absent_roots()
+                   if entry["name"] in ("work", "design")]
+        if missing:
+            print(json.dumps({"error": "SOURCE_REPO_ABSENT", "verdict": "REFUSED",
+                              "absent": missing, "writes": 0}))
+            return 3
+
     if args.target_root is not None:
         candidate = Path(args.target_root).resolve()
         if not candidate.is_dir():
@@ -1301,13 +1346,7 @@ def main(argv=None) -> int:
     if args.prune:
         report["prune"] = prune_report(TARGET_ROOT, TARGET_ROOT / OUT_MANIFEST)
     if args.apply:
-        if args.confirm != "REBUILD-MIGRATION":
-            print("APPLY_CONFIRMATION_REQUIRED pass --confirm REBUILD-MIGRATION", file=sys.stderr)
-            return 2
-        if args.target_root is None and args.confirm == "REBUILD-MIGRATION":
-            report["apply"] = apply_plan(plan, allow_modified=args.allow_modified, fail_after=args.fail_after)
-        else:
-            report["apply"] = apply_plan(plan, allow_modified=args.allow_modified, fail_after=args.fail_after)
+        report["apply"] = apply_plan(plan, allow_modified=args.allow_modified, fail_after=args.fail_after)
         manifest = {"generated_at": report["generated_at"], "work_head": WORK_SOURCE_ROOT.name,
                     "target_root": str(TARGET_ROOT),
                     "copies": [{"kind": "plan", "files": len(plan["entries"]),
@@ -1345,7 +1384,7 @@ def main(argv=None) -> int:
                         "absent": [{"label": entry["name"], "root": entry["root"]}
                                    for entry in missing
                                    if entry["name"] in ("work", "design")],
-                        "note": ("run this plan where WORK-LAB and DESIGN-LAB are present; the "
+                        "note": ("historical source access is retired; the "
                                  "unmanaged count above is a destination this tool could not "
                                  "enumerate, not a file nobody owns")})
     print(json.dumps(payload, ensure_ascii=False))

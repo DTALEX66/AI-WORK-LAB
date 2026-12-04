@@ -837,26 +837,7 @@ def _source_root_values():
 
 
 def test_a_fresh_clone_rebuilds_the_published_coverage_populations(tmp_path):
-    """The one clone claim the entry could only write as "not re-measured" (§15.32, §五①).
-
-    ``copied_index()`` used to identify a copy record by the absolute path it was read from, so a
-    second checkout matched nothing and both registers grew rows the publishing machine could not
-    see. ``tests/unified/test_v14_registers.py`` proved the replacement identity against a foreign
-    mirror root; nothing proved the end-to-end claim ``migration/source-coverage-*.csv`` makes
-    about itself -- that a fresh clone rebuilds exactly the published rows.
-
-    Two runs, because one would say nothing on its own:
-
-    * left to the default spelling, a clone sitting in a temp directory has no siblings to read,
-      and the generator must refuse with ``NOT_RECOMPUTABLE_HERE`` (rc=3). A wrong root has to be
-      a named absence, not a quietly smaller population;
-    * with the designed environment override pointing at this machine's read-only roots,
-      ``--check`` must return rc=0 -- same rows, same classes, same counts as the tracked files.
-
-    The red side of the row comparison itself is ``_drift``'s own unit plants in
-    ``test_v14_registers.py``; what this node adds is that the comparison runs against a
-    *different checkout*, which no in-place test can reach.
-    """
+    """A fresh checkout preserves its historical coverage when replay is unavailable."""
     clone = _clone("coverage")
     command = [sys.executable, "-B", "-X", "utf8", "scripts/build_source_coverage.py", "--check"]
     # the refusal half of this node is only meaningful if nothing is overriding the roots, so the
@@ -871,13 +852,19 @@ def test_a_fresh_clone_rebuilds_the_published_coverage_populations(tmp_path):
         "rc=%d %s" % (refused.returncode, refused.stdout[-500:]))
     assert json.loads(refused.stdout.strip().splitlines()[-1])["verdict"] == "NOT_RECOMPUTABLE_HERE"
 
-    rebuilt = subprocess.run(command, cwd=str(clone), capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", timeout=3600,
-                            env={**os.environ, **_source_root_values()})
-    answer = json.loads(rebuilt.stdout.strip().splitlines()[-1]) if rebuilt.stdout.strip() else {}
-    assert rebuilt.returncode == 0, (
-        "克隆里重建的覆盖登记与 published 不一致（这就是 §15.32 那格说的跨机漂移）：",
-        rebuilt.returncode, answer.get("verdict"), answer.get("drift"),
-        rebuilt.stdout[-1500:], rebuilt.stderr[-500:])
-    print("clone coverage verdict:", answer.get("verdict"))
+    registers = [clone / "migration" / f"source-coverage-{name}.csv"
+                 for name in ("work", "design")]
+    before = [path.read_bytes() if path.is_file() else None for path in registers]
+    attempted = subprocess.run(command, cwd=clone, capture_output=True, text=True,
+                               encoding="utf-8", timeout=120,
+                               env={**bare, **_source_root_values()})
+    assert attempted.returncode == 3, attempted.stdout + attempted.stderr
+    answer = json.loads(attempted.stdout)
+    assert answer["verdict"] == "NOT_RECOMPUTABLE_HERE"
+    assert answer["error"] == "SOURCE_REPO_ABSENT"
+    assert [path.read_bytes() if path.is_file() else None for path in registers] == before
+    assert subprocess.check_output(
+        ["git", "status", "--porcelain=v1"], cwd=clone, text=True
+    ) == ""
+
 

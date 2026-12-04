@@ -672,6 +672,18 @@ export interface CapabilityLibraryResponse {
   schemaVersion: string;
   meaning: string;
   unmeasuredMeans: string;
+  evidenceReadiness?: {
+    state: string;
+    capabilities: {
+      id: string;
+      title: string;
+      recordedLevel: string | null;
+      requiredLevel: string;
+      effectiveLevel: string;
+      requiresRequalification: boolean;
+      meetsFloor: boolean;
+    }[];
+  };
   classification?: {
     joined: number;
     unclassifiedAxes: string[];

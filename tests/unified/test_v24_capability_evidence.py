@@ -460,13 +460,14 @@ def test_the_raster_staging_root_moves_only_when_the_budget_is_over(tmp_path):
         fallback_budget = len(str(probe / "project" / simple_tail))
     finally:
         _remove_created_root(probe)
-    plant = max(len(str(tmp_path)), fallback_budget)
-    assert len(str(tmp_path / "project" / simple_tail)) > plant, (
-        "the isolated fallback is not shorter than this test base; the move control cannot be exercised")
-    moved = _staging_root(tmp_path, str(simple_tail), budget=plant,
+    long_root = tmp_path / ("candidate-" + "x" * max(8, fallback_budget - len(str(tmp_path))))
+    long_root.mkdir()
+    plant = fallback_budget
+    assert len(str(long_root / "project" / simple_tail)) > plant
+    moved = _staging_root(long_root, str(simple_tail), budget=plant,
                           cleanup=created.append)
     try:
-        assert moved != tmp_path, "把预算收成越界那么大，却什么都没换"
+        assert moved != long_root, "把预算收成越界那么大，却什么都没换"
         assert len(str(moved / "project" / "layers/texture-chip.png")) <= plant, (
             "换了根仍然超预算，那这个根不是解决，是第二次失败")
         assert created, "重开的根没被登记清理——残骸就是下一轮清扫族的活儿"
@@ -528,7 +529,7 @@ def test_a_migrated_rir_sample_passes_the_contract_with_a_raster_node():
         # 并要求它唯一——同一个夹具留下两条记录时，「逐字节迁入」就重新变成了含糊话。
         records = [record for group in ledger["copies"]
                    for record in (group.get("records") or [])
-                   if record["target"].replace("\\", "/").endswith("/" + relative)]
+                   if record["target"] == relative]
         assert len(records) == 1, ("迁移台账里这份夹具的记录必须唯一",
                                    relative, [record["target"] for record in records])
         record = records[0]

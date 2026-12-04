@@ -1,12 +1,12 @@
 {
   "schema": "ai-work-lab/audit-state/v1",
   "purpose": "Which commit was audited, what the audit said, who reviewed it and what the first upload actually produced. This is the audit state the closure clause requires to be reproducible from a clone: the audited HEAD is re-read with `git rev-parse HEAD` by tests/unified/test_v20_inrepo_evidence.py, and a hand-typed SHA cannot survive that comparison.",
-  "generated_at": "2026-12-03T01:27:00.196918+00:00",
+  "generated_at": "2026-12-04T06:42:22.786337+00:00",
   "observed_from": "git and the filesystem, read by scripts/build_audit_state.py",
   "audited_head_sha": "37adb870c6f9c2e2beb5bdc5e7a55838e2cf789e",
   "audited_head_tree": "aac3a92191e7554493458934f3621d15a6b5059e",
   "branch": "audit/backend-closure-20261103",
-  "commit_count_observed": 240,
+  "commit_count_observed": 241,
   "previous_independent_audit": {
     "evidence_directory": ".project-local/audit/20261030-codex-independent",
     "evidence_directory_is_gitignored": true,
@@ -97,13 +97,13 @@
   ],
   "audited_candidate_files": 7342,
   "audited_candidate_digest": "e0bf7eefa2703420e1cd8990abbd2d80364bac349fc6210177609d8de86f1835",
-  "head_sha_now": "37adb870c6f9c2e2beb5bdc5e7a55838e2cf789e",
+  "head_sha_now": "c1e9407dafef4d66958c6bdd4e6348c5291ea509",
   "registers": {
     "migration/task-acceptance.csv": {
       "rows": 48
     },
     "migration/route-surface.csv": {
-      "rows": 164
+      "rows": 166
     },
     "migration/ui-entry-disposition.csv": {
       "rows": 56
@@ -118,29 +118,33 @@
       "rows": 15
     },
     "config/blocker-register.json": {
-      "rows": 8
+      "rows": 7
     },
     "migration/audit-item-closure.csv": {
       "rows": 20
-    },
-    "migration/source-coverage-work.csv": {
-      "rows": 2734
-    },
-    "migration/source-coverage-design.csv": {
-      "rows": 4476
     }
   },
   "source_repos": {
     "work": {
-      "root": "D:\\All projects\\WORK-LAB",
-      "head_observed": "a8cc2fbce2832a9a27605334fd750b57257b4e42"
+      "root": "D:\\All projects\\AI-WORK-LAB\\scripts\\source_roots.py\\work",
+      "head_observed": "<source-root-absent>",
+      "not_observed": {
+        "repository": "work",
+        "root_absent": "D:\\All projects\\AI-WORK-LAB\\scripts\\source_roots.py\\work",
+        "reason": "this machine has no work repository at D:\\All projects\\AI-WORK-LAB\\scripts\\source_roots.py\\work, so its HEAD could not be observed; the record was written on a machine that did"
+      }
     },
     "design": {
-      "root": "D:\\All projects\\DESIGN-LAB",
-      "head_observed": "c4359bb7d537adb95058e738c64947bf79d88c9d"
+      "root": "D:\\All projects\\AI-WORK-LAB\\scripts\\source_roots.py\\design",
+      "head_observed": "<source-root-absent>",
+      "not_observed": {
+        "repository": "design",
+        "root_absent": "D:\\All projects\\AI-WORK-LAB\\scripts\\source_roots.py\\design",
+        "reason": "this machine has no design repository at D:\\All projects\\AI-WORK-LAB\\scripts\\source_roots.py\\design, so its HEAD could not be observed; the record was written on a machine that did"
+      }
     }
   },
   "audited_candidate_digest_口径": "git ls-tree -r -z of the audited commit, path -> full object id; deliberately not the content digest of this checkout",
-  "working_tree_candidate_files_observed": 7342,
-  "working_tree_candidate_digest_observed": "b25cc2e61cc24a8a8d78970dd24becec3001a46515ae268976b0f9814bfa4cd4"
+  "working_tree_candidate_files_observed": 1338,
+  "working_tree_candidate_digest_observed": "aa4e7a7e14b04aa959b471a98579fa3ec423161cc004ba3abb201d252a71e2b1"
 }

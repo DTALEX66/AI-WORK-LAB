@@ -88,16 +88,16 @@ def test_a_stale_figure_in_the_entry_is_caught(tmp_path):
     matched nothing, so no defect was planted, the checker stayed clean, and the falsifier quietly
     stopped falsifying while still passing.
     """
-    current = re.search(r"^source_rows_total = (\d+)$", ENTRY.read_text(encoding="utf-8"),
+    current = re.search(r"^route_endpoints = (\d+)$", ENTRY.read_text(encoding="utf-8"),
                         re.MULTILINE)
     assert current, "入口里已经没有这一行，这个反例就没有可种的故障"
     real = int(current.group(1))
     planted = real - 1
-    entry = _doctored(tmp_path, lambda text: text.replace("source_rows_total = %d" % real,
-                                                          "source_rows_total = %d" % planted))
+    entry = _doctored(tmp_path, lambda text: text.replace("route_endpoints = %d" % real,
+                                                          "route_endpoints = %d" % planted))
     report = _report(_run("--check", "--entry", str(entry)))
     stale = [f for f in report["findings"] if f.startswith("FIGURE_STALE")]
-    assert stale == ["FIGURE_STALE source_rows_total 文档=%d 寄存器=%d" % (planted, real)], (
+    assert stale == ["FIGURE_STALE route_endpoints 文档=%d 寄存器=%d" % (planted, real)], (
         report["findings"])
 
 
@@ -141,11 +141,14 @@ def test_an_unparseable_figure_line_is_not_skipped(tmp_path):
         report["findings"]
 
 
-def test_the_entry_must_name_the_blocking_owner_queue(tmp_path):
+def test_the_entry_must_name_the_blocking_owner_queue():
     """L10#0 is why the gate says REFUSED; an entry that quietly omits it would read as 'ready'."""
-    entry = _doctored(tmp_path, lambda text: text.replace("L10#0", "该队列"))
-    report = _report(_run("--check", "--entry", str(entry)))
-    assert "BLOCKING_QUEUE_NOT_DISCLOSED L10#0" in report["findings"], report["findings"]
+    check = _checker("queue_checker").blocking_queue_findings
+    entry = ENTRY.read_text(encoding="utf-8").replace("L10#0", "该队列")
+    open_queue = {"owner_queue_rows": 1, "items": [{"id": "L10#0"}]}
+    assert check(entry, open_queue) == ["BLOCKING_QUEUE_NOT_DISCLOSED L10#0"]
+    assert check(entry, {**open_queue, "items": []}) == ["BLOCKING_QUEUE_MISSING L10#0"]
+    assert check(entry, {"owner_queue_rows": 0, "items": []}) == []
 
 
 def test_the_read_order_puts_the_root_entry_first():
@@ -496,7 +499,7 @@ def test_a_tracked_file_this_run_cannot_read_refuses_instead_of_shrinking_the_co
     checker._refuse_unreadable("line_endings", [])
 
 
-def test_the_deepest_tracked_files_are_actually_read():
+def test_the_deepest_tracked_files_are_actually_read(tmp_path, monkeypatch):
     """The extended-length fallback must work on the real tree, not only in the helper."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(
@@ -505,12 +508,19 @@ def test_the_deepest_tracked_files_are_actually_read():
     spec.loader.exec_module(checker)
 
     deepest = max((rel for rel in checker._tracked_files()), key=lambda rel: len(str(checker.ROOT / rel)))
-    assert len(str(checker.ROOT / deepest)) > 250, (
-        "本仓不再有超过 MAX_PATH 的跟踪件了？那这条守卫要按现读改写：%s 个字符"
-        % len(str(checker.ROOT / deepest)))
     assert checker._read_tracked(deepest) is not None,         "最深的跟踪件仍然读不到：分母又会按检出位置变化（%s）" % deepest
     counts = checker.line_endings()
     assert counts["crlf"] + counts["lf"] > 0, counts
+
+    relative = Path(*(["nested-" + "x" * 50] * 5)) / "tracked.txt"
+    target = tmp_path / relative
+    extended = Path(chr(92) * 2 + "?" + chr(92) + str(target)) if sys.platform == "win32" else target
+    extended.parent.mkdir(parents=True)
+    extended.write_bytes(b"readable beyond MAX_PATH")
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+    assert len(str(target)) > 260
+    assert checker._read_tracked(relative.as_posix()) == b"readable beyond MAX_PATH"
+
 
 
 def _checker(name: str):
@@ -534,10 +544,11 @@ def test_a_prose_copy_of_a_derived_figure_that_drifts_is_named():
     assert checker.prose_figure_findings(text, derived) == [], (
         "入口散文里已经有一处抄件与派生值不符，这个反例就不是唯一变量："
         + str(checker.prose_figure_findings(text, derived)))
-    planted = text.replace("`1212` 个唯一对象", "`1213` 个唯一对象", 1)
+    count = derived["route_endpoints"]
+    planted = text.replace(f"{count} 端点逐路由实测", f"{count + 1} 端点逐路由实测", 1)
     assert planted != text, "种故障用的那句话不在入口里，种下去的是空气"
     findings = checker.prose_figure_findings(planted, derived)
-    assert any(item.startswith("PROSE_FIGURE_STALE archive_objects") for item in findings), findings
+    assert any(item.startswith("PROSE_FIGURE_STALE route_endpoints") for item in findings), findings
 
 
 def test_a_prose_duplicate_that_no_shape_binds_is_named():
@@ -588,7 +599,7 @@ def test_a_shape_or_exemption_kept_past_the_sentence_it_guarded_is_named():
     text = ENTRY.read_text(encoding="utf-8")
     shapes = checker.PROSE_FIGURE_SHAPES
     try:
-        checker.PROSE_FIGURE_SHAPES = (("archive_objects", r"入口里不存在这句话 ([\d,]+)"),)
+        checker.PROSE_FIGURE_SHAPES = (("route_endpoints", r"入口里不存在这句话 ([\d,]+)"),)
         findings = checker.prose_figure_findings(text, derived)
         assert any("PROSE_FIGURE_SHAPE_DEAD" in item for item in findings), findings
     finally:
@@ -603,14 +614,19 @@ def test_a_shape_or_exemption_kept_past_the_sentence_it_guarded_is_named():
         checker.PROSE_FIGURE_COINCIDENTAL = exemptions
 
 
-def test_history_summary_counts_the_live_manifest_rows():
-    """A historical JSON snapshot cannot certify today's archive dispositions."""
+def test_history_summary_counts_the_live_manifest_rows(monkeypatch):
+    """Current figures must be derived without opening the retired mirror."""
     checker = _checker("checker_live_history")
-    ledger = checker.rows("docs/history/sources-20261101/MANIFEST.csv")
-    counts = Counter(row["action"] for row in ledger)
-    observed = checker.archive_summary()
-    assert observed["rows_total"] == len(ledger)
-    assert observed["actions"] == {name: counts[name] for name in observed["actions"]}
+    read_rows = checker.rows
+
+    def project_rows(path):
+        assert not str(path).startswith(checker.RETIRED_HISTORY_MIRROR)
+        return read_rows(path)
+
+    monkeypatch.setattr(checker, "rows", project_rows)
+    figures = checker.derive_figures()
+    assert figures["task_acceptance_clauses"] > 0
+    assert not any(key.startswith(("archive_", "archived_")) for key in figures)
 
 
 def test_the_workbench_verdict_set_is_derived_and_the_entry_lists_every_name():

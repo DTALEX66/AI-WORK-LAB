@@ -234,18 +234,7 @@ def test_an_absence_the_falsifier_did_not_create_is_refused_by_name():
         "没有可删的 node 提供者时这一腿仍然给出了判定——缺席就又是机器给的，不是种下去的")
 
 
-DESIGN_COVERAGE = TARGET_ROOT / "migration/source-coverage-design.csv"
 BUNDLE_RELPATH = "apps/workbench/build/main.js"
-
-
-def _coverage_row(path_text: str) -> dict:
-    import csv
-    with (TARGET_ROOT / "migration/source-coverage-design.csv").open(
-            encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            if row["path"] == path_text:
-                return row
-    raise AssertionError("覆盖登记里没有这一行：%s" % path_text)
 
 
 def test_the_register_calls_the_rebuilt_bundle_a_declared_rebuild_not_drift():
@@ -258,14 +247,21 @@ def test_the_register_calls_the_rebuilt_bundle_a_declared_rebuild_not_drift():
     import hashlib
     import subprocess
 
-    row = _coverage_row(BUNDLE_RELPATH)
-    assert row["class"] == "COPIED_REBUILT", row
-    assert "check_workbench_bundle_drift" in row["authority"], row
-
     ledger = json.loads((TARGET_ROOT / "config/rebuilt-artifacts.json")
                         .read_text(encoding="utf-8-sig"))["artifacts"]
     entry = [item for item in ledger if item["target"] == BUNDLE_RELPATH]
     assert len(entry) == 1, entry
+    sys.path.insert(0, str(TARGET_ROOT / "scripts"))
+    import build_source_coverage as coverage
+
+    original = entry[0]["source_sha256"]
+    row = coverage._copied_row(
+        "design", TARGET_ROOT, BUNDLE_RELPATH, "key",
+        {"sha256_source": original, "sha256_target": original, "target": BUNDLE_RELPATH},
+        {}, {},
+    )
+    assert row["class"] == "COPIED_REBUILT", row
+    assert "check_workbench_bundle_drift" in row["authority"], row
     shown = subprocess.run(["git", "show", "HEAD:" + BUNDLE_RELPATH], cwd=str(TARGET_ROOT),
                            capture_output=True)
     assert shown.returncode == 0, shown.stderr[-200:]

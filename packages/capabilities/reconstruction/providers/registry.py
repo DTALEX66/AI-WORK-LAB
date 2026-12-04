@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from reconstruction.contracts import ContractError, validate_run_contract
-from reconstruction.state import canonical_json_bytes
+from design_lab.runtime.state_resources import repo_resource
+from ..contracts import ContractError, validate_run_contract
 
 from .base import (
     ALLOWED_EVENT_CODES,
@@ -31,7 +31,7 @@ from .base import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_REGISTRY_PATH = PROJECT_ROOT / "design-lab" / "config" / "reconstruction-models.json"
+DEFAULT_REGISTRY_RESOURCE = "config/reconstruction-models.json"
 MAX_REGISTRY_BYTES = 1024 * 1024
 MAX_REGISTRY_DEPTH = 16
 MAX_REGISTRY_ENTRIES = 64
@@ -305,8 +305,10 @@ class ProviderRegistry:
         return matches[0]
 
 
-def load_registry(path: Path = DEFAULT_REGISTRY_PATH) -> ProviderRegistry:
+def load_registry(path: Path | None = None) -> ProviderRegistry:
     try:
+        if path is None:
+            path = Path(repo_resource(DEFAULT_REGISTRY_RESOURCE))
         if _path_has_reparse_component(path):
             raise ProviderRegistryError("provider registry must not resolve through a reparse point")
         before = path.stat()
@@ -841,6 +843,8 @@ def bind_proposal_request(
     authorized = set(contract["writeAuthorization"]["targets"])
     if any(artifacts[item.artifact_id]["path"] not in authorized for item in outputs):
         raise ProposalBoundaryError("provider outputs are not exact authorized write targets")
+    from ..state import canonical_json_bytes
+
     contract_hash = hashlib.sha256(canonical_json_bytes(contract)).hexdigest()
     return ProposalRequest(
         contract["runId"],

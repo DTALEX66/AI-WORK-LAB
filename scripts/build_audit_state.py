@@ -30,10 +30,7 @@ REGISTERS = ("migration/task-acceptance.csv", "migration/route-surface.csv",
              "migration/capability-family-register.csv",
              "migration/requirement-traceability.csv", "migration/deferral-register.json",
              "config/blocker-register.json",
-             # 2026-10-31: the closure table the handoff §七 asked for, and the two
-             # source-coverage registers whose row/path difference is now an invariant
-             "migration/audit-item-closure.csv",
-             "migration/source-coverage-work.csv", "migration/source-coverage-design.csv")
+             "migration/audit-item-closure.csv")
 sys.path.insert(0, str(ROOT / "scripts"))
 import candidate_snapshot  # noqa: E402  same 口径 as the closure clause
 import source_roots  # noqa: E402  the one place roots outside this checkout are resolved
@@ -84,8 +81,9 @@ def observe_default_branch() -> dict:
     prints nothing when the symref is absent (a clone made without it), which is a named
     unobservable state rather than an empty value that could be read as "no default branch".
     """
-    symref = git(["symbolic-ref", "-q", "--short", REMOTE_DEFAULT_REF])
-    if not symref or "/" not in symref:
+    symref = git(["symbolic-ref", "-q", REMOTE_DEFAULT_REF])
+    prefix = "refs/remotes/origin/"
+    if not symref.startswith(prefix) or symref == prefix:
         return {
             "default_branch": DEFAULT_BRANCH_NOT_OBSERVABLE,
             "default_branch_basis": "not_observable_offline",
@@ -96,11 +94,11 @@ def observe_default_branch() -> dict:
             "default_branch_live_observation": DEFAULT_BRANCH_LIVE_NOTE,
         }
     return {
-        "default_branch": symref.rsplit("/", 1)[1],
+        "default_branch": symref.removeprefix(prefix),
         "default_branch_basis": "local_remote_tracking_symref:" + REMOTE_DEFAULT_REF,
         "default_branch_observation": (
             "offline reading of the local remote-tracking symref %s -> %s; this is a cached "
-            "answer that may be stale, NOT a live remote observation" % (REMOTE_DEFAULT_REF, symref)),
+            "answer that may be stale, NOT a live remote observation" % (REMOTE_DEFAULT_REF, symref.removeprefix("refs/remotes/"))),
         "default_branch_live_observation": DEFAULT_BRANCH_LIVE_NOTE,
     }
 
@@ -419,7 +417,7 @@ def _section_classes(tracked: dict, rebuilt: dict) -> tuple[list[str], list[str]
             after_facts = after.get(key) or {}
             if fields is not None and fields <= MACHINE_LOCAL_FACTS:
                 prereq.append(key)
-            elif (fields is not None and fields <= DEFAULT_BRANCH_KEYS
+            elif (fields is not None and fields <= DEFAULT_BRANCH_KEYS | MACHINE_LOCAL_FACTS
                   and after_facts.get("default_branch") == DEFAULT_BRANCH_NOT_OBSERVABLE):
                 # This machine has no remote-tracking HEAD symref. A published record that
                 # names a default branch from a machine that did have one is not a false

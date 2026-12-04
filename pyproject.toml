@@ -214,6 +214,12 @@ design_lab = "domains/design/design_lab"
 "migration" = ["*.csv", "*.json", "*.md", "review/**/*"]
 
 [tool.setuptools.exclude-package-data]
+"design_lab" = ["resources/repo/docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json"]
+# Historical source inventories belong to the checkout's audit records.
+"migration" = ["archive-object-reconciliation-*", "copies.json", "sources.json", "mapping.csv",
+               "source-coverage-*", "source-deletion-inventory-*", "source-unsettled-*",
+               "work-gap-disposition.csv", "review/unclassified-review.json"]
+"config" = ["unregistered-adjudications.json"]
 # Byte-code and dependency trees must never reach the wheel. apps/workbench is
 # mapped in by name only (index.html, style.css, build/main.js); this guard is
 # what keeps node_modules and __pycache__ out even if a pattern is widened later.

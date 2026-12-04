@@ -10,7 +10,6 @@
 | 内容 | 位置 | 权利口径 |
 |---|---|---|
 | 随包发布的第三方与来源仓原件 | `domains/design/design_lab/resources/`、`vendor/` | 原样保留（inert blobs），不因本仓的 LICENSE 而改变其许可 |
-| 按摘要逐字节迁入的历史原件 | `docs/history/sources-20261101/`、`docs/history/archive-objects-20261101/` | 保持来源仓原件字节；其许可与权利信息随行保留 |
 | 带许可旁注的素材 | `*.license`（REUSE 风格 sidecar） | **逐个文件判定**，以旁注为准 |
 
 ## 必须由 owner 处置的一条事实

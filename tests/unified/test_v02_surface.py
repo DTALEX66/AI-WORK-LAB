@@ -46,6 +46,29 @@ def test_capabilities_are_honest_and_derived(server):
     assert by_id["core.evolution"]["implementation"] == "DECLARED"
     assert by_id["core.evolution"]["can_invoke"] is False
 
+    status, design = server.client.get("/api/capabilities")
+    assert status == 200
+    evidence = design["evidenceReadiness"]
+    assert evidence["state"] == "NO_FUSION_BINDINGS"
+    creative = next(row for row in evidence["capabilities"] if row["id"] == "creative-toolchain")
+    assert creative["recordedLevel"] == "E3" and creative["effectiveLevel"] == "E0"
+    assert creative["requiresRequalification"] is True and creative["meetsFloor"] is False
+
+    from design_lab.readiness.capability_evidence import assess
+
+    claim = {"id": "fixture", "actualEvidence": "E3", "minimumRequiredEvidence": "E3",
+             "requiresRequalification": True}
+    binding = {"taskId": "fixture-task", "receiptIds": ["structural", "host"]}
+    subject, ancestor = "a" * 40, "b" * 40
+    common = {"verified": True, "current": True, "outcome": "PASS", "taskIds": ["fixture-task"]}
+    receipts = {"structural": {**common, "kind": "structural", "subjectSha": ancestor},
+                "host": {**common, "kind": "host_live", "subjectSha": subject}}
+    assert assess(claim, binding, receipts, subject)["effectiveLevel"] == "E1"
+    renewed = {**binding, "requiresRequalification": False}
+    assert assess(claim, renewed, receipts, ancestor)["effectiveLevel"] == "E1"
+    assert assess(claim, renewed, receipts, subject)["meetsFloor"] is True
+    assert assess(claim, {**renewed, "taskId": "other-task"}, receipts, subject)["effectiveLevel"] == "E0"
+
 
 def test_write_boundary_unknown_project_and_kind(server):
     status, body = server.client.post("/api/v1/tasks", {
@@ -486,8 +509,22 @@ def test_observer_projection_usage_reports_what_the_store_holds(server):
     assert stored["v02-usage-exact"]["cost_reconciled"] == 0.42, stored
     assert stored["v02-usage-unknown"]["cost_estimate"] == 0.11, stored
 
+    assert before["usage_pricing"] == {"scope": "canonical_usage_samples", "models": []}
+    pricing = after["usage_pricing"]
+    assert pricing["scope"] == "canonical_usage_samples"
+    quotes = {(row["provider"], row["model"]): row for row in pricing["models"]}
+    assert set(quotes) == set(groups)
+    for pair, row in quotes.items():
+        assert row["sample_count"] == groups[pair]["samples"]
+        assert row["price_status"] == "UNKNOWN" and row["estimated_cost"] is None
+    assert quotes[("v02-probe-provider", "v02-probe-model")]["measured_tokens"]["input_tokens"] == {
+        "total": 120, "measured_samples": 1,
+    }
+    assert quotes[("v02-word-provider", "v02-word-model")]["measured_tokens"]["input_tokens"] == {
+        "total": None, "measured_samples": 0,
+    }
     assert set(after) == set(before), (sorted(after), sorted(before))
-    for key in set(after) - {"usage", "observed_at"}:
+    for key in set(after) - {"usage", "usage_pricing", "observed_at"}:
         assert after[key] == before[key], (key, before[key], after[key])
 
 
@@ -1475,7 +1512,7 @@ def test_managed_config_restore_follows_the_file_and_lands_no_new_persistent_wri
     catalog_rounds = [server.client.get("/api/v1/capabilities")[1] for _ in range(2)]
     assert catalog_rounds[0] == catalog_rounds[1]
     executors = _cfg_catalog_row(catalog_rounds[0], "work.executors")
-    assert executors["source_refs"] == ["work:config/adapter-registry.json"], executors
+    assert executors["source_refs"] == ["config/adapter-registry.json"], executors
     assert executors["declared_by"].startswith("backend.core.capabilities.CATALOG_SPEC"), executors
 
     # —— 恢复没有落新的持久写入 ——
@@ -1559,7 +1596,7 @@ def test_machine_absolute_paths_travel_as_paths_not_as_verified_evidence(server,
                for row in probed), [(row["capability_id"], row["qualification"])
                                     for row in probed]
     executors = _cfg_catalog_row(catalog, "work.executors")
-    assert executors["source_refs"] == ["work:config/adapter-registry.json"], executors
+    assert executors["source_refs"] == ["config/adapter-registry.json"], executors
     assert executors["qualification"] == "NOT_PROBED" == executors["connection_state"], executors
     assert executors["can_invoke"] is False and executors["probe"] is None, executors
     assert any("qualification" in reason for reason in executors["unavailable_reasons"])

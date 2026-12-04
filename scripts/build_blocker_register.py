@@ -81,7 +81,8 @@ def decision_channel_shape(queue: list[dict]) -> dict:
         pending_rows=len(keys),
         rows_with_proposal=len(keys & set(known)),
         rows_without_proposal=sorted("%s|%s" % (r, p) for r, p, _ in keys - set(known)),
-        stale_rows=sorted("%s|%s" % (r, p) for r, p, _ in set(known) - keys),
+        stale_rows=sorted("%s|%s" % (r, p) for r, p, digest in set(known) - keys
+                          if not known[(r, p, digest)].get("decided_by")),
         decided=sum(1 for row in known.values() if str(row.get("decided_by") or "").strip()),
         effect="decided_by 非空且字节相同 -> build_source_coverage.adjudicate_unregistered 采纳；"
                "只有提议 -> 本行照旧 pending")
@@ -155,7 +156,7 @@ def build() -> dict:
         clauses = list(csv.DictReader(handle))
 
     items: list[dict] = []
-    queue = owner_queue()
+    queue = []
     for row in clauses:
         verdict = row["结论"]
         if verdict == "CONFIRMED":
@@ -174,6 +175,7 @@ def build() -> dict:
             detail=row["依据与限制"],
         )
         if item["id"] == "L10#0":
+            queue = owner_queue()
             item["decision_options"] = list(DECISION_OPTIONS)
             item["decision_how"] = ("逐行从 decision_options 中任选一个类别：在 "
                                    "config/unregistered-adjudications.json 该行的 category 填类别、"

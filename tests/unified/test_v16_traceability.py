@@ -42,7 +42,6 @@ import pytest
 
 TARGET_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TARGET_ROOT / "scripts"))
-import source_roots  # noqa: E402  the one place roots outside this checkout are resolved
 #: venv 解释器的布局是平台的，不是机器的：Windows 是 Scripts/python.exe，POSIX 是 bin/python（审计 N05）。
 VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 BUILDER = TARGET_ROOT / "scripts" / "build_requirement_traceability.py"
@@ -257,7 +256,7 @@ def test_per_status_counts_sum_to_the_row_count():
         recounted[row["状态"]] = recounted.get(row["状态"], 0) + 1
     assert document["status_counts"] == recounted
     assert sum(document["status_counts"].values()) == len(document["checks"])
-    assert document["live_route_counts"]["v1_routes"] == 75, "实测路由数变了，登记需重跑"
+    assert document["live_route_counts"]["v1_routes"] == 77, "实测路由数变了，登记需重跑"
 
 
 # ------------------------------------------------- IMPLEMENTED_VERIFIED is real
@@ -540,7 +539,7 @@ def test_every_cited_test_node_is_collected_by_pytest_and_every_file_collects_wh
 
     files = sorted(cited)
     collected = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", *files],
+        [sys.executable, "-B", "-X", "utf8", "-m", "pytest", "--collect-only", "-q", *files],
         cwd=str(TARGET_ROOT), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=900)
     assert collected.returncode == 0, collected.stdout[-3000:] + collected.stderr[-3000:]
@@ -1014,7 +1013,7 @@ def test_the_four_registers_are_the_only_migration_artefacts_this_builder_writes
 
 #: source paths may contain Chinese directory names, so the class allows them; the
 #: extension alternation is longest-first or ".tsx" parses as ".ts" plus a stray letter
-_CITATION_RE = re.compile(r"([A-Za-z0-9_./一-鿿-]+\.(?:tsx|jsx|py|json|md|ts))"
+_CITATION_RE = re.compile(r"([A-Za-z0-9_./一-鿿-]+\.(?:tsx|jsx|py|json|md|ts|csv))"
                          r"(?::(\d+))?")
 _SEAM_ID_RE = re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*\.[a-z][a-z0-9_]*(?![A-Za-z0-9_])")
 
@@ -1030,7 +1029,6 @@ def test_absent_rows_cite_evidence_for_saying_the_surface_never_existed():
     deferral_ids = {entry["id"] for entry in
                     json.loads((TARGET_ROOT / "migration/deferral-register.json")
                                .read_text(encoding="utf-8-sig"))["entries"]}
-    work_source = source_roots.work_root()
     rows = read_register(REGISTERS["ui-entry"])
     resolved = 0
     for row in rows:
@@ -1041,8 +1039,6 @@ def test_absent_rows_cite_evidence_for_saying_the_surface_never_existed():
         assert citations, (row["来源行标识"], "没有可去读的出处，无法区分「已核实为不存在」与「猜的不存在」")
         for path_text, number in citations:
             target = TARGET_ROOT / path_text
-            if not target.is_file() and work_source.is_dir():
-                target = work_source / path_text
             assert target.is_file(), (row["来源行标识"], path_text)
             if number:
                 lines = target.read_text(encoding="utf-8", errors="replace").splitlines()

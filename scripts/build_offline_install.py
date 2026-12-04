@@ -38,7 +38,9 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -73,8 +75,6 @@ STAGE_PRUNE_DIRS = {"__pycache__", ".mimosa", "node_modules", ".pytest_cache", "
 SETUPTOOLS_CANDIDATES = (
     Path(os.environ.get("AI_WORK_LAB_SETUPTOOLS_ROOT", ""))
     if os.environ.get("AI_WORK_LAB_SETUPTOOLS_ROOT") else None,
-    Path(r"D:\All projects\OS External Configuration\ArcheAxis-Knowledge-OS-ci-venv"
-         r"\Lib\site-packages"),
 )
 
 # Global pip switches. ``--isolated`` makes pip ignore this machine's configured
@@ -88,6 +88,14 @@ PIP_OFFLINE = ["--no-index"]
 # config is offline and side-effect free; the switch only matters for commands that
 # could resolve or download.
 PIP_CONFIG_READ = ["--disable-pip-version-check"]
+
+
+def offline_pip_command(python: Path, action: str, *args: str) -> list[str]:
+    """Construct a wheel or install command that never resolves an index or dependencies."""
+    if action not in {"wheel", "install"}:
+        raise ValueError(f"unsupported offline pip action: {action}")
+    return [str(python), "-B", "-m", "pip", *PIP_GLOBAL, action,
+            *PIP_OFFLINE, "--no-deps", "--no-build-isolation", *args]
 
 
 def sha256_file(path: Path) -> str:
@@ -137,6 +145,14 @@ def stage_source(run_dir: Path) -> tuple[Path, list[str]]:
         if not origin.is_file():
             raise SystemExit(f"FATAL: {name} is missing from {SOURCE_ROOT}")
         shutil.copy2(origin, src / name)
+    with (src / "pyproject.toml").open("rb") as handle:
+        exclusions = tomllib.load(handle)["tool"]["setuptools"].get("exclude-package-data", {})
+
+    def ignore(directory, names):
+        relative = Path(directory).relative_to(SOURCE_ROOT).as_posix()
+        patterns = (*STAGE_PRUNE_DIRS, *exclusions.get(relative, ()))
+        return shutil.ignore_patterns(*patterns)(directory, names)
+
     absent: list[str] = []
     for name in STAGE_INCLUDES:
         origin = SOURCE_ROOT / name
@@ -146,8 +162,7 @@ def stage_source(run_dir: Path) -> tuple[Path, list[str]]:
             # so the absence is returned and written into the record.
             absent.append(name)
             continue
-        shutil.copytree(origin, src / name,
-                        ignore=shutil.ignore_patterns(*sorted(STAGE_PRUNE_DIRS)))
+        shutil.copytree(origin, src / name, ignore=ignore)
     return src, absent
 
 
@@ -254,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
     isolated = run_dir / "isolated"
     for path in (dist, isolated):
         path.mkdir(parents=True, exist_ok=True)
+    # Pip adds a deeply nested wheel-cache path on Windows.
+    scratch = Path(tempfile.mkdtemp(prefix="pip-", dir=BUILD_ROOT.parent))
 
     record: dict = {
         "purpose": "offline wheel build + isolated install (audit F06)",
@@ -271,9 +288,12 @@ def main(argv: list[str] | None = None) -> int:
     }
     report_path = run_dir / "build-report.json"
     record["report_path"] = str(report_path)
+    record["pip_scratch_dir"] = str(scratch)
 
     base_env = dict(os.environ)
     base_env.pop("PYTHONPATH", None)
+    for key in ("TEMP", "TMP", "TMPDIR"):
+        base_env[key] = str(scratch)
     base_env["PYTHONNOUSERSITE"] = "1"
     base_env["PYTHONUTF8"] = "1"
 
@@ -325,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     if borrowed is not None:
         build_env["PYTHONPATH"] = str(borrowed)
 
-    if borrowed is None and "importable" not in note:
+    if borrowed is None and not note.startswith("importable without PYTHONPATH ("):
         record["status"] = "BLOCKED"
         record["gaps"].append(
             "no setuptools available offline: the project .venv has none and no local "
@@ -347,9 +367,7 @@ def main(argv: list[str] | None = None) -> int:
             + ", ".join(absent_stage_includes)
             + " -- any package-dir mapping onto them will ship nothing")
 
-    wheel_step = run([str(python), "-B", "-m", "pip", *PIP_GLOBAL, "wheel",
-                      *PIP_OFFLINE, "--no-deps", "--no-build-isolation", "--wheel-dir", str(dist),
-                      str(src)],
+    wheel_step = run(offline_pip_command(python, "wheel", "--wheel-dir", str(dist), str(src)),
                      cwd=src, env=build_env, label="pip-wheel", record=record)
     wheels = sorted(dist.glob("*.whl"))
     if wheel_step.returncode != 0 or not wheels:
@@ -377,10 +395,9 @@ def main(argv: list[str] | None = None) -> int:
     # previous contents -- the proof would then have been made about a tree that no
     # wheel describes. --no-deps keeps it offline; the dist-info already present is
     # the same distribution, so nothing else is touched.
-    install_step = run([str(python), "-B", "-m", "pip", *PIP_GLOBAL, "install",
-                        *PIP_OFFLINE, "--no-deps", "--no-build-isolation", "--upgrade",
-                        "--find-links", str(dist),
-                        "--target", str(isolated), str(wheel)],
+    install_step = run(offline_pip_command(python, "install", "--upgrade",
+                                            "--find-links", str(dist),
+                                            "--target", str(isolated), str(wheel)),
                        cwd=run_dir, env=install_env, label="pip-install-target",
                        record=record)
     if install_step.returncode != 0:

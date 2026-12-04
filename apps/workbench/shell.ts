@@ -336,19 +336,21 @@ const OFFLINE = {
 // DL-KB-06（2026-10-23）：三个日常入口 + 设置与诊断。分组名只在这里写一次，侧栏、
 // 旧版导航与命令面板都从这张表派生，不再有第二份手抄；设置只收模型服务、目标工具档案、
 // 导入更新、备份与诊断，其余能力不借"设置"这个入口复活。
-export const ROUTE_ENTRIES = ['设计辅助', '知识与提示词库', '我的方案', '设置与诊断'] as const;
+export const ROUTE_ENTRIES = ['工作总览', '设计辅助', '知识与提示词库', '我的方案', '设置与诊断'] as const;
 export type RouteEntry = (typeof ROUTE_ENTRIES)[number];
 
 // 表体内不要写带花括号的注释：Vite 的构建不去注释，而
 // design-lab/tests/e2e/browser_design_layer_e2e.mjs 从产物里逐条目解析 hash/view 来核对导航数，
 // 一个 `{id}` 会被当成条目对象，整张表就判定为读不出（E2E_ROUTE_TABLE_UNREADABLE）。路由模板串放表外。
 export const ROUTE_VIEWS = [
+  { hash: '#/dashboard', view: 'dashboard', label: '总览', entry: '工作总览' },
+  { hash: '#/projects', view: 'projects', label: '项目', entry: '工作总览' },
+  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '工作总览' },
   // 设计辅助：拿到一个目标、看清它、找到参考与方法。
   { hash: '', view: 'workbench', label: '工作台', entry: '设计辅助' },
   // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
   // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
   { hash: '#/assistant', view: 'assistant', label: '设计辅助', entry: '设计辅助' },
-  { hash: '#/dashboard', view: 'dashboard', label: '仪表盘', entry: '设计辅助' },
   { hash: '#/intake', view: 'intake', label: '输入与目标', entry: '设计辅助' },
   { hash: '#/analysis', view: 'analysis', label: '分析与方案', entry: '设计辅助' },
   { hash: '#/prompts', view: 'prompt-intelligence', label: '提示词工程', entry: '设计辅助' },
@@ -360,8 +362,6 @@ export const ROUTE_VIEWS = [
   // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
   { hash: '#/knowledge', view: 'knowledge', label: '知识与提示词库', entry: '知识与提示词库' },
   // 我的方案：从项目到交付与证据，找回工作也在这里。
-  { hash: '#/projects', view: 'projects', label: '项目', entry: '我的方案' },
-  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '我的方案' },
   { hash: '#/plan', view: 'plan', label: '目标生成包', entry: '我的方案' },
   { hash: '#/records', view: 'records', label: '制作记录与待继续', entry: '我的方案' },
   { hash: '#/deliverables', view: 'deliverables', label: '交付中心', entry: '我的方案' },
@@ -386,10 +386,8 @@ export const ROUTE_VIEWS = [
 ] as const;
 export type RouteView = (typeof ROUTE_VIEWS)[number]['view'];
 
-// STITCH 一比一（2026-10-27）：14/14 块画板的左栏都是这三项 + 左下角设置，08 原文逐字
-// 「只保留三个日常导航」。一份名单，两条导航（`.app-nav` 与 B10 `#app-sidebar .nav`）共用——
-// 抄两份就是本仓反复判红的第二台账。`settings` 是画板左下角那一项，不算第四个日常入口。
-export const NAV_DAILY_VIEWS: readonly string[] = ['assistant', 'knowledge', 'projects', 'settings'];
+// The fusion workbench and its design entry share one set of daily destinations.
+export const NAV_DAILY_VIEWS: readonly string[] = ['dashboard', 'projects', 'handoffs', 'assistant', 'knowledge', 'settings'];
 
 // Chinese page name for a view id. Headings must never expose the internal route
 // id (`research`, `preflight-qa`) where the operator clicked a Chinese label.
@@ -835,20 +833,13 @@ export async function renderDashboard(target: HTMLElement): Promise<void> {
     : `交付包（未读回 ${probes.length - bundlesReadable}/${probes.length} 项目）`;
   const sysCount = systems.design_systems.length;
   const projCount = projects.projects.length;
-  // B10 1:1 page-head (h2 + p + .page-actions) — DESIGN-LAB honest copy, B10 layout.
-  // B10's dashboard page-head carries a secondary ghost + a primary action; the
-  // primary here navigates to the legacy workbench, which owns project creation
-  // (this page is a read-only readback and never writes).
   const pageHead = el('div', { class: 'page-head' },
     el('div', {},
-      el('h2', {}, '仪表盘'),
-      el('p', {}, '项目、品牌、预检与交付已可读回；研究、设计领域、协作尚未开放（见能力登记表）。')),
+      el('h2', {}, '我的工作台'),
+      el('p', {}, '从项目待办进入任务交接、核验和评阅。')),
     el('div', { class: 'page-actions' },
-      el('button', {
-        type: 'button', class: 'primary-btn',
-        onclick: () => { window.location.hash = ''; },
-      }, '+ 新建项目'),
-      el('a', { href: '#/handoffs', class: 'ghost-btn' }, '查看项目待办与任务交接')));
+      el('a', { href: '#/handoffs?create=1', class: 'primary-btn' }, '新建设计任务'),
+      el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务')));
   const grid = el('div', { class: 'kpi-grid' },
     kpiCard(String(projCount), '项目', '服务端项目台账读回，非统计猜测'),
     kpiCard(String(sysCount), '设计系统', '资源登记的设计系统总数 · 服务端目录读回'),
@@ -884,14 +875,6 @@ export async function renderDashboard(target: HTMLElement): Promise<void> {
     el('p', { class: 'view-hint' }, recentIds.length
       ? '按本机最近打开的项目排序（仅保存项目 id 于本机，不上传）。'
       : '本机尚未记录打开过的项目，暂按服务返回顺序显示。'));
-  // No quality route exists (`/api/quality` is absent and Human Jury is an open
-  // gate), so the dashboard shows no trend line at all. The previous panel drew
-  // a hardcoded rising sequence (56..96) under the heading 设计质量趋势: a
-  // footnote cannot make an invented improving curve honest.
-  const trendPanel = el('div', { class: 'panel' },
-    el('h3', {}, '设计质量趋势 · 未读回'),
-    el('p', { class: 'view-hint' }, '无质量读回路由（见能力登记表 quality / Human Jury）；'
-      + '不以演示序列充当评分。'));
   // B10 1:1 three-col: 设计域模块（Research / Brand / Delivery 三面板 + 说明）。
   // The B10 original draws a .progress bar in each panel; those widths (72 / 84 /
   // 65%) were constants with no denominator and no route, and one sat under copy
@@ -954,11 +937,93 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
       : el('li', { class: 'list-item' },
         el('div', {}, el('strong', {}, '尚无「继续项目」'),
           el('small', {}, '在本机打开过某个项目后，这里会显示最近打开的那一个。')))));
+  const activityView = el('div', { 'aria-live': 'polite' });
+  const activityLabels: Readonly<Record<string, string>> = {
+    LIVE: '有活动', ACTUAL_ZERO: '已确认无活动', STALE: '观察已过期',
+    UNKNOWN: '证据不足', UNAUTHORIZED: '未获准观察',
+  };
+  const loadActivity = el('button', { type: 'button', class: 'ghost-btn', onclick: async () => {
+    loadActivity.disabled = true;
+    activityView.replaceChildren(el('p', {}, '正在读取客户端活动…'));
+    try {
+      const data = await api<{ client_activity?: { scope: string; clients?: {
+        client_id: string; project_id: string; state: string; active_observed_executions: number | null;
+      }[] } }>('/work/observer/projection');
+      const activity = data.client_activity;
+      if (activity?.scope !== 'canonical_execution_observations' || !Array.isArray(activity.clients))
+        throw new Error('客户端活动证据不可用。');
+      activityView.replaceChildren(activity.clients.length ? el('ul', { class: 'list' },
+        ...activity.clients.map(row => el('li', { class: 'list-item' }, el('div', {},
+          el('strong', {}, row.client_id),
+          el('small', {}, row.project_id || '未关联项目')),
+          el('div', {}, activityLabels[row.state] ?? '证据不足',
+            (row.state === 'LIVE' || row.state === 'ACTUAL_ZERO') && Number.isSafeInteger(row.active_observed_executions)
+              ? ` · ${row.active_observed_executions} 个活动执行` : ''))))
+        : el('p', {}, '当前没有客户端执行观察记录。'));
+    } catch (error) {
+      activityView.replaceChildren(el('p', {}, '客户端活动未读回。' + errMsg(error)));
+    } finally {
+      loadActivity.disabled = false;
+    }
+  } }, '读取客户端活动');
+  const observerActivity = el('section', { class: 'panel' }, el('h3', {}, '客户端活动'),
+    el('p', {}, '仅统计已观察的执行。'), loadActivity, activityView);
+  const pricingView = el('div', { 'aria-live': 'polite' });
+  const priceLabels: Readonly<Record<string, string>> = {
+    UNKNOWN: '无报价', INVALID: '报价无效', STALE: '报价已过期',
+    NOT_METERED: '订阅计费', USAGE_COVERAGE_INCOMPLETE: '用量覆盖不完整',
+  };
+  const tokenLabels = {
+    input_tokens: '输入', output_tokens: '输出', cache_read_tokens: '缓存读取', cache_write_tokens: '缓存写入',
+  };
+  const loadPricing = el('button', { type: 'button', class: 'ghost-btn', onclick: async () => {
+    loadPricing.disabled = true;
+    pricingView.replaceChildren(el('p', {}, '正在读取用量估价…'));
+    try {
+      const data = await api<{ usage_pricing?: { scope: string; models?: {
+        project_id: string; provider: string; model: string; price_status: string;
+        sample_count: number; priced_sample_count: number; estimated_cost: string | null;
+        currency?: string; price_source?: string; price_valid_until?: string;
+        measured_tokens?: Record<string, { total: number | null; measured_samples: number }>;
+        latency_ms?: { total: string | null; measured_samples: number };
+      }[] } }>('/work/observer/projection');
+      const pricing = data.usage_pricing;
+      if (pricing?.scope !== 'canonical_usage_samples' || !Array.isArray(pricing.models))
+        throw new Error('估价证据不可用。');
+      pricingView.replaceChildren(pricing.models.length ? el('ul', { class: 'list' },
+        ...pricing.models.map(row => {
+          const amount = row.price_status === 'ESTIMATED' && typeof row.estimated_cost === 'string' && row.currency
+            ? `${row.estimated_cost} ${row.currency}` : priceLabels[row.price_status] ?? '无可用估价';
+          return el('li', { class: 'list-item' },
+            el('div', {}, el('strong', {}, `${row.provider} / ${row.model}`), el('small', {}, row.project_id),
+              ...Object.entries(tokenLabels).map(([key, label]) => {
+                const reading = row.measured_tokens?.[key];
+                const value = reading?.total != null && Number.isFinite(reading.total)
+                  ? `${reading.total.toLocaleString('zh-CN')} token（${reading.measured_samples} / ${row.sample_count} 条样本）`
+                  : '无实测数据';
+                return el('small', {}, `${label} · ${value}`);
+              }), el('small', {}, row.latency_ms?.total == null ? '延迟 · 无实测数据'
+                : `累计延迟 · ${row.latency_ms.total} ms（${row.latency_ms.measured_samples} / ${row.sample_count} 条样本）`)),
+            el('div', {}, el('strong', {}, amount),
+              el('small', {}, `${row.priced_sample_count} / ${row.sample_count} 条样本有估价依据`),
+              row.price_source ? el('small', {}, `报价来源 ${row.price_source}`) : '',
+              row.price_valid_until ? el('small', {}, `有效至 ${row.price_valid_until}`) : ''));
+        })) : el('p', {}, '当前没有用量样本。'));
+    } catch (error) {
+      pricingView.replaceChildren(el('p', {}, '用量估价未读回。' + errMsg(error)));
+    } finally {
+      loadPricing.disabled = false;
+    }
+  } }, '读取用量估价');
+  const observerPricing = el('section', { class: 'panel' }, el('h3', {}, '用量估价'),
+    el('p', {}, '金额依据本机报价计算，实际费用以账单为准。'), loadPricing, pricingView);
   target.replaceChildren(
     pageHead,
     handoffQueue(),
+    observerActivity,
+    observerPricing,
     grid,
-    el('div', { class: 'two-col spaced-top' }, recentPanel, trendPanel),
+    recentPanel,
     modulePanels,
     // Pack 01_RESEARCH_AND_PRODUCT §101: the home page should offer 「继续项目」. It is
     // derived from the SAME local recency record the 最近项目 panel uses (project ids only,
@@ -1610,175 +1675,61 @@ function rightsFacts(data: RightsReadback): HTMLElement[] {
 
 // 证据系统 — read-only. Filing a rights decision is a Human Gate and happens on
 // 预检 / QA; this column reports what that gate actually produced, next to the delivery.
-// 证据系统 — the evidence link's own state, read from the service rather than assumed.
-//
-// `verified` and `current` are computed per receipt from the ledger plus the object database: the
-// first asks whether the bytes a receipt hashed are still where that receipt says they came from,
-// the second whether it still describes the checkout this service is running. Neither is a field
-// anybody can set, and neither is the same word as the other -- conflating them is what made every
-// receipt read as unverified on 2026-10-08. The read sits behind a button for the same reason the
-// delivery receipt does: it recomputes every byte claim in the ledger, so a verdict about evidence
-// nobody asked to check would be a guess dressed up as a readback.
-interface EvidenceReceipt {
-  id: string;
-  taskIds: string[];
-  kind: string;
-  outcome: string;
-  subjectSha: string;
-  binding: string;
-  observedAt: string;
-  verified: boolean;
-  current: boolean;
-  integrityReasons: string[];
-  currencyReasons: string[];
-}
-
-interface EvidenceProjection {
-  schemaVersion?: string;
-  subjectSha?: string;
-  ledger?: string;
-  totals?: { records?: number; outcomePass?: number; verified?: number;
-             unverified?: number; current?: number };
-  reasonCounts?: { integrity?: Record<string, number>; currency?: Record<string, number> };
-  receipts?: EvidenceReceipt[];
-  taskCounts?: Record<string, number>;
+interface QualificationEvidence {
+  candidate_version?: string;
+  count?: number;
+  records?: Array<{
+    capability_id: string;
+    operation: string;
+    outcome: string;
+    data_origin: string;
+    observed_at: string;
+    matches_running_candidate: boolean;
+  }>;
   error?: string;
 }
 
-// The honest empty for a read that never happened: collections present-but-empty and marked, every
-// scalar absent, because a 0 invented here would be a claim about the ledger that no emitter made.
-const EVIDENCE_PROJECTION_UNREADABLE: EvidenceProjection = {
-  receipts: [], reasonCounts: { integrity: {}, currency: {} }, taskCounts: {},
-};
+const QUALIFICATION_EVIDENCE_LIMIT = 12;
 
-const PROJECTION_RECEIPT_LIMIT = 12;
-
-// Derived only from the two booleans. No ledger outcome word is hand-copied into this file: the
-// service's vocabulary comes from the payload, and verify_state_vocabularies.py convicts a copy.
-function projectionStateWord(receipt: EvidenceReceipt): string {
-  if (!receipt.verified) return 'NOT VERIFIED';
-  return receipt.current ? 'VERIFIED CURRENT' : 'VERIFIED NOT CURRENT';
-}
-
-function projectionCount(value: number | undefined): string {
-  return typeof value === 'number' ? String(value) : '—';
-}
-
-function projectionReasonList(group: Record<string, number> | undefined,
-                              noneText: string): HTMLElement {
-  const entries = Object.entries(group ?? {}).sort((a, b) => a[0].localeCompare(b[0]));
-  if (!entries.length) return el('p', { class: 'view-hint' }, noneText);
-  return el('ul', { class: 'list' }, ...entries.map(([token, count]) => el('li', { class: 'list-item' },
-    el('div', {}, en(token), el('small', {}, '该理由命中的字节声明数')),
-    el('span', { class: 'tag warn' }, String(count)))));
-}
-
-function projectionReasonLine(label: string, reasons: string[]): HTMLElement {
-  if (!reasons.length) return el('small', {}, `${label}：无`);
-  return el('small', {}, label + '：',
-    ...reasons.slice(0, 3).flatMap((reason, index) => index === 0
-      ? [en(reason)] : [' · ', en(reason)]),
-    ...(reasons.length > 3 ? [el('span', {}, ` 等 ${reasons.length} 项`)] : []));
-}
-
-function projectionReceiptRows(receipts: EvidenceReceipt[]): HTMLElement {
-  const shown = receipts.slice(0, PROJECTION_RECEIPT_LIMIT);
-  const rest = receipts.length - shown.length;
-  return el('ul', { class: 'list' },
-    ...shown.map((receipt) => el('li', { class: 'list-item' },
-      el('div', {},
-        el('strong', {}, receipt.id),
-        el('small', { class: 'value-mono' },
-          `subject ${receipt.subjectSha.slice(0, 12)} · ${receipt.kind}`),
-        projectionReasonLine('完整性理由', receipt.integrityReasons),
-        projectionReasonLine('时效理由', receipt.currencyReasons)),
-      el('span', { class: receipt.verified ? (receipt.current ? 'tag ok' : 'tag info') : 'tag bad' },
-        en(projectionStateWord(receipt))))),
-    ...(rest > 0 ? [el('li', { class: 'list-item' },
-      el('div', {}, el('strong', {}, `其余 ${rest} 条未逐条列出`),
-        el('small', {}, '上方计数覆盖全部记录；此处只是不再展开，不是没有这些记录。')))] : []));
-}
-
-function evidenceProjectionPanel(data: EvidenceProjection, unread: string): HTMLElement {
-  // A 200 whose body carries an error word is its own fact: the request completed and the readback
-  // still declined to carry counts. The shape notice must not swallow that code, or the reviewer is
-  // left with a list of missing keys and no idea that the service named a reason.
-  const refusal = data.error
-    ? `服务端在响应里给出了拒绝码 ${String(data.error)}。` : '';
-  if (unread) {
-    return el('p', { class: 'error' },
-      `${refusal}${unread}；证据链状态未读回。未读回不等于已验证，也不等于没有问题。`);
-  }
-  if (data.error) {
-    return el('p', { class: 'error' },
-      `证据链状态未读回：${String(data.error)}。服务端拒绝时没有给出任何计数，`
-      + '本页不会替它补一个，也不会把拒绝解释成"没有证据问题"。');
-  }
-  const totals = data.totals;
-  const receipts = Array.isArray(data.receipts) ? data.receipts : [];
-  if (!totals || typeof totals.records !== 'number') {
-    return el('p', { class: 'error' },
-      '证据链状态未读回：响应没有给出 totals.records。缺少计数不得被当作 0 条记录。');
-  }
-  if (!Array.isArray(data.receipts)) {
-    return el('p', { class: 'error' },
-      '证据链状态未读回：响应没有给出 receipts 集合，无法逐条判断，也不会显示任何计数。');
-  }
-  return el('div', {},
-    el('div', { class: 'kpi-grid' },
-      kpiCard(projectionCount(totals.records), '条收据', 'config/task-ledger-r3.json'),
-      kpiCard(projectionCount(totals.verified), '字节可复现', '在其绑定提交上重算'),
-      kpiCard(projectionCount(totals.unverified), '不可复现', '含未通过 outcome 的行'),
-      kpiCard(projectionCount(totals.current), '仍适用当前检出', 'verified 的子集')),
-    el('h4', {}, '完整性理由分布（为何这些字节不再在其声称的来源处）'),
-    projectionReasonList(data.reasonCounts?.integrity,
-      '没有完整性理由：本次读回没有发现无法复现的字节声明。'),
-    el('h4', {}, '时效理由分布（为何完整的收据不再描述当前检出的字节）'),
-    projectionReasonList(data.reasonCounts?.currency,
-      '没有时效理由：所有完整收据引用的文件都与当前检出一致。'),
-    el('h4', {}, '逐条收据'),
-    receipts.length ? projectionReceiptRows(receipts)
-      : el('p', { class: 'view-hint' }, '账本没有任何收据；这是读回来的空账本，不是读回失败。'),
-    el('p', { class: 'view-hint' },
-      `判定对象为当前检出 ${data.subjectSha ? data.subjectSha.slice(0, 12) : '（响应未给出）'}`
-      + `，来源 ${data.ledger ?? '（响应未给出）'}。`
-      + '该读回对当前检出重新计算，不读取 reports/current/（生成物绑定它写下时所在的提交）。'
-      + '"仍适用当前检出"是"字节可复现"的子集：完整的收据若引用的文件已移动，它仍是诚实的历史，'
-      + '但不是今天这份代码的证据。'));
-}
-
-async function runEvidenceProjection(host: HTMLElement): Promise<void> {
-  host.replaceChildren(el('p', { class: 'view-loading' },
-    '正在对当前检出重算证据链完整性（逐条复算字节声明，约一秒）…'));
+async function runQualificationEvidence(host: HTMLElement): Promise<void> {
+  host.replaceChildren(el('p', { class: 'view-loading' }, '正在读取本工作区的能力探测记录…'));
   try {
-    const data = await apiOrEmpty<EvidenceProjection>('/evidence-projection',
-      EVIDENCE_PROJECTION_UNREADABLE);
-    host.replaceChildren(evidenceProjectionPanel(data, shapeNotice(data)));
+    const data = await apiOrEmpty<QualificationEvidence>('/v1/qualification-evidence', {});
+    const unread = shapeNotice(data);
+    const records = data.records;
+    if (data.error || unread || !Array.isArray(records) || data.count !== records.length
+        || typeof data.candidate_version !== 'string') {
+      host.replaceChildren(el('p', { class: 'error' },
+        '能力探测记录未读回：' + (data.error || unread || '响应缺少一致的记录、计数或候选版本。')));
+      return;
+    }
+    const shown = records.slice(-QUALIFICATION_EVIDENCE_LIMIT).reverse();
+    host.replaceChildren(
+      el('p', {}, `共 ${records.length} 条记录 · 当前候选 ${data.candidate_version.slice(0, 12)}`),
+      ...shown.map(record => el('p', {},
+        `${record.capability_id} · ${record.operation} · `,
+        el('span', { lang: 'en' }, String(record.outcome)),
+        ` · ${record.data_origin} · ${record.observed_at} · `,
+        record.matches_running_candidate === true ? '对应当前候选' : '候选版本不匹配')),
+      ...(records.length > shown.length ? [el('p', { class: 'view-hint' },
+        `其余 ${records.length - shown.length} 条未逐条列出。`)] : []),
+      el('p', { class: 'view-hint' }, '这里展示探测记录；当前资格仍由能力目录结合有效期、数据来源和授权判定。'));
   } catch (error) {
-    const envelope = (error as Error & { serviceEnvelope?: Record<string, unknown> })
-      .serviceEnvelope;
+    const envelope = (error as Error & { serviceEnvelope?: Record<string, unknown> }).serviceEnvelope;
     const code = typeof envelope?.['error'] === 'string' ? envelope['error'] : errMsg(error);
-    host.replaceChildren(el('p', { class: 'error' },
-      `证据链状态未读回：${String(code)}。服务端在拒绝时没有给出任何计数或收据列表，`
-      + '本页不会把一次拒绝显示成"没有证据问题"。'));
+    host.replaceChildren(el('p', { class: 'error' }, `能力探测记录未读回：${String(code)}。`));
   }
 }
 
-function evidenceProjectionPanelBox(): HTMLElement {
-  const out = el('div', { class: 'evidence-projection-outcome', id: 'evidence-projection-outcome' },
-    el('p', { class: 'view-hint' },
-      '尚未读回证据链完整性：这一判定要对当前检出逐条复算，不在页面构建时自动执行，'
-      + '也不读取任何生成物。未读回不等于已验证。'));
-  const run = el('button', { type: 'button', class: 'ghost-btn', id: 'evidence-projection-run' },
-    '读回证据链完整性');
-  run.onclick = (): void => { void runEvidenceProjection(out); };
+function qualificationEvidencePanel(): HTMLElement {
+  const output = el('div', { class: 'evidence-projection-outcome', id: 'qualification-evidence-outcome' },
+    el('p', { class: 'view-hint' }, '尚未读取能力探测记录。'));
+  const button = el('button', { type: 'button', class: 'ghost-btn', id: 'qualification-evidence-run' },
+    '读取能力探测记录');
+  button.onclick = (): void => { void runQualificationEvidence(output); };
   return el('div', { class: 'panel' },
-    el('h3', {}, '证据链完整性 · Human EVIDENCE'),
-    run, out,
-    el('p', { class: 'view-hint' },
-      '来源 GET /api/evidence-projection（src/design_lab/governance/evidence_readback.py 依 '
-      + 'design-lab/schemas/evidence-projection.schema.json 校验自身后才应答）。'
-      + '本页只读回，不修改账本：账本行由验证运行时写入，投影状态由这条读回呈现。'));
+    el('h3', {}, 'AIWORKLAB 能力探测记录'), button, output,
+    el('p', { class: 'view-hint' }, '来源 GET /api/v1/qualification-evidence。'));
 }
 
 function evidenceRightsColumn(data: RightsReadback, unread: string): HTMLElement {
@@ -2721,6 +2672,15 @@ export async function renderCapabilityLibrary(target: HTMLElement,
   // the research slot. Findings now read back over GET /api/projects/{id}/research at the top of
   // this route, so restating a missing route here would be a claim the service no longer supports.
   const researchCard = CAPABILITY_REGISTRY.find((c) => c.capabilityId === 'research-insights');
+  const readiness = data.evidenceReadiness;
+  const evidencePanel = readiness && Array.isArray(readiness.capabilities) ? el('section', { class: 'panel' },
+    el('h3', {}, '设计能力有效证据'),
+    el('p', { class: 'view-hint' }, readiness.state === 'NO_FUSION_BINDINGS'
+      ? '当前检出尚未登记能力与复验证据的绑定。' : `证据读取状态 · ${readiness.state}`),
+    el('ul', { class: 'list' }, ...readiness.capabilities.map(row => el('li', { class: 'list-item' },
+      el('div', {}, el('strong', {}, row.title),
+        el('small', {}, `历史 ${row.recordedLevel ?? '无记录'} · 当前 ${row.effectiveLevel} · 要求 ${row.requiredLevel}`)),
+      el('small', {}, row.requiresRequalification ? '需重新验证' : row.meetsFloor ? '达到证据要求' : '证据等级不足'))))) : null;
   target.replaceChildren(
     el('div', { class: 'page-head' },
       el('div', {},
@@ -2751,6 +2711,7 @@ export async function renderCapabilityLibrary(target: HTMLElement,
           el('thead', {}, el('tr', {},
             ...TABLE_COLUMNS.map((h) => el('th', {}, h)))),
           body))),
+    ...(evidencePanel ? [evidencePanel] : []),
     el('div', { class: 'panel' },
       el('h3', {}, '分类轴现状'),
       el('p', { class: 'view-hint' },
@@ -8275,12 +8236,10 @@ export async function renderEvidence(target: HTMLElement): Promise<void> {
               el('tr', {}, el('th', { scope: 'row' }, '活动绑定'), el('td', {}, active)))))),
       systems,
       el('p', { class: 'view-hint' }, '版本链（brief / direction 逐版本）在工作台点单条时读回；本页为只读证据视图，不修改 lineage。'
-        + '交付登记的两项读回（预检 / 收据）需要选中交付包后点击执行；证据链完整性由上方'
-        + '卡片对当前检出读回（GET /api/evidence-projection），但 E0–E5 的逐条证据记录'
-        + '仍无服务路由。'),
+        + '交付登记的预检和收据需要选中交付包后读取。能力探测记录由上方卡片读取。'),
       ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp));
     return done;
-  }, evidenceProjectionPanelBox());
+  }, qualificationEvidencePanel());
 }
 
 // 项目详情 — B07 routes.json 的 `/projects/:id`（project-detail）。W03「项目中心」
@@ -9866,7 +9825,9 @@ export function mountAppShell(): void {
       // Replacing every child destroys the element the user had focused, which
       // drops the caret to <body> on each route change. Move focus to the view
       // host instead, so the next Tab continues inside what just loaded.
-      if (document.activeElement === document.body) target.focus({ preventScroll: true });
+      const routeFocus = target.querySelector?.<HTMLElement>('[data-route-focus]');
+      if (routeFocus) routeFocus.focus();
+      else if (document.activeElement === document.body) target.focus({ preventScroll: true });
     }).catch((error) => {
       if (generation !== routeGeneration || current() !== view || token !== routeToken) return;
       target.replaceChildren(el('p', { class: 'error' }, `视图读回失败：${errMsg(error)}`));
@@ -9955,7 +9916,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // A <nav> element, not a div[aria-label]: role=generic does not support an accessible
   // name, so the label was silently dropped and no navigation landmark existed on routed
   // views (the legacy <nav> is hidden there).
-  const navList = el('nav', { class: 'nav', 'aria-label': 'DESIGN-LAB 导航' },
+  const navList = el('nav', { class: 'nav', 'aria-label': 'AIWORKLAB 导航' },
     ...navGroupChunks(B10_NAV, (n) => el('button', {
       type: 'button',
       dataset: { route: n.route },
@@ -9994,19 +9955,15 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
 
   const sidebar = el('aside', { class: 'sidebar', id: 'app-sidebar' },
     el('div', { class: 'brand' },
-      el('div', { class: 'brand-mark', 'aria-hidden': 'true' }),
+      el('div', { class: 'brand-mark fusion-mark', 'aria-hidden': 'true' }, 'AW'),
       el('div', {},
-        el('h1', {}, 'DESIGN-LAB'),
-        // 16 characters do not fit a 168px rail on one line; break at the phrase's own seam
-        // instead of wherever the browser runs out of room (measured: it split 设计 in two).
-        el('small', {}, el('span', { class: 'brand-line' }, '专业视觉智能'),
-          el('span', { class: 'brand-line' }, '与可复用设计能力系统')))),
+        el('h1', {}, 'AIWORKLAB'), el('small', {}, '个人工作台'))),
     navList,
     // No identity route exists (/api/health returns status/version/scope only),
     // so the footer cannot name a logged-in workspace owner. 'Alex / Personal
     // Workspace' was leftover B10 mock-up content presented as fact.
     el('div', { class: 'sidebar-footer' },
-      el('div', { class: 'avatar', 'aria-hidden': 'true' }, 'D/L'),
+      el('div', { class: 'avatar', 'aria-hidden': 'true' }, 'AW'),
       el('div', {},
         el('strong', {}, '本地单用户'),
         el('small', { id: 'personal-connection' }, '本机服务未连接'))));

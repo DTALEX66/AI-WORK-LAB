@@ -650,9 +650,9 @@ def ui_claims() -> dict[str, dict]:
                                 "现写的样本，未知组保持 null 而非 0（具名断言 + 植入反证）；" + no_ui
                                 + "缺口：「项目/用量」视图未生成，真实计费链路未跑过。"},
         "work:rules-adaptation": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                                  "basis": "两张实测路由表中不存在任何规则适配端点，backend/ 与 domains/ 下亦无对应读写面；来源侧的两个 HTTP 服务逐一列举过自己的端点（WORK-LAB 的 services/control/control_service.py:1148 = /api/control/descriptor、/api/control/operations、/health；与 services/orchestration/sidecar.py:714 = /api/projection、/api/v1/snapshot、/repair-packs、/solutions、/evidence-range、/events），里面都没有这一项：所以这是「从未有后端面」而不是「融合时丢了后端面」。这一层要不要新建，属 owner 的产品范围决定，不由本批擅自补端点。"},
+                                  "basis": "两张实测路由表中不存在任何规则适配端点，backend/ 与 domains/ 下亦无对应读写面；本项目路由实测依据见 migration/route-surface.csv。这一层要不要新建，属 owner 的产品范围决定，不由本批擅自补端点。"},
         "work:privacy": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                         "basis": "「隐私与采集」在产品边界上成立（私有正文限制、原始任务内容与遥测分离写在 08 的 invariants 与 INTEGRATION_POLICY §5），但没有实现该设置的读写面与开关，故是缺口而不是半成品。来源侧的两个 HTTP 服务逐一列举过自己的端点（WORK-LAB 的 services/control/control_service.py:1148 = /api/control/descriptor、/api/control/operations、/health；与 services/orchestration/sidecar.py:714 = /api/projection、/api/v1/snapshot、/repair-packs、/solutions、/evidence-range、/events），里面都没有这一项：所以这是「从未有后端面」而不是「融合时丢了后端面」。来源侧它只作为设置区的一部分出现（WORK-LAB apps/observer/frontend/src/lib/legacyRoutes.ts:184 的 evidence 指向 apps/observer/frontend/src/views/settingsPrivacy.contract.test.tsx），属前端交付面。"},
+                         "basis": "「隐私与采集」在产品边界上成立（私有正文限制、原始任务内容与遥测分离写在 08 的 invariants 与 INTEGRATION_POLICY §5），但没有实现该设置的读写面与开关，故是缺口而不是半成品。本项目路由实测依据见 migration/route-surface.csv。来源侧它只作为设置区的一部分出现（历史路由的证据为隐私设置前端合同测试），属前端交付面。"},
         "work:executions": {"location": "GET /api/v1/tasks/([0-9a-f]{32})", "evidence": manual,
                             "status": "PARTIAL",
                             "basis": "执行记录以 Attempt 形式随任务读回；" + no_ui + "缺口：「任务/执行记录」视图未生成。"},
@@ -674,7 +674,7 @@ def ui_claims() -> dict[str, dict]:
                                      "（具名断言 + 植入反证）；" + no_ui
                                      + "缺口：持续 watcher/SSE 推送仍在独立 sidecar（docs/CODEX-AUDIT-ENTRY.md §7），「项目/运行状态」视图未生成。"},
         "work:delivery": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                          "basis": "WORK 侧「任务/交付」没有端点：交付面（bundles/receipt）只存在于 DESIGN 兼容路由，未与统一任务信封接通，也没有 WORK 交付台账。来源侧的两个 HTTP 服务逐一列举过自己的端点（WORK-LAB 的 services/control/control_service.py:1148 = /api/control/descriptor、/api/control/operations、/health；与 services/orchestration/sidecar.py:714 = /api/projection、/api/v1/snapshot、/repair-packs、/solutions、/evidence-range、/events），里面都没有这一项：所以这是「从未有后端面」而不是「融合时丢了后端面」。来源前端路由表里也没有独立的 /delivery 项。"},
+                          "basis": "WORK 侧「任务/交付」没有端点：交付面（bundles/receipt）只存在于 DESIGN 兼容路由，未与统一任务信封接通，也没有 WORK 交付台账。本项目路由实测依据见 migration/route-surface.csv。来源前端路由表里也没有独立的 /delivery 项。"},
         "work:trust": {"location": "GET /api/v1/tasks/([0-9a-f]{32})/completion", "evidence": stale_guard,
                        "status": "PARTIAL",
                        "basis": "核验与可信详情由 completion 计算 + 结果时效（stale 拒绝）支撑；" + no_ui + "缺口：「任务/核验与可信详情」视图未生成。"},
@@ -685,9 +685,9 @@ def ui_claims() -> dict[str, dict]:
                                    "（缺失不等于空数组；具名断言 + 植入反证）；" + no_ui
                                    + "缺口：任何软件被安装/探测/授权/可执行均未证明，视图未生成。"},
         "work:settings": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                          "basis": "「设置」作为总入口没有对应的统一读写面：/api/v1/health 与 /api/environment 只回答服务与本机构环境，规则/隐私/审批策略的持久化设置在两表中均无端点。来源侧的两个 HTTP 服务逐一列举过自己的端点（WORK-LAB 的 services/control/control_service.py:1148 = /api/control/descriptor、/api/control/operations、/health；与 services/orchestration/sidecar.py:714 = /api/projection、/api/v1/snapshot、/repair-packs、/solutions、/evidence-range、/events），里面都没有这一项：所以这是「从未有后端面」而不是「融合时丢了后端面」。来源侧它是前端路由（WORK-LAB .ui-reference/WORK-LAB/07_B07_前端开发规范_L7/routes/routes.ts:13 path=/settings）。"},
+                          "basis": "「设置」作为总入口没有对应的统一读写面：/api/v1/health 与 /api/environment 只回答服务与本机构环境，规则/隐私/审批策略的持久化设置在两表中均无端点。本项目路由实测依据见 migration/route-surface.csv。来源侧它是前端路由（历史路径 /settings）。"},
         "work:rules-policy": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                              "basis": "同 work:rules-adaptation：实测路由表中无规则策略端点，domains/ 下无策略账本读写实现。来源侧的两个 HTTP 服务逐一列举过自己的端点（WORK-LAB 的 services/control/control_service.py:1148 = /api/control/descriptor、/api/control/operations、/health；与 services/orchestration/sidecar.py:714 = /api/projection、/api/v1/snapshot、/repair-packs、/solutions、/evidence-range、/events），里面都没有这一项：所以这是「从未有后端面」而不是「融合时丢了后端面」。来源侧同样是前端路由（.ui-reference/WORK-LAB/07_B07_前端开发规范_L7/routes/routes.ts:8 path=/policies, id=rules-policy）。"},
+                              "basis": "同 work:rules-adaptation：实测路由表中无规则策略端点，domains/ 下无策略账本读写实现。本项目路由实测依据见 migration/route-surface.csv。来源侧同样是前端路由（历史路径 /policies，入口编号 rules-policy）。"},
         "work:audit": {"location": "GET /api/v1/integrity",
                        "evidence": V03_AUDIT_TEST, "status": "PARTIAL",
                        "basis": "完整性/诊断读面存在（integrity），且篡改一条结果摘要会被点名为 "
@@ -706,7 +706,7 @@ def ui_claims() -> dict[str, dict]:
                             "basis": "人工任务包生成/声明/导入/核验全链路有测试；生成本身不声明交接。" + no_ui
                                      + "缺口：「任务/人工任务包」视图未生成。"},
         "work:workflows": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                           "basis": "该行写「P1保留既有」，但本仓没有任何工作流模板/流程端点：workflow_core 只有 repair pack 状态机与投影。来源侧的两个 HTTP 服务逐一列举过自己的端点（WORK-LAB 的 services/control/control_service.py:1148 = /api/control/descriptor、/api/control/operations、/health；与 services/orchestration/sidecar.py:714 = /api/projection、/api/v1/snapshot、/repair-packs、/solutions、/evidence-range、/events），里面都没有这一项：所以这是「从未有后端面」而不是「融合时丢了后端面」。来源侧 workflows 是前端路由与视图（.ui-reference/WORK-LAB/07_B07_前端开发规范_L7/routes/routes.ts:3 的 /workflows 与 :4 的 /workflows/:id；apps/observer/frontend/src/lib/legacyRoutes.ts:163 的 seedId=workflows 是 compat-lane），没有可「保留」的后端读写面——「P1保留既有」对这行指的是入口，不是端点。"},
+                           "basis": "该行写「P1保留既有」，但本仓没有任何工作流模板/流程端点：workflow_core 只有 repair pack 状态机与投影。本项目路由实测依据见 migration/route-surface.csv。来源侧 workflows 是前端路由与视图（历史路径 /workflows 与 /workflows/:id，兼容入口编号 workflows），没有可「保留」的后端读写面——「P1保留既有」对这行指的是入口，不是端点。"},
         "work:workflow-editor": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "DEFERRED_P3",
                                  "basis": "该行分期「P1保留既有；P3复杂新增」：高级流程编辑器属复杂新增，按 09 分期表 L30/L31（P3）延期，来源与接缝保留，本行不声称已实现。"},
         "work:observer": {"location": "GET /api/work/observer/snapshot", "evidence": f09,
@@ -806,10 +806,9 @@ def ui_claims() -> dict[str, dict]:
                                          + PARTIAL_MARKER + "宿主真实导出（Human Gate 与冻结范围）未证明。",
                                          V03_DELIVERABLES_TEST),
         "design:evidence": design_row("PARTIAL",
-                                      "；证据投影路由在，其缺席拒绝已被断言为点名缺失账本路径的 409 "
-                                      "EVIDENCE_LEDGER_ABSENT 且不携带 receipts（具名断言 + 植入反证）"
-                                      + PARTIAL_MARKER + "有账本时的 receipts 读回无法经此路由证明——"
-                                      "融合检出有意不带该账本，属 owner 的打包决定；视图渲染同样未证明。",
+                                      "；旧投影固定拒绝并返回本项目能力探测接口；"
+                                      "当前读回由资格记录提供。"
+                                      + PARTIAL_MARKER + "真正宿主或外部执行的证据不由本条代替。",
                                       V03_EVIDENCE_TEST),
         "design:preflight-qa": design_row("PARTIAL",
                                           "；该行分期「P1保留既有；P2宿主；P3复杂新增」，" + PARTIAL_MARKER
@@ -1166,13 +1165,13 @@ def family_claims() -> dict[str, dict]:
                       "basis": "改进面诚实回答 CONTRACT_ONLY / activation_state=UNAVAILABLE，能力目录把 core.evolution 标为 DECLARED 且 can_invoke=false；" + PARTIAL_MARKER
                               + "「P3 完整执行链」——技能/插件/前后端修改分开、独立验收与回退——未实现（09 分期表 L32）。"},
         "build-test": {"location": find_definition("record", "scripts/verify_isolated_install.py"),
-                       "evidence": "evidence:a01-a10-results.json#results.A08;tests/unified/test_v14_registers.py::test_coverage_register_accounts_for_every_source_file",
+                       "evidence": "tests/unified/test_v14_registers.py::test_offline_build_refuses_reused_or_escaping_run_ids;tests/unified/test_v07_migration.py::test_migrated_file_digests_match_their_sources",
                        "status": "IMPLEMENTED_VERIFIED",
                        "basis": "wheel 离线构建并安装到隔离目录、安装态 __file__ 全部指向安装树（A08 实测记录），真实 loopback HTTP 与持久化由本仓回归覆盖；未继承旧 CI 绿。"},
         "unclassified": {"location": "migration/review/unclassified-review.json:4",
                          "evidence": V18_UNCLASSIFIED_TEST, "status": "IMPLEMENTED_VERIFIED",
                          "basis": "复核登记的 8/8 不再靠它自己的话：条数、族名词表、理由唯一性与处置一致性全部"
-                                 "从 migration/mapping.csv 与能力族登记表现算，人口双向对齐（既不会漏第 9 条，"
+                                 "从审计历史已复核的人口摘要与本项能力族登记校验，人口与去向核对（既不会漏第 9 条，"
                                  "也不会多出无主复核）；四组文件内植入加一次人口植入都会把断言变红。"
                                  "归属判断在语义上是否恰当仍是人的判断，本行不声称已被证明。"},
     }
@@ -1186,17 +1185,18 @@ def requirement_claims() -> dict[str, dict]:
         "U01": {"location": "POST /api/v1/projects", "evidence": projects, "status": "PARTIAL",
                 "basis": "两域已在同一后端、同一任务/数据入口上共同读写（work 与 design 同表注册并读回）；" + PARTIAL_MARKER
                         + "「单壳」尚未交付——统一桌面壳属 STITCH 前端，本轮登记为 NOT_RUN（evidence:delivery-summary.json#outstanding）。"},
-        "U02": {"location": "migration/source-coverage-work.csv:2",
-                "evidence": "tests/unified/test_v14_registers.py::test_coverage_register_accounts_for_every_source_file;" + "tests/unified/test_v12_data_migration.py::test_migration_preserves_revisions_digests_and_references",
+        "U02": {"location": "migration/copies.json:4",
+                "evidence": "tests/unified/test_v07_migration.py::test_migrated_file_digests_match_their_sources;"
+                            "tests/unified/test_v12_data_migration.py::test_migration_preserves_revisions_digests_and_references",
                 "status": "IMPLEMENTED_VERIFIED",
-                "basis": "四个维度各自有面：源文件=逐文件覆盖登记（类别之和=行数由测试现算），语义=mapping.csv 与逐条去向登记，"
-                        "行为=tests/unified 回归，数据=test_v12 受控迁移（含幂等/回滚/命名空间）。去重按 EQUIVALENT_MERGED/PRESENT_IN_TARGET 逐条判定。"},
+                "basis": "项目复制登记提供本仓目标与摘要，历史语义判定留在审计记录，本项目逐条去向由现行登记承载。"
+                         "行为由当前回归验证，业务数据迁移验证覆盖修订、摘要、引用、幂等和回滚。"},
         "U03": {"location": "POST /api/v1/attempts/([0-9a-f]{32})/pack", "evidence": manual,
                 "status": "PARTIAL",
                 "basis": "确定流程直调工具（人工任务包/迁移工具/CLI）不依赖 Agent 即可闭环，且有测试；" + PARTIAL_MARKER
                         + "「成熟能力优先复用」目前只有迁入清单与去向判定支撑，没有复用度指标可测。"},
         "U04": {"location": "POST /api/v1/attempts/([0-9a-f]{32})/handoff-declarations",
-                "evidence": "evidence:a01-a10-results.json#results.P3_multi_agent;" + "tests/unified/test_v05_rejections.py::test_adapter_dispatch_is_not_allowed_this_batch",
+                "evidence": "tests/unified/test_v05_rejections.py::test_adapter_dispatch_is_not_allowed_this_batch",
                 "status": "DEFERRED_P2",
                 "basis": "本行交付原文即「本批保留合同，真实接线按条件分期」：合同（Attempt/执行模式枚举/拒绝外部回执冒充）已保留并有测试，"
                         "真实多 Agent 派发按 09 分期表 L21（P2 单个执行器）与 L30（P3 多 Agent）分期，实测登记 P3_multi_agent 未运行。"},
@@ -1215,7 +1215,7 @@ def requirement_claims() -> dict[str, dict]:
                 "status": "PARTIAL",
                 "basis": "候选合同、独立验收门（拒绝伪 PASS）与升级/恢复的数据合同在；" + PARTIAL_MARKER
                         + "本行交付原文把执行划为 P3（09 分期表 L32 完整自改写激活与回退未实现）。"},
-        "U09": {"location": ABSENT, "evidence": "evidence:a01-a10-results.json#results.FRONTEND_STITCH", "status": "GAP",
+        "U09": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
                 "basis": "提示词文件只在只读任务包内（01_STITCH_完整前端提示词.txt），其交付物——前端设计稿与实现——本轮未产生，实测登记 FRONTEND_STITCH 为未运行；"
                         "F01-F10 帧与 J1-J9 在本仓没有任何对应实现或断言，本行是缺口而不是延期项（09 分期表把它列为必做波次的交接物）。"},
         "U10": {"location": find_binding("V1_ROUTES", "backend/v1.py"), "evidence": "tests/unified/test_v02_surface.py::test_health_is_real_service_metadata;" + manual,
@@ -1224,7 +1224,7 @@ def requirement_claims() -> dict[str, dict]:
                         "V1_ROUTES %d 条、兼容表 %d 条，本行不复述手抄数字；"
                         "真实 loopback HTTP + 持久化 + 重启读回由具名测试断言。"
                         % route_counts()},
-        "U11": {"location": "repo:branch", "evidence": "evidence:delivery-summary.json#git",
+        "U11": {"location": "repo:branch", "evidence": "tests/unified/test_v20_inrepo_evidence.py::test_audit_state_binds_a_real_commit_in_this_branch_and_has_no_hand_typed_sha",
                 "status": "IMPLEMENTED_VERIFIED",
                 "basis": "本仓在检出的本地工作分支上执行，分支名由 `git symbolic-ref --short HEAD` 现读"
                         "（现为 %s；2026-11-02 仓库规范化时主线定为 main，那条融合批次分支已退掉，"
@@ -1240,25 +1240,25 @@ def requirement_claims() -> dict[str, dict]:
         "U12": {"location": find_definition("derive_catalog", "backend/core/capabilities.py"), "evidence": caps + ";" + "tests/unified/test_v11_audit_rework.py::test_f01_registered_gap_paths_all_have_a_real_disposition",
                 "status": "IMPLEMENTED_VERIFIED",
                 "basis": "两条都可测：延期面在能力目录里保持 DECLARED/DEFERRED 并带 phase、can_invoke=false（不降级冒充）；"
-                        "来源与接缝的保留由逐条去向登记（migration/work-gap-disposition.csv，行数与报告现算对账）+ 逐文件覆盖登记断言，延期不等于删除。"},
+                        "历史来源与接缝去向见项目审计，现行接线依据运行入口和项目内验证。"},
         "U13": {"location": find_definition("_v1_build_pack", "backend/v1.py"),
                 "evidence": "tests/unified/test_v05_rejections.py::test_adapter_dispatch_is_not_allowed_this_batch;" + "tests/unified/test_v09_honesty.py::test_connections_never_claim_connected_without_a_probe",
                 "status": "IMPLEMENTED_VERIFIED",
                 "basis": "运行面上没有任何可把项目/数据推向远端的入口：外部派发在 pack 处直接 400 拒绝，"
                         "且不存在把连接改成 CONNECTED 的路由（POST /api/v1/connections 实测 404）。"
                         "本行只声称代码层不被绕过；系统级出站隔离未被证明（INTEGRATION_POLICY §2），2026-10-31 的首次上传是 owner 单独放行的例外（§6），不改变本行的禁止面。"},
-        "U14": {"location": find_definition("_v1_build_pack", "backend/v1.py"), "evidence": "tests/unified/test_v05_rejections.py::test_adapter_dispatch_is_not_allowed_this_batch;" + "evidence:a01-a10-results.json#results.A08",
+        "U14": {"location": find_definition("_v1_build_pack", "backend/v1.py"), "evidence": "tests/unified/test_v05_rejections.py::test_adapter_dispatch_is_not_allowed_this_batch",
                 "status": "PARTIAL",
                 "basis": "全部构建/测试/安装都在本地：A08 是离线隔离安装实测，工具与模型方式已在 INTEGRATION_POLICY §4 逐条核实；" + PARTIAL_MARKER
                         + "「禁止云构建/远程派发/自动同步」在代码与流程上成立，但系统级出站隔离未被证明，且执行本任务的模型本身是云端会话模型（§2 如实登记）。"},
         "U15": {"location": "docs/CODEX-AUDIT-ENTRY.md:1",
-                "evidence": "evidence:a01-a10-results.json#results;" + "evidence:f01-f10-closure.json#items",
+                "evidence": NO_EVIDENCE,
                 "status": "PARTIAL",
                 "basis": "我方一侧的交付齐了可被独立审的东西：候选摘要、原始日志、逐条反例与重跑记录；" + PARTIAL_MARKER
                         + "「由本地 Codex 审计」这一步在 owner 侧执行，其结论不由本仓生成也无法本仓自证，所以不能标 VERIFIED。"
                         "位置列只给出审计入口文件，不作为完成依据。"},
         "U16": {"location": "AI-WORK-LAB_HANDOFF_20261029/00_阅读顺序与需求确认.txt:1",
-                "evidence": "evidence:delivery-summary.json#outstanding",
+                "evidence": NO_EVIDENCE,
                 "status": "IMPLEMENTED_UNVERIFIED",
                 "basis": "共同约定文本已随任务包只读留存并在 08 与三份提示词中成形，本登记把它拆成 25 条逐行可对账的要求；"
                         "但「确认理解」是人的动作，无自动断言，故不标 VERIFIED。"},
@@ -1287,18 +1287,18 @@ def requirement_claims() -> dict[str, dict]:
                         "04 表 design:collaboration 行的「企业团队不进入主导航」与之呼应；本登记满足其「解释范围」部分。"
                         "排除不是缺口也不是待办，解除只认 owner 新的明确授权。"},
         "P07": {"location": "GET /api/projects/([0-9a-f]{32})/knowledge-candidates",
-                "evidence": "evidence:a01-a10-results.json#results.A06_real_user_data;" + manual,
+                "evidence": manual,
                 "status": "PARTIAL",
                 "basis": "「当前独立可运行」是可机验的：统一后端在没有 AAOS 的情况下跑通闭环（WORK 人工闭环测试全程不引用任何外部知识系统），"
                         "两张实测路由表中也不存在 AAOS 端点，保留的接缝是版本化的 KnowledgeCandidate 读面；真实用户数据迁移按 A06_real_user_data"
                         "登记为未运行，没有把未来接缝写成本轮依赖。" + PARTIAL_MARKER
                         + "「未来接缝」目前只有路由与合同：候选出口的读回与拒绝已由 05 candidate 行点名的两条具名断言覆盖，"                        "但真实用户数据迁移（A06_real_user_data）与 AAOS 侧合同联调仍未运行，故不能标 VERIFIED。"},
-        "E01": {"location": "AI-WORK-LAB_HANDOFF_20261029/12_来源基线.json:6",
-                "evidence": "evidence:a01-a10-results.json#results.F01",
+        "E01": {"location": "config/environment-baseline.json:51",
+                "evidence": "tests/unified/test_v20_inrepo_evidence.py::test_environment_baseline_source_anchors_are_the_live_git_heads",
                 "status": "IMPLEMENTED_VERIFIED",
-                "basis": "本机增量已按 INTEGRATION_POLICY §4 重新核实（来源多于云端锚点 → 以本地现状为迁移来源，锚点仅作研究参照，不回退），"
-                        "并落成逐文件覆盖登记 + 逐条去向登记 + F01 迁移注册表三条实测记录；来源基线是研究锚点而不是完成清单这一口径由该断言守住。"},
-        "E02": {"location": "docs/CODEX-AUDIT-ENTRY.md:1", "evidence": "evidence:delivery-summary.json#conclusion",
+                "basis": "迁移当时的来源核实记录留在审计历史。现行环境基线声明历史来源已退役，"
+                        "本项目能力、验收和运行由当前登记与项目内验证决定。"},
+        "E02": {"location": "docs/CODEX-AUDIT-ENTRY.md:1", "evidence": NO_EVIDENCE,
                 "status": "IMPLEMENTED_UNVERIFIED",
                 "basis": "原型/实现/构建/运行/部署五态在本登记与 delivery-summary 中被分开记录（例如 U11 明写 HEAD unborn、"
                         "design-tools 明写登记不算连接、U15 明写审计在 owner 侧）；但「全交付状态和限制一致」需要跨文档一致性检查，"

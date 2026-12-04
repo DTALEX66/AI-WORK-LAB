@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS projects (
   origin_provenance TEXT,
   registered_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS design_project_states (
+  project_id TEXT PRIMARY KEY REFERENCES projects(project_id),
+  revision   INTEGER NOT NULL,
+  document   TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tasks (
   task_id     TEXT PRIMARY KEY,
   project_id  TEXT NOT NULL,
@@ -315,6 +320,25 @@ class UnifiedStore:
     def list_projects(self) -> list[dict]:
         return [dict(r) for r in self.conn.execute(
             "SELECT * FROM projects ORDER BY registered_at, project_id")]
+
+    def get_design_project_state(self, project_id: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT document FROM design_project_states WHERE project_id=?", (project_id,)).fetchone()
+        return json.loads(row["document"]) if row else None
+
+    def save_design_project_state(self, project_id: str, state: dict, expected_revision: int) -> None:
+        payload = json.dumps(state, ensure_ascii=False, allow_nan=False)
+        if expected_revision == 0:
+            result = self.conn.execute(
+                "INSERT INTO design_project_states(project_id, revision, document) VALUES(?,?,?) "
+                "ON CONFLICT(project_id) DO NOTHING", (project_id, state["revision"], payload))
+        else:
+            result = self.conn.execute(
+                "UPDATE design_project_states SET revision=?, document=? WHERE project_id=? AND revision=?",
+                (state["revision"], payload, project_id, expected_revision))
+        self.conn.commit()
+        if result.rowcount != 1:
+            raise StoreError("DESIGN_PROJECT_STATE_REVISION_CONFLICT")
 
     # -- tasks ---------------------------------------------------------------
     def create_task(self, *, project_id: str, kind: str, title: str,

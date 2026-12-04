@@ -31,7 +31,6 @@ from published_stamp import keeping_the_recorded_stamp  # noqa: E402
 TARGET_ROOT = Path(__file__).resolve().parents[1]
 OUT = TARGET_ROOT / "config" / "isolated-install-verdict.json"
 BUILD_GLOB = str(TARGET_ROOT / ".project-local" / "build" / "*" / "verify-report.json")
-_ROOT = str(TARGET_ROOT).replace("\\", "/")
 _HOME = str(Path.home()).replace("\\", "/")
 
 # the numbers a reviewer needs -- counts, digests, verdicts, the argv that produced them
@@ -40,7 +39,7 @@ _KEEP_FIELD = re.compile(r"(count|sha|digest|files|passed|exit|wheel|top_level|m
                          re.IGNORECASE)
 
 
-def collapse(value):
+def collapse(value, source_root):
     """Repo/home-relative paths only; nothing machine-specific survives.
 
     Both spellings are replaced and the replacement is a substring search, not a prefix
@@ -50,26 +49,29 @@ def collapse(value):
     """
     if isinstance(value, str):
         text = value.replace("\\", "/")
-        for prefix, token in ((_HOME, "<HOME>"), (_ROOT, "<REPO>"), (str(Path.home()), "<HOME>")):
+        for prefix, token in ((source_root, "<REPO>"), (_HOME, "<HOME>")):
             if prefix and prefix in text:
                 text = text.replace(prefix, token)
         return text
     if isinstance(value, list):
-        return [collapse(item) for item in value]
+        return [collapse(item, source_root) for item in value]
     if isinstance(value, dict):
-        return {key: collapse(item) for key, item in value.items()}
+        return {key: collapse(item, source_root) for key, item in value.items()}
     return value
 
 
 def build(report_path: Path) -> dict:
     blob = report_path.read_bytes()
     document = json.loads(blob.decode("utf-8-sig"))
+    source_root = document["source_root"].replace("\\", "/")
+    interpreter = document["interpreter"]
+    producer = interpreter["sys_executable"]
     checks = []
     for check in document.get("checks") or []:
         entry = {"id": check.get("id"), "verdict": check.get("verdict")}
         for key, value in check.items():
             if key not in ("id", "verdict") and _KEEP_FIELD.search(key):
-                entry[key] = collapse(value)
+                entry[key] = collapse(value, source_root)
         checks.append(entry)
     return dict(
         schema="ai-work-lab/isolated-install-verdict/v1",
@@ -80,16 +82,17 @@ def build(report_path: Path) -> dict:
         generated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         observed_from=dict(report=str(report_path.relative_to(TARGET_ROOT)).replace("\\", "/"),
                            sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob)),
-        producer_commands=collapse([sys.executable + " -B -X utf8 scripts/build_offline_install.py",
-                                    sys.executable + " -B -X utf8 scripts/verify_isolated_install.py"]),
+        producer_commands=collapse([producer + " -B -X utf8 scripts/build_offline_install.py",
+                                    producer + " -B -X utf8 scripts/verify_isolated_install.py"],
+                                   source_root),
         overall=document.get("overall"),
-        failed_required=collapse(document.get("failed_required") or []),
-        blocked=collapse(document.get("blocked") or []),
+        failed_required=collapse(document.get("failed_required") or [], source_root),
+        blocked=collapse(document.get("blocked") or [], source_root),
         checks=checks,
         check_ids=[check["id"] for check in checks],
-        interpreter=collapse(document.get("interpreter")),
-        os=collapse(document.get("os")),
-        wheel_sha256=collapse(document.get("wheel_sha256")),
+        interpreter=collapse(interpreter, source_root),
+        os=collapse(document.get("os"), source_root),
+        wheel_sha256=collapse(document.get("wheel_sha256"), source_root),
         run_window=dict(started=document.get("generated_at"),
                         finished=document.get("finished_at")),
         note=("path values are collapsed to <REPO>/<HOME> prefixes; the install tree itself "

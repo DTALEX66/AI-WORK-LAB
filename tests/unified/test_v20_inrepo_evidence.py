@@ -114,19 +114,33 @@ def test_reRunning_the_candidate_口径_on_an_unchanged_tree_is_byte_identical(t
     assert written["digest"] in digests
 
 
-@pytest.mark.skipif(not LEGACY_BUILD_CLOSURE.is_file(),
-                    reason="the gitignored original of the 口径 is only on the audit "
-                           "machine; a fresh clone checks the tracked implementation "
-                           "against the recorded digest instead (test below)")
-def test_the_tracked_口径_reproduces_the_gitignored_original_that_the_audit_used():
+def test_the_tracked_口径_reproduces_the_gitignored_original_that_the_audit_used(tmp_path):
+    """Independently derive the candidate digest with staged, missing, new and ignored files."""
     cs = _module()
-    spec = importlib.util.spec_from_file_location("build_closure", LEGACY_BUILD_CLOSURE)
-    legacy = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(legacy)
-    assert legacy.candidate() == cs.candidate_state(), (
-        "the tracked implementation is not the 口径 the audit ran on")
-    assert hashlib.sha256(json.dumps(legacy.candidate(), sort_keys=True)
-                          .encode("utf-8")).hexdigest() == cs.digest_of(cs.candidate_state())
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_bytes(b"*.tmp\n")
+    (tmp_path / "known.txt").write_bytes(b"tracked")
+    (tmp_path / "removed.txt").write_bytes(b"will be absent")
+    subprocess.run(["git", "add", "--", "known.txt", "removed.txt"], cwd=tmp_path, check=True)
+    (tmp_path / "removed.txt").unlink()
+    (tmp_path / "new.txt").write_bytes(b"new")
+    (tmp_path / "ignore.tmp").write_bytes(b"not a candidate")
+    expected = {
+        ".gitignore": hashlib.sha256(b"*.tmp\n").hexdigest(),
+        "known.txt": hashlib.sha256(b"tracked").hexdigest(),
+        "new.txt": hashlib.sha256(b"new").hexdigest(),
+        "removed.txt": "MISSING",
+    }
+    assert cs.candidate_state(tmp_path) == expected
+    assert cs.digest_of(expected) == hashlib.sha256(
+        json.dumps(expected, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+    if LEGACY_BUILD_CLOSURE.is_file():
+        spec = importlib.util.spec_from_file_location("build_closure", LEGACY_BUILD_CLOSURE)
+        legacy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(legacy)
+        assert legacy.candidate() == cs.candidate_state()
 
 
 def test_the_two_readings_are_distinct_measurements_not_interchangeable():
@@ -197,7 +211,7 @@ def test_environment_baseline_agrees_with_this_interpreter_right_now():
         % (recorded["version_info"], list(sys.version_info[:3])))
     assert recorded["version_string"] == sys.version, (
         "the interpreter version string in the baseline is not what this interpreter says")
-    assert Path(recorded["executable"]).is_file()
+    assert (TARGET_ROOT / recorded["executable"]).is_file()
 
 
 def test_environment_baseline_agrees_with_the_sqlite_and_fts5_capability():
@@ -226,20 +240,26 @@ def test_environment_baseline_agrees_with_the_sqlite_and_fts5_capability():
 
 
 @pytest.mark.parametrize("domain", ["work", "design"])
-def test_environment_baseline_source_anchors_are_the_live_git_heads(domain):
-    data = _json(BASELINE)["read_only_source_roots"][domain]
-    root = Path(data["path"])
-    assert root.is_dir(), "the recorded read-only source root %s does not exist" % root
-    assert data["read_only"] is True, (
-        "%s is a source of this fusion and is read-only; the baseline may not say otherwise"
-        % root)
-    live = _git(["rev-parse", "HEAD"], cwd=root)
-    assert SHA_RE.match(live) and SHA_RE.match(data["head_observed"]), (
-        "the recorded anchor is not a full commit SHA")
-    assert live == data["head_observed"], (
-        "%s moved: baseline says %s, git now says %s. The read-only sources must not be "
-        "written by this project; if the source project itself advanced, regenerate the "
-        "baseline rather than editing the number." % (root, data["head_observed"], live))
+def test_environment_baseline_source_anchors_are_the_live_git_heads(domain, tmp_path):
+    """The baseline records retirement, and the resolver ignores former overrides."""
+    data = _json(BASELINE)
+    assert data["historical_source_access"][domain] == "RETIRED"
+    assert "read_only_source_roots" not in data
+    command = (
+        "import source_roots; "
+        "from pathlib import Path; "
+        "assert not source_roots.resolve(__import__('sys').argv[1]).is_dir()"
+    )
+    import os
+    override = {"work": "AWL_SOURCE_ROOT_WORK", "design": "AWL_SOURCE_ROOT_DESIGN"}
+    test = subprocess.run(
+        [sys.executable, "-B", "-X", "utf8", "-c", command, domain],
+        cwd=TARGET_ROOT / "scripts",
+        env={**os.environ, override[domain]: str(tmp_path)},
+        capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert test.returncode == 0, test.stdout + test.stderr
+
 
 
 def test_audit_state_binds_a_real_commit_in_this_branch_and_has_no_hand_typed_sha():
@@ -279,7 +299,9 @@ def test_every_recorded_path_in_the_two_evidence_files_exists():
     for path in (BASELINE, AUDIT_STATE):
         data = _json(path)
         for recorded in data.get("paths_verified_to_exist", []):
-            if not Path(recorded).exists():
+            if path == BASELINE:
+                assert not Path(recorded).is_absolute(), recorded
+            if not (TARGET_ROOT / recorded).exists():
                 problems.append("%s: %s" % (path.name, recorded))
     assert not problems, "recorded paths that do not exist:\n" + "\n".join(problems)
     # and the upload facts point at paths a clone can at least name
@@ -516,7 +538,26 @@ def _rebuilt_state(module) -> dict:
     return module.merge(tracked, module.live_fields(None))
 
 
-def test_default_branch_is_observed_from_the_remote_symref_not_the_checkout():
+def _observe_fixture_remote(module, tmp_path, monkeypatch):
+    """Use a real local symref without requiring configured remotes in the tested clone."""
+    repo = tmp_path / "cached-remote"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    branch = "release/local-verification"
+    subprocess.run(["git", "symbolic-ref", module.REMOTE_DEFAULT_REF,
+                    "refs/remotes/origin/" + branch],
+                   cwd=repo, check=True, capture_output=True)
+    real_git = module.git
+
+    def cached_git(args, cwd=None):
+        if args[:2] == ["symbolic-ref", "-q"] and args[-1] == module.REMOTE_DEFAULT_REF:
+            return real_git(args, repo)
+        return real_git(args, cwd)
+
+    monkeypatch.setattr(module, "git", cached_git)
+    return branch
+
+
+def test_default_branch_is_observed_from_the_remote_symref_not_the_checkout(tmp_path, monkeypatch):
     """The 2026-11-14 defect: ``symbolic-ref --short HEAD`` was written as the remote default.
 
     Here the current checkout and the remote default really are different branches, so this is
@@ -527,10 +568,9 @@ def test_default_branch_is_observed_from_the_remote_symref_not_the_checkout():
     checkout = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"],
                               cwd=str(TARGET_ROOT), capture_output=True, text=True,
                               encoding="utf-8", errors="replace").stdout.strip()
+    expected = _observe_fixture_remote(module, tmp_path, monkeypatch)
     observed = module.observe_default_branch()
-    assert observed["default_branch"] != checkout, (
-        "本轮反例的前提不成立：检出分支与远端默认分支相同，冒充就无法被发现；"
-        "换一台能区分两者的检出再跑，不要把这个断言改软")
+    assert observed["default_branch"] == expected != checkout
     assert observed["default_branch_basis"].startswith("local_remote_tracking_symref:")
     assert "stale" in observed["default_branch_observation"]
     assert observed["default_branch_live_observation"] == module.DEFAULT_BRANCH_LIVE_NOTE
@@ -548,10 +588,13 @@ def test_the_published_default_branch_binding_is_re_observed_and_not_a_live_clai
     module = _audit_state_builder()
     published = _json(AUDIT_STATE)["upload_facts"]
     observed = module.observe_default_branch()
-    assert published["default_branch"] == observed["default_branch"]
-    for key in ("default_branch_basis", "default_branch_observation",
-                "default_branch_live_observation"):
-        assert published[key] == observed[key], key
+    if observed["default_branch"] != module.DEFAULT_BRANCH_NOT_OBSERVABLE:
+        for key in ("default_branch", "default_branch_basis", "default_branch_observation",
+                    "default_branch_live_observation"):
+            assert published[key] == observed[key], key
+    else:
+        assert published["default_branch_live_observation"] == module.DEFAULT_BRANCH_LIVE_NOTE
+        assert published["default_branch"] and published["default_branch_basis"]
     assert "HISTORICAL" in published["pushed_branch_note"], (
         "旧备注把一次历史上传写成当前事实，重发布后必须明确标成历史记录")
     assert "today's remote branch set" in published["pushed_branch_note"]
@@ -563,9 +606,10 @@ def test_the_published_default_branch_binding_is_re_observed_and_not_a_live_clai
     assert report["default_branch_binding_findings"] == [], report
 
 
-def test_a_wrong_default_branch_binding_is_named_not_excused(tmp_path):
+def test_a_wrong_default_branch_binding_is_named_not_excused(tmp_path, monkeypatch):
     """Plant the exact old defect: publish the checked-out branch as the remote default."""
     module = _audit_state_builder()
+    _observe_fixture_remote(module, tmp_path, monkeypatch)
     rebuilt = _rebuilt_state(module)
     checkout = rebuilt["branch"]
     planted = json.loads(json.dumps(rebuilt))
@@ -597,6 +641,7 @@ def test_an_offline_checkout_without_the_symref_is_a_prerequisite_not_drift(tmp_
     never MATCHES (rc=0) -- both of the latter would claim something this machine cannot know.
     """
     module = _audit_state_builder()
+    _observe_fixture_remote(module, tmp_path, monkeypatch)
     rebuilt = _rebuilt_state(module)
     path = tmp_path / "AUDIT-STATE-observable.json"
     path.write_text(json.dumps(rebuilt, ensure_ascii=False, indent=2) + "\n",

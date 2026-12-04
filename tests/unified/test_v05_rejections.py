@@ -1268,12 +1268,8 @@ def test_contracts_published_inventory_and_consumed_set_do_not_drift(server, mon
     Three set equations, all bidirectional:
       1. the JSON files on disk under `packages/contracts` == the JSON targets registered
          by `migration/copies.json` (the copy ledger that made this directory a published
-         package) — a schema dropped in without a ledger record is red. The comparison is made
-         on the path tail plus the digest each record carries, because the ledger spells its
-         targets as absolute paths inside the checkout that ran the migration: tail-and-bytes is
-         what survives a clone (measured: 225 records, one recorded root, and every registered
-         file explained by one of the two states below), while resolving those absolute strings
-         onto a clone raises ValueError
+         package). Every target must resolve inside the project, and its digest must match
+       the recorded copy or a declared repair.
          and proves nothing about the files. A file may therefore be either the bytes the
          migration wrote, or the bytes a *declared* repair is attested at
          (`migrate_sources.DECLARED_REWORK`) — one of the published contracts is in that second
@@ -1297,22 +1293,18 @@ def test_contracts_published_inventory_and_consumed_set_do_not_drift(server, mon
     ledger = json.loads(_contract("migration/copies.json").read_text(encoding="utf-8"))
     declared = _declared_rework_map()
     registered: set[str] = set()
-    roots: set[str] = set()
     stale: list[str] = []
     states: dict[str, str] = {}
-    # The ledger spells its targets as absolute paths inside the checkout that ran the migration, so
-    # resolving them onto a clone is impossible and not the point. What travels between checkouts is
-    # the path tail plus the digest recorded for those bytes, and both are re-checked here: the file
-    # set is compared by tail, and every published file is re-hashed against its own record -- or,
-    # where a declared repair later moved the bytes, against the digest that repair is attested at.
+    # Independently verify each recorded contract against its copy or declared repair digest.
     contracts_prefix = _CONTRACTS_DIR.relative_to(_CONTRACT_ROOT).as_posix()
+    prefix = contracts_prefix + "/"
     for group in ledger["copies"]:
         for record in group.get("records") or []:
             relative = record["target"].replace("\\", "/")
-            if "/packages/contracts/" not in relative or not relative.endswith(".json"):
+            if not relative.startswith(prefix) or not relative.endswith(".json"):
                 continue
-            head, _, tail = relative.partition("/packages/contracts/")
-            roots.add(head)
+            assert ".." not in relative.split("/"), relative
+            tail = relative.removeprefix(prefix)
             registered.add("%s/%s" % (contracts_prefix, tail))
             published_path = _CONTRACT_ROOT / contracts_prefix / tail
             if not published_path.is_file():
@@ -1323,7 +1315,6 @@ def test_contracts_published_inventory_and_consumed_set_do_not_drift(server, mon
                 tail, current, record["sha256_target"], declared)
             if states[tail] == "stale":
                 stale.append(tail + " (bytes match neither the migration record nor a declared repair)")
-    assert len(roots) == 1, sorted(roots)
     assert stale == [], stale[:5]
     # the declared branch is not a free pass: name exactly which published contracts are NOT the
     # bytes the migration wrote, and prove that a third kind of change still reads as stale
@@ -1555,6 +1546,44 @@ def test_evidence_range_blank_digest_pin_is_not_an_absent_pin(server):
     status, unpinned = server.client.get(base)
     assert status == 200 and unpinned["status"] == "OK", unpinned
     assert unpinned["identity"]["digestSource"] == "not-requested", unpinned
+
+    envelope = {
+        "schema_version": "workflow/evidence-envelope/v1", "evidence_id": "fixture-evidence",
+        "task_id": "fixture-task", "state": "PASS", "level": "E2",
+        "source": {"kind": "isolated", "identity": "fixture source"},
+        "redaction": {"policy": "secrets-never-stored", "secrets_stored": False},
+        "artifacts": [{"path": "artifacts/output.txt", "sha256": "a" * 64, "kind": "log"}],
+        "message": "test message excluded from projection",
+    }
+    envelope_target = root / "workflow-evidence.json"
+    envelope_view = "/api/work/observer/evidence-range?view=workflow-envelope&handle=" + quote(str(envelope_target))
+    code, unknown = server.client.get(base + "&view=work-envelope")
+    assert code == 400 and unknown["error"] == "EVIDENCE_RANGE_VIEW_UNKNOWN"
+    assert server.client.get(envelope_view)[1]["reason_code"] == "EVIDENCE_ENVELOPE_DIGEST_REQUIRED"
+    raw = json.dumps(envelope).encode("utf-8")
+    envelope_target.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    status, metadata = server.client.get(envelope_view + "&expectedDigest=" + digest)
+    assert status == 200
+    assert metadata == {
+        "schema_version": "ai-work-lab/observer-evidence/v1", "status": "OK",
+        "reason_code": "EVIDENCE_ENVELOPE_READ", "evidence": {
+            "id": "fixture-evidence", "task_id": "fixture-task", "reported_state": "PASS",
+            "reported_level": "E2", "source_kind": "isolated", "sha256": digest,
+            "artifact_references": envelope["artifacts"],
+        },
+    }
+    assert server.client.get(envelope_view + "&expectedDigest=" + "0" * 64)[1]["reason_code"] == "DIGEST_MISMATCH"
+    envelope["artifacts"][0]["path"] = "../outside.txt"
+    raw = json.dumps(envelope).encode("utf-8")
+    envelope_target.write_bytes(raw)
+    status, refused = server.client.get(envelope_view + "&expectedDigest=" + hashlib.sha256(raw).hexdigest())
+    assert status == 200 and refused["reason_code"] == "EVIDENCE_ARTIFACT_REFERENCE_INVALID"
+    assert refused["evidence"] is None and "content" not in refused
+    envelope["redaction"]["secrets_stored"] = True
+    raw = json.dumps(envelope).encode("utf-8")
+    envelope_target.write_bytes(raw)
+    assert server.client.get(envelope_view + "&expectedDigest=" + hashlib.sha256(raw).hexdigest())[1]["reason_code"] == "EVIDENCE_ENVELOPE_INVALID"
 
     status, pinned = server.client.get(base + "&expectedDigest=" + hashlib.sha256(payload).hexdigest())
     assert status == 200 and pinned["status"] == "OK", pinned
