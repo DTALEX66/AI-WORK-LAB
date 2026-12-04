@@ -5234,3 +5234,9 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 继续清退源码兼容目录和包内仓库资源镜像的 44 份状态 SQL。逐一核对后，在 `domains/design/design_lab/resources/state/` 保留全部 22 份规范原件。源码和安装态都由 `state_schema()` 从包资源读取。工作台证据引用已指向保留位置，离线迁移演练只计划写入唯一位置。
 
 迁移回归 20 项和工作台三组回归通过。新 wheel 中每份状态 SQL 只出现一次，安装态调用读取全部 22 项，摘要均与保留原件相同，八项启动探针通过。安装证据见 `.project-local/build/state1/build-report.json` 与 `installed-boot.json`。
+
+### 15.131 视觉质量 Schema 合并到公开契约目录
+
+逐文件核对后删除 30 份视觉质量 Schema 副本。规范原件为 `packages/contracts/schemas-design/visual-quality/` 的 15 份公开契约。迁移计划仅保留此目标，临时来源演练无未管理项。迁移完整性测试继续验证现有复制目标，并对退役的 96 份去重副本逐项验证保留路径、字节摘要和旧路径缺席，覆盖门槛不变。
+
+迁移回归 20 项通过，测试节点声明数仍为 682。离线 wheel 每份视觉质量 Schema 只含一份，15 项均通过 JSON Schema 元模式及安装后字节复验。证据见 `.project-local/build/vis15/visual-contracts.json`。

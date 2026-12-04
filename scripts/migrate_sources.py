@@ -84,10 +84,12 @@ PACKAGED_STATE_COPIES = [
     # state_resources packaged state schemas: design_lab/resources/state/<name>
     (DESIGN_SOURCE_ROOT, "design-lab/schemas/state", "domains/design/design_lab/resources/state"),
 ]
-RETIRED_STATE_COPY_PREFIXES = (
+RETIRED_SCHEMA_COPY_PREFIXES = (
     "design-lab/schemas/state/",
     "packages/contracts/schemas-design/state/",
     "domains/design/design_lab/resources/repo/design-lab/schemas/state/",
+    "design-lab/schemas/visual-quality/",
+    "domains/design/design_lab/resources/repo/design-lab/schemas/visual-quality/",
 )
 
 AUTOMATION_PACKED_FILES = [
@@ -1070,7 +1072,7 @@ def intended_set(target_root: Path = None) -> set:
                 if not _walk_file(path, path.relative_to(source).parts):
                     continue
                 relative = (PurePosixPath(dst_rel) / path.relative_to(source).as_posix()).as_posix()
-                if not relative.startswith(RETIRED_STATE_COPY_PREFIXES):
+                if not relative.startswith(RETIRED_SCHEMA_COPY_PREFIXES):
                     intended.add(relative)
         else:
             intended.add(dst_rel)
@@ -1162,7 +1164,7 @@ def build_plan(target_root: Path = TARGET_ROOT) -> dict:
                 if not _walk_file(path, path.relative_to(source).parts):
                     continue
                 target_rel = (PurePosixPath(dst_rel) / path.relative_to(source).as_posix()).as_posix()
-                if not target_rel.startswith(RETIRED_STATE_COPY_PREFIXES):
+                if not target_rel.startswith(RETIRED_SCHEMA_COPY_PREFIXES):
                     entries.append(_entry(path, target_root / target_rel, target_rel))
             continue
         entries.append(_entry(source, target_root / dst_rel, dst_rel))

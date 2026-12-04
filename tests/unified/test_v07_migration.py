@@ -454,7 +454,18 @@ def test_migrated_file_digests_match_their_sources():
     # because the loop happened to break before reaching it
     assert absent == [], "copied targets vanished from the tree: " + str(absent[:10])
     assert drifted == [], "copied targets no longer match their recorded digest: " + str(drifted[:10])
-    assert checked >= 1000, checked
+    verified_retirements = 0
+    for retired, detail in manifest["retired_targets"].items():
+        if not retired.startswith(live.RETIRED_SCHEMA_COPY_PREFIXES):
+            continue
+        retained = detail["retained_as"]
+        assert retired not in tracked and not (TARGET_ROOT / retired).exists(), retired
+        assert retained in tracked, (retired, retained)
+        retained_path = TARGET_ROOT / retained
+        assert retained_path.resolve().is_relative_to(TARGET_ROOT), retained
+        assert hashlib.sha256(retained_path.read_bytes()).hexdigest() == detail["sha256"], retired
+        verified_retirements += 1
+    assert checked + verified_retirements >= 1000, (checked, verified_retirements)
     assert attested == len(declared), (attested, len(declared),
                                        "every declared rework must still be a copied target")
 
