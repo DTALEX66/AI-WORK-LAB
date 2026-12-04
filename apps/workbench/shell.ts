@@ -12110,7 +12110,7 @@ interface RirNode {
 }
 
 /** 由已记录对象编排一份 raster-only 目标包；字段形状取自
- *  design-lab/schemas/reconstruction/reconstruction-ir.schema.json 的必填集。 */
+ *  packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json 的必填集。 */
 export function composeTargetPlan(asset: AssetRecord, host: string): {
   rir: { schemaVersion: string; canvas: Record<string, unknown>; layers: RirNode[] };
   textStyles: Record<string, unknown>;

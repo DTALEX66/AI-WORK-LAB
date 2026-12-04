@@ -7,6 +7,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
+from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
@@ -17,20 +18,19 @@ RIR_SCHEMA_ID = "design-lab/reconstruction-ir/v1"
 RUN_SCHEMA_ID = "design-lab/reconstruction-run/v1"
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
-_SCHEMA_DIR = _PROJECT_ROOT / "design-lab" / "schemas" / "reconstruction"
+SCHEMA_DIRECTORY = PurePosixPath("packages/contracts/schemas-design/reconstruction")
 
 
 class ContractError(ValueError):
     """A schema or cross-field reconstruction contract violation."""
 
 
+def schema_resource(name: str):
+    return files('packages').joinpath(*SCHEMA_DIRECTORY.parts[1:], name)
+
+
 def _load_schema(name: str) -> dict[str, Any]:
-    source_checkout = Path(__file__).resolve().parent == _PROJECT_ROOT / 'packages' / 'capabilities' / 'reconstruction'
-    if __package__.startswith('design_lab.') and not source_checkout:
-        from importlib.resources import files
-        source = files('design_lab').joinpath('resources', 'reconstruction', name)
-    else:
-        source = _SCHEMA_DIR / name
+    source = schema_resource(name)
     with source.open("r", encoding="utf-8") as stream:
         schema = json.load(stream)
     Draft202012Validator.check_schema(schema)

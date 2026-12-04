@@ -25,7 +25,7 @@ from jsonschema.exceptions import best_match
 from PIL import Image
 
 from . import runtime_roots
-from .contracts import validate_rir
+from .contracts import SCHEMA_DIRECTORY, schema_resource, validate_rir
 from .metrics import FidelityMetrics, compare_images
 from .pipeline import PINNED_RESVG_BINARY
 from .render import RenderError, load_render_profile, render_svg
@@ -63,14 +63,8 @@ MAX_BUNDLE_BYTES = 512 * 1024 * 1024
 MAX_BUNDLE_FILES = 256
 MAX_JSON_DEPTH = 64
 
-_SCHEMA_PATH = (
-    PROJECT_ROOT
-    / "design-lab"
-    / "schemas"
-    / "reconstruction"
-    / "reconstruction-bundle.schema.json"
-)
-_RUN_SCHEMA_PATH = _SCHEMA_PATH.with_name("reconstruction-run.schema.json")
+_SCHEMA_PATH = schema_resource("reconstruction-bundle.schema.json")
+_RUN_SCHEMA_PATH = schema_resource("reconstruction-run.schema.json")
 _REQUIRED_DETERMINISTIC = {
     "reference.normalized.png",
     "master.svg",
@@ -1847,7 +1841,7 @@ def _git_lines(args: list[str], *, label: str) -> list[str]:
 def _is_execution_source_path(relative: str) -> bool:
     pure = PurePosixPath(relative)
     reconstruction = PurePosixPath("packages/capabilities/reconstruction")
-    schemas = PurePosixPath("design-lab/schemas/reconstruction")
+    schemas = SCHEMA_DIRECTORY
     if pure.suffix == ".py" and pure.is_relative_to(reconstruction):
         return True
     if pure.suffix == ".json" and pure.is_relative_to(schemas):
@@ -1870,7 +1864,7 @@ def _discover_execution_source_paths() -> tuple[str, ...]:
     paths = set(_EXECUTION_FIXED_PATHS)
     for directory, pattern in (
         (PROJECT_ROOT / "packages" / "capabilities" / "reconstruction", "*.py"),
-        (PROJECT_ROOT / "design-lab" / "schemas" / "reconstruction", "*.json"),
+        (PROJECT_ROOT.joinpath(*SCHEMA_DIRECTORY.parts), "*.json"),
         (PROJECT_ROOT / "design-lab" / "scripts", "*.py"),
         (PROJECT_ROOT / "design-lab" / "config", "*.json"),
         (PROJECT_ROOT / "design-lab" / "tests", "*.py"),
@@ -1884,7 +1878,7 @@ def _discover_execution_source_paths() -> tuple[str, ...]:
     head_paths = _git_lines(
         [
             "ls-tree", "-r", "--name-only", "HEAD", "--",
-            "packages/capabilities/reconstruction", "design-lab/schemas/reconstruction",
+            "packages/capabilities/reconstruction", SCHEMA_DIRECTORY.as_posix(),
             "design-lab/scripts", "design-lab/config", "design-lab/tests",
         ],
         label="HEAD execution-source closure",

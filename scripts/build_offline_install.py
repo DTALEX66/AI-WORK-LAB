@@ -49,10 +49,8 @@ BUILD_ROOT = SOURCE_ROOT / ".project-local" / "build"
 
 # Directories a wheel build actually needs, copied out of the checkout so the
 # build never writes into the source tree (setuptools drops *.egg-info/ and build/
-# next to the project it builds). `design-lab` is here because pyproject maps
-# design_lab.resources.reconstruction onto design-lab/schemas/reconstruction, so
-# those committed schemas are build input even though the directory is not a
-# Python package and is never installed under that name.
+# next to the project it builds). The design-lab tree still contains the
+# capability library's readiness files.
 #
 # `config`, `vendor` and `research` joined that list in this run, each for a
 # package-dir mapping the first build could not satisfy from the staged copy:
@@ -213,9 +211,9 @@ def wheel_inventory(wheel: Path) -> dict:
         "packages/contracts/schemas-design/assistance-plan-revision-v1.schema.json"
         in names)
     out["has_reconstruction_ir_schema"] = (
-        "design_lab/resources/reconstruction/reconstruction-ir.schema.json" in names)
+        "packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json" in names)
     out["has_reconstruction_run_schema"] = (
-        "design_lab/resources/reconstruction/reconstruction-run.schema.json" in names)
+        "packages/contracts/schemas-design/reconstruction/reconstruction-run.schema.json" in names)
     out["has_orchestration_package"] = any(
         n.startswith("domains/work/orchestration/") for n in names)
     out["workbench_files"] = sorted(n for n in names

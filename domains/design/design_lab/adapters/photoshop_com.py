@@ -16,6 +16,7 @@ import subprocess
 from PIL import Image
 from ..interop import InteropError, load_schema, schema_errors
 from ..runtime.paths import PROJECT_ROOT, resolve_paths
+from ..runtime.state_resources import repo_resource
 
 
 class PhotoshopDispatchError(RuntimeError):
@@ -117,8 +118,8 @@ return ['DL_PS_QUIESCENT_V1',__JOB__,before,app.documents.length,count].join('|'
 #: version on purpose: an unmapped schemaVersion is a refusal, not a guess about which file
 #: was meant.
 JOB_CONTRACTS={
-    'design-lab/photoshop-native-job/v1':'design-lab/schemas/reconstruction/photoshop-native-job.schema.json',
-    'design-lab/photoshop-patch-job/v1':'design-lab/schemas/reconstruction/photoshop-patch-job.schema.json',
+    'design-lab/photoshop-native-job/v1':'schemas/reconstruction/photoshop-native-job.schema.json',
+    'design-lab/photoshop-patch-job/v1':'schemas/reconstruction/photoshop-patch-job.schema.json',
 }
 
 
@@ -127,8 +128,8 @@ def _contract_problems(job):
     version=job.get('schemaVersion')
     relative=JOB_CONTRACTS.get(version)
     if relative is None:return [f'no contract is mapped for schemaVersion {version!r}']
-    try:return schema_errors(load_schema(PROJECT_ROOT/relative),job,limit=3)
-    except InteropError as exc:return [f'{relative} cannot be read: {exc}']
+    try:return schema_errors(load_schema(repo_resource(relative)),job,limit=3)
+    except (OSError, InteropError) as exc:return [f'{relative} cannot be read: {exc}']
 
 
 def execute(job,*,project_root,approved_root,timeout=300):

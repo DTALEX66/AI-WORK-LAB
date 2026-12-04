@@ -1079,7 +1079,7 @@ def family_claims() -> dict[str, dict]:
                                   "basis": "RIR 合同由 native_plan 与 plan_to_rir 真实调用（它们以 "
                                           "`design_lab.reconstruction` 的名字导入，而实现只有一份："
                                           "`contracts.__file__` 落在 packages/capabilities/reconstruction 下，"
-                                          "包路径是别名不是复制）；源码兼容路径与公开合同逐字节相同，通用资源入口解析到公开合同；"
+                                          "包路径是别名不是复制）；重建与通用资源入口均读取同一份公开合同；"
                                           "安装态不给项目根就拒、缺必填字段按 schema 自己声明的字段名"
                                           "拒、非有限数在任何字段检查前拒，路径政策的绝对/穿越/反斜杠/URI/空串"
                                           "各有具名拒绝，而干净的相对路径确实落在根内。本行现在还有一份**真的**"

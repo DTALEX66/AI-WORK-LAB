@@ -566,7 +566,7 @@
       "method": "POST",
       "kind": "BOUND_SCHEMA",
       "handler": "AssetAnalysis",
-      "schema": "design-lab/schemas/reconstruction/reconstruction-ir.schema.json",
+      "schema": "packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json",
       "version": "design-lab/reconstruction-ir/v1",
       "emitter": "src/design_lab/analysis/plan_to_rir.py:160",
       "reason": "The route answers with an envelope whose `rir` member is the reconstruction-ir/v1 document the bridge produced, validated by validate_rir before it is sent. The emitter is the bridge that writes the version, not this handler: the handler adds no schemaVersion of its own, and the IR is the payload whose shape matters. Observations are supplied by the caller because no local OCR backend is qualified (readiness/model-radar.json: QUALIFIED_LOCAL=0, every entry default_enabled:false); an empty observation set is refused with NO_OBSERVATIONS rather than answered with an empty document."
@@ -981,10 +981,10 @@
       "method": "POST",
       "kind": "BOUND_SCHEMA",
       "handler": "NativeSubmissions",
-      "schema": "design-lab/schemas/reconstruction/photoshop-native-job.schema.json",
+      "schema": "packages/contracts/schemas-design/reconstruction/photoshop-native-job.schema.json",
       "emitter": "src/design_lab/adapters/photoshop_com.py:120",
       "version": "design-lab/photoshop-native-job/v1",
-      "reason": "Paid 2026-10-22 (B2b). The job this submission builds declares design-lab/photoshop-native-job/v1 and is now judged by design-lab/schemas/reconstruction/photoshop-native-job.schema.json, which src/design_lab/adapters/photoshop_com.py loads from its own version map before the first COM call -- the defect this row used to name was that the sibling adobe-host-job file existed while no src/ module read it, and that is fixed on both sides now: the Illustrator adapter reads adobe-host-job.schema.json and adobe-patch-job.schema.json, this one reads the two Photoshop files. The canvas AREA bound, the run-root containment, the not-yet-existing outputs and the image decode remain hand checks; a schema cannot multiply two fields or open a file."
+      "reason": "Paid 2026-10-22 (B2b). The job this submission builds declares design-lab/photoshop-native-job/v1 and is now judged by packages/contracts/schemas-design/reconstruction/photoshop-native-job.schema.json, which src/design_lab/adapters/photoshop_com.py loads from its own version map before the first COM call -- the defect this row used to name was that the sibling adobe-host-job file existed while no src/ module read it, and that is fixed on both sides now: the Illustrator adapter reads adobe-host-job.schema.json and adobe-patch-job.schema.json, this one reads the two Photoshop files. The canvas AREA bound, the run-root containment, the not-yet-existing outputs and the image decode remain hand checks; a schema cannot multiply two fields or open a file."
     },
     {
       "route": "/api/projects/([0-9a-f]{32})/native-runtime",
@@ -1106,10 +1106,10 @@
       "method": "POST",
       "kind": "BOUND_SCHEMA",
       "handler": "NativePatchSubmissions",
-      "schema": "design-lab/schemas/reconstruction/adobe-patch-job.schema.json",
+      "schema": "packages/contracts/schemas-design/reconstruction/adobe-patch-job.schema.json",
       "emitter": "src/design_lab/adapters/illustrator_com.py:117",
       "version": "design-lab/adobe-patch-job/v1",
-      "reason": "Paid 2026-10-22 (B2b). This one POST dispatches a patch job for either Adobe host, so two contracts cover it: design-lab/schemas/reconstruction/adobe-patch-job.schema.json for design-lab/adobe-patch-job/v1 (the version this row binds) and design-lab/schemas/reconstruction/photoshop-patch-job.schema.json for design-lab/photoshop-patch-job/v1. Both versions are keyed in each adapter's own JOB_CONTRACTS map (src/design_lab/adapters/illustrator_com.py, src/design_lab/adapters/photoshop_com.py), so the shape is judged by the file that states it and not only by hand-written key sets: the adapter loads the contract for the version in the body and refuses a mismatch before any COM call. The hand checks stayed; the schema adds the fields they never typed (layers must be an array, artboard and authorization must be objects). The filesystem rules -- run-root containment, the checkpoint's own bytes, width x height area, the target existing yet -- remain hand checks because a JSON Schema cannot see them, and design-lab/tests/test_illustrator_com_adapter.py and design-lab/tests/test_photoshop_com_adapter.py hold the falsifiers."
+      "reason": "Paid 2026-10-22 (B2b). This one POST dispatches a patch job for either Adobe host, so two contracts cover it: packages/contracts/schemas-design/reconstruction/adobe-patch-job.schema.json for design-lab/adobe-patch-job/v1 (the version this row binds) and packages/contracts/schemas-design/reconstruction/photoshop-patch-job.schema.json for design-lab/photoshop-patch-job/v1. Both versions are keyed in each adapter's own JOB_CONTRACTS map (src/design_lab/adapters/illustrator_com.py, src/design_lab/adapters/photoshop_com.py), so the shape is judged by the file that states it and not only by hand-written key sets: the adapter loads the contract for the version in the body and refuses a mismatch before any COM call. The hand checks stayed; the schema adds the fields they never typed (layers must be an array, artboard and authorization must be objects). The filesystem rules -- run-root containment, the checkpoint's own bytes, width x height area, the target existing yet -- remain hand checks because a JSON Schema cannot see them, and design-lab/tests/test_illustrator_com_adapter.py and design-lab/tests/test_photoshop_com_adapter.py hold the falsifiers."
     },
     {
       "route": "/api/projects/([0-9a-f]{32})/tasks/(native-job-[0-9a-f]{64})/run",

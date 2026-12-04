@@ -277,14 +277,13 @@ def test_research_material_is_data_that_no_runtime_path_imports(tmp_path):
     assert names, names
 
 
-RIR_COPIES = ("design-lab/schemas/reconstruction/reconstruction-ir.schema.json",
-              "packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json")
+RIR_CONTRACT = "packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json"
 
 
 def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(tmp_path):
     """登记行 05#L23|design-reconstruction：合同本身可查，人审那一半不假称查过。
 
-    证明：RIR 的兼容路径及公开路径逐字节相同，运行时资源入口也指向公开合同，所以
+    证明：RIR 的合同读取入口和通用资源入口都指向公开合同，所以
     "发布合同 == 产品用的那份"不是一句话；产品按 `design_lab.reconstruction` 这个名字导入它，
     而实现只有一份（`contracts.__file__` 落在 packages/capabilities/reconstruction 下）；
     安装态下不给出项目根就直接被拒（不允许把 raster 路径按导入猜测的根解析）；
@@ -297,8 +296,6 @@ def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(t
     才会走到同一个路径函数，这条调用链由 contracts.py 的调用点唯一决定）；
     「结构与视觉规格分开验收」需人审，本行不声称那条已完成。
     """
-    import hashlib
-
     from design_lab.reconstruction import contracts
     from design_lab.runtime.state_resources import repo_resource
 
@@ -308,15 +305,12 @@ def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(t
     assert Path(contracts.__file__).as_posix().endswith(
         "packages/capabilities/reconstruction/contracts.py"), contracts.__file__
 
-    digests = set()
-    for relative in RIR_COPIES:
-        path = TARGET_ROOT / relative
-        assert path.is_file(), path
-        digests.add(hashlib.sha256(path.read_bytes()).hexdigest())
-    assert len(digests) == 1, digests
-    assert Path(str(repo_resource("schemas/reconstruction/reconstruction-ir.schema.json"))).resolve() == (
-        TARGET_ROOT / RIR_COPIES[1]).resolve()
-    schema = json.loads((TARGET_ROOT / RIR_COPIES[0]).read_text(encoding="utf-8"))
+    public = (TARGET_ROOT / RIR_CONTRACT).resolve()
+    resources = (contracts.schema_resource(public.name), repo_resource(f"schemas/reconstruction/{public.name}"))
+    for resource in resources:
+        assert Path(str(resource)).resolve() == public
+        assert resource.read_bytes() == public.read_bytes()
+    schema = json.loads(public.read_text(encoding="utf-8"))
     assert schema["required"], sorted(schema)
 
     # the installed spelling refuses to guess where the project is: without an explicit root it

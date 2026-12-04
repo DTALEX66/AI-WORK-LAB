@@ -557,9 +557,7 @@ SAMPLE_TOKEN_DOCUMENT = {"color": {"brand": {"$value": "#123456", "$type": "colo
 #: 最小**合同合法**的 RIR：schemaVersion + canvas + 1 个 text 层。
 #: adobe_lowering.validate_objects 要求 layers 数在 1..100，空表会在建岗阶段被拒；
 #: textPayload 由同一份 schema 采样，避免把字段名写死在这里。
-RIR_SCHEMA_PATH = (REPO / "domains" / "design" / "design_lab" / "resources" / "repo"
-                  / "design-lab" / "schemas" / "reconstruction"
-                  / "reconstruction-ir.schema.json")
+RIR_SCHEMA_PATH = REPO / "packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json"
 RIR_SCHEMA = json.loads(RIR_SCHEMA_PATH.read_text(encoding="utf-8"))
 
 

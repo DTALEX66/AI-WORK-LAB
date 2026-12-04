@@ -384,8 +384,8 @@ elif task == "resources":
     out.update({"opened": opened, "state_sql": state, "domain_packs": packs,
                 "manifests": manifests,
                 "reconstruction_schemas": {
-                    name: files("design_lab").joinpath(
-                        "resources", "reconstruction", name).is_file()
+                    name: files("packages").joinpath(
+                        "contracts", "schemas-design", "reconstruction", name).is_file()
                     for name in ("reconstruction-ir.schema.json",
                                  "reconstruction-run.schema.json")},
                 "workbench_packaged": files("design_lab").joinpath(

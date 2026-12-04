@@ -85,7 +85,6 @@ packages = [
   "design_lab.readiness",
   "design_lab.reconstruction",
   "design_lab.reconstruction.providers",
-  "design_lab.resources.reconstruction",
   "design_lab.resources.workbench",
   "design_lab.runtime",
   # Third-party source records the capability library reads (see the
@@ -157,16 +156,7 @@ design_lab = "domains/design/design_lab"
 # domains/design/design_lab/reconstruction/ is not shipped on purpose.
 "design_lab.reconstruction" = "packages/capabilities/reconstruction"
 "design_lab.reconstruction.providers" = "packages/capabilities/reconstruction/providers"
-# design_lab/reconstruction/contracts.py validates every RIR against a committed
-# schema, and it looks for that schema in exactly one place once installed:
-#   files('design_lab') / 'resources' / 'reconstruction' / name
-# (its source-checkout branch reads <repo-root>/design-lab/schemas/reconstruction).
-# Those two bytes therefore have to be inside the package. The mapping below puts
-# the committed schema directory at the installed location under the name the code
-# probes -- the setuptools equivalent of the predecessor's
-# `"design-lab/schemas/reconstruction/reconstruction-ir.schema.json" =
-#  "design_lab/resources/reconstruction/reconstruction-ir.schema.json"` lines.
-"design_lab.resources.reconstruction" = "design-lab/schemas/reconstruction"
+# Reconstruction schemas ship with the other public package contracts below.
 # design_lab/workbench.py serves exactly three documents and probes
 #   files('design_lab') / 'resources' / 'workbench' / name
 # first, falling back to <repo-root>/apps/workbench only in a source checkout.
@@ -199,7 +189,6 @@ design_lab = "domains/design/design_lab"
 # not decoration: Python's glob never matches a leading dot, so without it the
 # wheel silently loses config/.verify-chain-ok (464 of 465 resource bytes).
 "design_lab" = ["resources/**/*", "resources/**/.*"]
-"design_lab.resources.reconstruction" = ["*.json"]
 "design_lab.resources.workbench" = ["index.html", "style.css", "build/main.js"]
 # The capability library's packaged root, named exactly as the code probes it.
 "design_lab.resources.capability-library.vendor" = ["*.json"]

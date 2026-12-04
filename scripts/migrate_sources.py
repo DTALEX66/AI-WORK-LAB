@@ -88,6 +88,7 @@ RETIRED_SCHEMA_COPY_PREFIXES = (
     "packages/contracts/schemas-design/state/",
     "design-lab/schemas/visual-quality/",
     "design-lab/schemas/contracts/",
+    "design-lab/schemas/reconstruction/",
     "domains/design/design_lab/resources/repo/design-lab/schemas/",
 )
 
@@ -873,7 +874,7 @@ DECLARED_REWORK = {
         "9e0b1b01ecfdca9be2e5607c49ee92081009ba373b6966de55167f025b26661f", 679099, 1030,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "packages/capabilities/reconstruction/contracts.py": (
-        "fcf1fa721945cd80c2e159aacd3a8960ce89ad76a39e0270a2cab90376e6b0bb", 15746, 10,
+        "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
     "domains/work/workflow_core/repair_pack_projection.py": (
         "c4b614eebb8e3bbfae3f63e3f1165ab601553f671a5a201f42e124cca23b35ad", 43539, 7,
@@ -920,11 +921,23 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "aca3dc60bd3de3551d13a2bb755d5cd8fdcadbf9cc32b06711ca96003d0ec50d", 758173, 355,
+        "5391e30180dfb3329f1b3349d7736420e678b8d0eb047c72931ceae42c8e17e6", 758188, 355,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "70e5fda67cf53cc882e17a5094eddbd686b8f254bc246fd56a7c13f7664ea23a", 7532, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),
+    "domains/design/design_lab/adapters/illustrator_com.py": (
+        "84012deb6a3335383fa05a388259b26baf3c5f3d1085679a0c10fc03b2486ca2", 13002, 9,
+        "宿主调用前从同一公开契约读取 Illustrator 作业 Schema。"),
+    "domains/design/design_lab/adapters/photoshop_com.py": (
+        "162fdfa8f4bec332beaaf452cda71647fc2f3ae9a7d8e4e599d284679e31a151", 14221, 9,
+        "宿主调用前从同一公开契约读取 Photoshop 作业 Schema。"),
+    "packages/capabilities/reconstruction/evidence.py": (
+        "e9232f4f325a24960dcb18d21775ff8660996346a6d12f15c75be2c447ec7099", 122108, 16,
+        "重建证据读取公开合同，执行来源摘要纳入保留的合同路径。"),
+    "domains/design/design_lab/resources/repo/design-lab/config/contract-bindings.json": (
+        "6e4d914ad80da70f6bfddd03dc7a51baba293a65f746079e8620f905bd799401", 116756, 5,
+        "重建及 Adobe 作业合同绑定现在指向保留的公开合同路径。"),
     "domains/design/design_lab/domain_packs.py": (
         "0f3f5c7f440014709a0cff4ad143b2be1d7c11ca4616c8a5afe3487e6857ee45", 12510, 2,
         "领域包投影指向实际使用的公开契约。"),

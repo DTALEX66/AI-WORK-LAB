@@ -5252,3 +5252,9 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 清退包内仓库资源中的 129 份 JSON Schema 镜像。运行时 `repo_resource('schemas/...')` 统一读取 `packages/contracts/schemas-design/`；顶层源码兼容路径仍供直接消费者使用。领域包校验器也读取公开契约，源码与安装态分别实测 12 个领域包通过，仍只有 `minigame-design` 被具名拒绝。安装目录的校验器可以直接调用。
 
 迁移、诚实投影、追溯和能力证据定向回归共 72 项通过，测试节点未减少。源码及隔离安装均通过原入口读回 129 项相同摘要；新 wheel 的镜像目录成员为 0，八项启动探针通过。证据见 `.project-local/build/sc129c/schema-resource-parity.json` 与 `installed-boot.json`。
+
+### 15.134 重建 Schema 合并到公开契约目录
+
+逐份核对后清退顶层重建目录中的 8 份副本。重建验证、证据资源、Adobe 宿主调用前验核和端点探针均指向公开契约，不再单独向 wheel 映射重建 Schema。迁移台账逐项保存原摘要和保留位置。
+
+迁移、能力证据与路由定向回归共 43 项通过。真实本机全路由探针覆盖 166 条，99 成功、67 领域拒绝、0 缺陷及夹具限制。隔离安装逐份核对 8 项合同，实测四种不完整 Adobe 作业按合同在调用宿主前拒绝，八项启动探针通过。证据见 `.project-local/build/recon8/reconstruction-schema-parity.json` 和 `.project-local/runs/recon8-routes/result.json`。本轮未接通 Adobe 宿主。
