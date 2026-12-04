@@ -686,7 +686,7 @@ def test_radar_catalog_document_satisfies_the_published_schema():
     普查发现的空档：这份 schema 有三份跟踪副本、`additionalProperties: false` 且把每一格都列进
     required，但仓库里没有任何代码或测试拿它校过目录答复——"公共合同"当时只是"有个文件"。
     本节点用发布的那份校验 `catalog()` 的真实答复（含本轮新加的 `weights_state`、两个出处格与
-    文档级两个新计数），并要求三份副本逐字节相同：只改一份的话，合同就会以三种口径存在。
+    文档级两个新计数），并核对运行时解析和兼容路径使用同一合同字节。
     """
     from jsonschema import Draft202012Validator
 
@@ -697,11 +697,12 @@ def test_radar_catalog_document_satisfies_the_published_schema():
                     key=lambda error: list(error.absolute_path))
     assert errors == [], [(list(e.absolute_path), e.message) for e in errors][:6]
 
-    copies = [schema_path,
-              REPO_ROOT / "packages" / "contracts" / "schemas-design"
-                       / "model-catalog-v1.schema.json",
-              REPO_ROOT / "domains" / "design" / "design_lab" / "resources" / "repo"
-                       / "design-lab" / "schemas" / "model-catalog-v1.schema.json"]
+    from design_lab.runtime.state_resources import repo_resource
+
+    public = REPO_ROOT / "packages/contracts/schemas-design/model-catalog-v1.schema.json"
+    runtime = repo_resource("schemas/model-catalog-v1.schema.json")
+    assert Path(str(runtime)).resolve() == public.resolve()
+    copies = [schema_path, public]
     assert all(path.is_file() for path in copies), [str(p) for p in copies if not p.is_file()]
     digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in copies}
     assert len(digests) == 1, digests

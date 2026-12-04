@@ -10,12 +10,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from importlib.resources import files
 import json
 import sys
 from pathlib import Path
-
-REPO = Path(__file__).resolve().parents[1]
-SCHEMA = REPO / "schemas" / "domain-pack.schema.json"
 
 REQUIRED_FILES = {
     "manifest": "manifest.json",
@@ -32,6 +30,18 @@ REQUIRED_FILES = {
 DIRECTORY_ELEMENTS = {"benchmark_cases", "evidence_cards"}
 
 DEFAULT_BUDGET = 5_242_880  # 5 MiB
+PUBLIC_SCHEMA = ("contracts", "schemas-design", "domain-pack.schema.json")
+
+
+def schema_resource():
+    if __name__ != "__main__":
+        return files("packages").joinpath(*PUBLIC_SCHEMA)
+    # Direct script execution puts the script directory on sys.path. Resolve the
+    # public schema from the script's fixed source or installed layout instead.
+    root = Path(__file__).resolve().parents[5]
+    if root.name == "design" and root.parent.name == "domains":
+        root = root.parent.parent
+    return root.joinpath("packages", *PUBLIC_SCHEMA)
 
 
 def contained_path(pack_dir: Path, declared: object) -> Path | None:
@@ -60,7 +70,7 @@ def validate(pack_dir: Path) -> tuple[bool, list[str]]:
     # Schema validation
     try:
         import jsonschema
-        schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+        schema = json.loads(schema_resource().read_text(encoding="utf-8"))
         jsonschema.validate(manifest, schema)
     except ImportError as exc:
         errors.append(f"schema validation unavailable: jsonschema is required ({exc})")

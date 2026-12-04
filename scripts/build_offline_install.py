@@ -210,7 +210,7 @@ def wheel_inventory(wheel: Path) -> dict:
         if name.startswith("design_lab/resources/repo/design-lab/domain-packs/")
         and name.endswith("/manifest.json"))
     out["has_assistance_plan_revision_schema"] = (
-        "design_lab/resources/repo/design-lab/schemas/assistance-plan-revision-v1.schema.json"
+        "packages/contracts/schemas-design/assistance-plan-revision-v1.schema.json"
         in names)
     out["has_reconstruction_ir_schema"] = (
         "design_lab/resources/reconstruction/reconstruction-ir.schema.json" in names)

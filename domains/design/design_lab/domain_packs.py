@@ -41,7 +41,7 @@ from types import ModuleType
 SCHEMA_VERSION = "design-lab/domain-pack-readback/v1"
 PACK_ROOT_REL = Path("design-lab") / "domain-packs"
 CHECKER_REL = Path("design-lab") / "scripts" / "verify_domain_pack_v2.py"
-SCHEMA_REL = Path("design-lab") / "schemas" / "domain-pack.schema.json"
+SCHEMA_REL = Path("packages/contracts/schemas-design/domain-pack.schema.json")
 
 #: Domain packs are committed next to this file in a source checkout. They are NOT
 #: in the wheel's force-include list (pyproject ships workbench + capability-library

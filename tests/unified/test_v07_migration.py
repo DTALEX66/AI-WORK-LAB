@@ -255,8 +255,8 @@ def test_declaration_labels_the_most_specific_key(tmp_path):
 
     ``design-lab/schemas/model-catalog-v1.schema.json`` is a suffix of
     ``domains/design/design_lab/resources/repo/design-lab/schemas/model-catalog-v1.schema.json``,
-    and both are declared. The attestation (digest + size) happens to be the same for the
-    three schema copies, so nothing fails when the shorter key wins the race -- the plan
+    when both are declared, the attestation (digest + size) may be the same for both
+    schema copies, so nothing fails when the shorter key wins the race -- the plan
     just reports a declaration that names another file, and which one wins depended on
     dict order. The planted mapping below puts the short key first on purpose: an
     implementation that returns the first suffix match labels the wrong file.
@@ -275,11 +275,9 @@ def test_declaration_labels_the_most_specific_key(tmp_path):
         == "repo/design-lab/schemas/model-catalog-v1.schema.json", \
         "first-match label: the plan would name the wrong destination"
     # the same call against the published mapping names the real, specific destination
-    real = TARGET_ROOT / ("domains/design/design_lab/resources/repo/design-lab/schemas/"
-                          "model-catalog-v1.schema.json")
+    real = TARGET_ROOT / "packages/contracts/schemas-design/model-catalog-v1.schema.json"
     assert live._declared_rework_for(real) == \
-        ("domains/design/design_lab/resources/repo/design-lab/schemas/"
-         "model-catalog-v1.schema.json"), live._declared_rework_for(real)
+        "packages/contracts/schemas-design/model-catalog-v1.schema.json", live._declared_rework_for(real)
     shallow = TARGET_ROOT / "design-lab/schemas/model-catalog-v1.schema.json"
     assert live._declared_rework_for(shallow) == "design-lab/schemas/model-catalog-v1.schema.json"
 

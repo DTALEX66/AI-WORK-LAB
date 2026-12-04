@@ -109,8 +109,8 @@ def repo_resource(relative, packaged_root=('resources', 'repo'),
     """
     parts = Path(relative).parts
     if (packaged_root == ('resources', 'repo') and source_root == ('design-lab',)
-            and parts[:2] == ('schemas', 'contracts')):
-        contract = files('packages').joinpath('contracts', 'schemas-design', 'contracts', *parts[2:])
+            and parts[:1] == ('schemas',)):
+        contract = files('packages').joinpath('contracts', 'schemas-design', *parts[1:])
         if contract.is_file() or contract.is_dir():
             return contract
         raise FileNotFoundError(f'packaged design contract missing: {relative}')

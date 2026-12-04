@@ -73,7 +73,6 @@ TREE_COPIES = [
      "integrations/hosts/adobe/photoshop-reconstruction"),
     # packaged repo_resource layout (what the wheel force-include carries):
     # design_lab/resources/repo/design-lab/<...> wins before any checkout fallback.
-    (DESIGN_SOURCE_ROOT, "design-lab/schemas", "domains/design/design_lab/resources/repo/design-lab/schemas"),
     (DESIGN_SOURCE_ROOT, "design-lab/config", "domains/design/design_lab/resources/repo/design-lab/config"),
     (DESIGN_SOURCE_ROOT, "design-lab/domain-packs", "domains/design/design_lab/resources/repo/design-lab/domain-packs"),
     (DESIGN_SOURCE_ROOT, "design-lab/production", "domains/design/design_lab/resources/repo/design-lab/production"),
@@ -87,11 +86,9 @@ PACKAGED_STATE_COPIES = [
 RETIRED_SCHEMA_COPY_PREFIXES = (
     "design-lab/schemas/state/",
     "packages/contracts/schemas-design/state/",
-    "domains/design/design_lab/resources/repo/design-lab/schemas/state/",
     "design-lab/schemas/visual-quality/",
-    "domains/design/design_lab/resources/repo/design-lab/schemas/visual-quality/",
     "design-lab/schemas/contracts/",
-    "domains/design/design_lab/resources/repo/design-lab/schemas/contracts/",
+    "domains/design/design_lab/resources/repo/design-lab/schemas/",
 )
 
 AUTOMATION_PACKED_FILES = [
@@ -919,9 +916,6 @@ DECLARED_REWORK = {
     "packages/contracts/schemas-design/model-catalog-v1.schema.json": (
         "61e7ca615a3353bb636a6e14bbde511f8657f2b7cd654340b1783bf6e761d633", 9054, 10,
         "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的公开合同副本，同步同一改动"),
-    "domains/design/design_lab/resources/repo/design-lab/schemas/model-catalog-v1.schema.json": (
-        "61e7ca615a3353bb636a6e14bbde511f8657f2b7cd654340b1783bf6e761d633", 9054, 10,
-        "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的仓内资源副本，同步同一改动"),
     "apps/workbench/contracts.ts": (
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
@@ -929,8 +923,14 @@ DECLARED_REWORK = {
         "aca3dc60bd3de3551d13a2bb755d5cd8fdcadbf9cc32b06711ca96003d0ec50d", 758173, 355,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "domains/design/design_lab/runtime/state_resources.py": (
-        "15d6e21d1ecbcdfeb04b88bf086e86131eb0295a66ec0b6f737d8a1c9e6c8fa4", 7557, 21,
+        "70e5fda67cf53cc882e17a5094eddbd686b8f254bc246fd56a7c13f7664ea23a", 7532, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),
+    "domains/design/design_lab/domain_packs.py": (
+        "0f3f5c7f440014709a0cff4ad143b2be1d7c11ca4616c8a5afe3487e6857ee45", 12510, 2,
+        "领域包投影指向实际使用的公开契约。"),
+    "domains/design/design_lab/resources/repo/design-lab/scripts/verify_domain_pack_v2.py": (
+        "a064d8f9ab64c7ff8ccb9ad3544313f9fe0bf5e1616ac652b4ca7fe3f02d79bd", 4292, 15,
+        "领域包校验器从公开契约读取，不再读取包内镜像。"),
     "packages/contracts/schemas/workflow/software-update-postflight.schema.json": (
         "af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86", 3399, 2,
         "本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 "

@@ -5246,3 +5246,9 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 逐文件核对后移除两处共 64 份重复设计合同，保留 `packages/contracts/schemas-design/contracts/` 中的 32 份。既有 `repo_resource('schemas/contracts/...')` 接口在源码和安装态均读取保留位置，缺失文件继续明确拒绝。迁移计划排除退役路径。
 
 迁移与路由回归共 32 项通过。离线安装逐份验证 32 项公开合同的元模式和字节，权利决策通过原入口读回合同，缺失反例及八项启动探针通过。证据见 `.project-local/build/ctr32/public-design-contracts.json` 与 `installed-boot.json`。
+
+### 15.133 移除设计运行时 JSON Schema 镜像
+
+清退包内仓库资源中的 129 份 JSON Schema 镜像。运行时 `repo_resource('schemas/...')` 统一读取 `packages/contracts/schemas-design/`；顶层源码兼容路径仍供直接消费者使用。领域包校验器也读取公开契约，源码与安装态分别实测 12 个领域包通过，仍只有 `minigame-design` 被具名拒绝。安装目录的校验器可以直接调用。
+
+迁移、诚实投影、追溯和能力证据定向回归共 72 项通过，测试节点未减少。源码及隔离安装均通过原入口读回 129 项相同摘要；新 wheel 的镜像目录成员为 0，八项启动探针通过。证据见 `.project-local/build/sc129c/schema-resource-parity.json` 与 `installed-boot.json`。

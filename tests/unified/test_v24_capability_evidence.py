@@ -58,8 +58,7 @@ def test_domain_pack_projection_reports_the_disk_and_invents_no_verdict():
       `validationErrorCount` 都 > 0 且 `validationErrors` 非空——没有理由就没有结论，反之亦然。
     5 一条具名的真实发现：`minigame-design` 是 INVALID，`validationErrorCount` 为 11，第一条点名
       缺少的 `domain` 属性，其余每条都是 `files.*` 声明缺失（按形状核对，不逐字抄那 11 条串）。
-    6 防漂移：这份随包发布的校验脚本的当前摘要，必须等于 `migration/copies.json`（迁移工具自己写的
-      台账）为它记下的 `sha256_target`。将来有人悄悄改过 shipped 校验器，这里会红，而不是继续报绿。
+    6 防漂移：复制台账保留校验脚本的原始摘要，当前发布字节必须匹配已登记的返工摘要。
     没证明：`VALIDATES` 只是"本仓这些文件的结构对不对"的 E1 结构陈述——不是任何真实宿主跑过一次，
     不是设计质量判定，不是被接受的领域能力，也不是真人（E4）验收；13 个包里 12 个通过这件事，
     对这 12 个包设计得好不好没有任何说法。本节点也没有修任何东西：`minigame-design` 的 manifest
@@ -141,7 +140,9 @@ def test_domain_pack_projection_reports_the_disk_and_invents_no_verdict():
     assert undeclared_files == [], ("其余每条都该是缺一个 files.* 声明", undeclared_files[:3])
     assert len(rest) == pack["validationErrorCount"] - 1, len(rest)
 
-    # (6) the shipped validator is still the bytes the migration ledger recorded for it
+    # (6) independently validate the original receipt and the current declared rework.
+    from scripts.migrate_sources import DECLARED_REWORK
+
     ledger = json.loads((TARGET_ROOT / "migration" / "copies.json").read_text(encoding="utf-8"))
     checker_tail = dp.CHECKER_REL.as_posix()
     records = [record for group in ledger["copies"] for record in (group.get("records") or [])
@@ -151,10 +152,10 @@ def test_domain_pack_projection_reports_the_disk_and_invents_no_verdict():
     record = records[0]
     assert record["sha256_source"] == record["sha256_target"], \
         ("台账自己就没记下逐字节复制，之后的摘要比较就不再证明任何东西", record)
-    current_digest = hashlib.sha256(shipped_checker.read_bytes()).hexdigest()
-    assert current_digest == record["sha256_target"], \
-        ("随包发布的校验器已被改动：上面每一条 VALIDATES 都是按这份新字节说的，"
-         "而台账记录的仍是迁移时那一份", checker_tail, current_digest, record["sha256_target"])
+    expected_digest, expected_size, _delta, _reason = DECLARED_REWORK[record["target"]]
+    checker_bytes = shipped_checker.read_bytes()
+    assert hashlib.sha256(checker_bytes).hexdigest() == expected_digest, checker_tail
+    assert len(checker_bytes) == expected_size, checker_tail
 
     for entry in entries:
         manifest_path = root / dp.PACK_ROOT_REL / entry["directory"] / "manifest.json"
@@ -277,15 +278,13 @@ def test_research_material_is_data_that_no_runtime_path_imports(tmp_path):
 
 
 RIR_COPIES = ("design-lab/schemas/reconstruction/reconstruction-ir.schema.json",
-              "domains/design/design_lab/resources/repo/design-lab/schemas/reconstruction/"
-              "reconstruction-ir.schema.json",
               "packages/contracts/schemas-design/reconstruction/reconstruction-ir.schema.json")
 
 
 def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(tmp_path):
     """登记行 05#L23|design-reconstruction：合同本身可查，人审那一半不假称查过。
 
-    证明：RIR 合同的三份副本（来源仓那份、打包资源那份、对外发布的那份）逐字节相同，所以
+    证明：RIR 的兼容路径及公开路径逐字节相同，运行时资源入口也指向公开合同，所以
     "发布合同 == 产品用的那份"不是一句话；产品按 `design_lab.reconstruction` 这个名字导入它，
     而实现只有一份（`contracts.__file__` 落在 packages/capabilities/reconstruction 下）；
     安装态下不给出项目根就直接被拒（不允许把 raster 路径按导入猜测的根解析）；
@@ -301,6 +300,7 @@ def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(t
     import hashlib
 
     from design_lab.reconstruction import contracts
+    from design_lab.runtime.state_resources import repo_resource
 
     # the product imports it as `design_lab.reconstruction`; the file itself lives in
     # packages/capabilities/reconstruction (the package path is aliased, not duplicated),
@@ -314,6 +314,8 @@ def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(t
         assert path.is_file(), path
         digests.add(hashlib.sha256(path.read_bytes()).hexdigest())
     assert len(digests) == 1, digests
+    assert Path(str(repo_resource("schemas/reconstruction/reconstruction-ir.schema.json"))).resolve() == (
+        TARGET_ROOT / RIR_COPIES[1]).resolve()
     schema = json.loads((TARGET_ROOT / RIR_COPIES[0]).read_text(encoding="utf-8"))
     assert schema["required"], sorted(schema)
 
