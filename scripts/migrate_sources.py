@@ -90,6 +90,8 @@ RETIRED_SCHEMA_COPY_PREFIXES = (
     "domains/design/design_lab/resources/repo/design-lab/schemas/state/",
     "design-lab/schemas/visual-quality/",
     "domains/design/design_lab/resources/repo/design-lab/schemas/visual-quality/",
+    "design-lab/schemas/contracts/",
+    "domains/design/design_lab/resources/repo/design-lab/schemas/contracts/",
 )
 
 AUTOMATION_PACKED_FILES = [
@@ -927,8 +929,8 @@ DECLARED_REWORK = {
         "aca3dc60bd3de3551d13a2bb755d5cd8fdcadbf9cc32b06711ca96003d0ec50d", 758173, 355,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "domains/design/design_lab/runtime/state_resources.py": (
-        "7ce2cb7f98f7788556731b3a1a55741b0d84f51765b67f1fc1b583f5b209d9e7", 7073, 13,
-        "源码与安装统一从包资源读取状态 SQL，移除旧仓目录回退。"),
+        "15d6e21d1ecbcdfeb04b88bf086e86131eb0295a66ec0b6f737d8a1c9e6c8fa4", 7557, 21,
+        "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),
     "packages/contracts/schemas/workflow/software-update-postflight.schema.json": (
         "af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86", 3399, 2,
         "本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 "

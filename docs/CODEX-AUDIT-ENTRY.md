@@ -5240,3 +5240,9 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 逐文件核对后删除 30 份视觉质量 Schema 副本。规范原件为 `packages/contracts/schemas-design/visual-quality/` 的 15 份公开契约。迁移计划仅保留此目标，临时来源演练无未管理项。迁移完整性测试继续验证现有复制目标，并对退役的 96 份去重副本逐项验证保留路径、字节摘要和旧路径缺席，覆盖门槛不变。
 
 迁移回归 20 项通过，测试节点声明数仍为 682。离线 wheel 每份视觉质量 Schema 只含一份，15 项均通过 JSON Schema 元模式及安装后字节复验。证据见 `.project-local/build/vis15/visual-contracts.json`。
+
+### 15.132 通用设计合同合并到公开契约目录
+
+逐文件核对后移除两处共 64 份重复设计合同，保留 `packages/contracts/schemas-design/contracts/` 中的 32 份。既有 `repo_resource('schemas/contracts/...')` 接口在源码和安装态均读取保留位置，缺失文件继续明确拒绝。迁移计划排除退役路径。
+
+迁移与路由回归共 32 项通过。离线安装逐份验证 32 项公开合同的元模式和字节，权利决策通过原入口读回合同，缺失反例及八项启动探针通过。证据见 `.project-local/build/ctr32/public-design-contracts.json` 与 `installed-boot.json`。

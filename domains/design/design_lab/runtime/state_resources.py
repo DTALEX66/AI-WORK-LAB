@@ -91,8 +91,9 @@ def repo_resource(relative, packaged_root=('resources', 'repo'),
     """Resolve a repository-committed file that a read path needs at runtime.
 
     ``relative`` keeps the repository's own spelling (``schemas/contracts/
-    rights-decision.schema.json``, ``domain-packs/graphic-design``). Two layouts are
-    consulted, in this order:
+    rights-decision.schema.json``, ``domain-packs/graphic-design``). Public design
+    contracts are read from ``packages/contracts/schemas-design/contracts``.
+    Other resources are resolved through the two layouts below:
 
     1. the packaged copy under ``design_lab/resources/repo/<source_root>/<relative>``,
        which is what an installed wheel carries (pyproject force-include);
@@ -106,8 +107,14 @@ def repo_resource(relative, packaged_root=('resources', 'repo'),
     runtime`` is ``Lib/`` -- so an installed wheel read a path that does not exist and
     the route answered 500 / MISSING instead of a real verdict.
     """
-    packaged = files('design_lab').joinpath(*packaged_root, *source_root,
-                                            *Path(relative).parts)
+    parts = Path(relative).parts
+    if (packaged_root == ('resources', 'repo') and source_root == ('design-lab',)
+            and parts[:2] == ('schemas', 'contracts')):
+        contract = files('packages').joinpath('contracts', 'schemas-design', 'contracts', *parts[2:])
+        if contract.is_file() or contract.is_dir():
+            return contract
+        raise FileNotFoundError(f'packaged design contract missing: {relative}')
+    packaged = files('design_lab').joinpath(*packaged_root, *source_root, *parts)
     if packaged.exists():
         return packaged
     module = Path(__file__).resolve()
