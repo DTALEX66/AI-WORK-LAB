@@ -209,15 +209,28 @@ def test_the_blocking_clause_hands_the_owner_every_pending_row():
 
 
 def test_the_local_acl_incident_is_a_named_acceptance_blocker():
-    """The failed restoration is disclosed to the gate, not only in a local note."""
+    """The restored incident leaves the blocker list only through a recorded resolution.
+
+    It used to assert the incident sat in ``items`` and refused the gate. The owner has since
+    restored the ACL and the residue is gone, so the identifier must now be findable in
+    ``resolved`` with a resolver, a date and an evidence file that still exists -- and must no
+    longer appear among the blocking rows. Dropping the line instead of resolving it stays red.
+    """
     from scripts.acceptance_gate import blocker_register
 
     identifier = "LOCAL_ACL_TEST_RESIDUE_20261109"
     source = json.loads((TARGET_ROOT / "config/operational-blockers.json")
-                        .read_text(encoding="utf-8"))["items"]
-    item = [entry for entry in source if entry["id"] == identifier]
-    assert len(item) == 1 and item[0]["status"] == "BLOCKED"
-    assert identifier in [row["id"] for row in blocker_register(BLOCKERS_OUT)["blocking"]]
+                        .read_text(encoding="utf-8"))
+    assert not [entry for entry in source["items"] if entry["id"] == identifier], \
+        "a closed incident cannot stay in items"
+    closed = [entry for entry in source["resolved"] if entry["id"] == identifier]
+    assert len(closed) == 1 and closed[0]["resolved_by"].strip() and closed[0]["resolved_at"].strip()
+    audit = (TARGET_ROOT / "docs/CODEX-AUDIT-ENTRY.md").read_text(encoding="utf-8")
+    assert identifier in audit and closed[0]["evidence"] in audit, \
+        "the resolution has to be cited in the tracked audit entry, not only in an ignored file"
+    assert identifier not in [row["id"] for row in blocker_register(BLOCKERS_OUT)["blocking"]]
+    registered = json.loads(BLOCKERS_OUT.read_text(encoding="utf-8"))
+    assert identifier in [row["id"] for row in registered["resolved"]]
 
 
 def test_operational_blockers_refuse_missing_or_nonblocking_inputs(tmp_path, monkeypatch):
@@ -242,7 +255,9 @@ def test_blocker_check_rejects_false_counts_and_source(tmp_path, monkeypatch):
     for field in ("count", "source"):
         document = json.loads(json.dumps(original))
         if field == "count":
-            document["counts"]["blocking"] = 0
+            # Invert rather than zero: once every mandatory blocker is closed the true count is
+            # 0, and a hard-coded 0 would make this falsification indistinguishable from a pass.
+            document["counts"]["blocking"] = original["counts"]["blocking"] + 1
         else:
             document["operational_source"] = "wrong-source.json"
         target.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")

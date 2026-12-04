@@ -24,7 +24,11 @@ CLAUSES = TARGET_ROOT / "migration" / "task-acceptance.csv"
 PACK = TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029" / "09_任务分期与验收.json"
 OUT = TARGET_ROOT / "config" / "blocker-register.json"
 OPERATIONAL_BLOCKERS = TARGET_ROOT / "config" / "operational-blockers.json"
-#: This observed incident remains required until the owner confirms and records its resolution.
+AUDIT_ENTRY = TARGET_ROOT / "docs" / "CODEX-AUDIT-ENTRY.md"
+#: Incidents that may not be dropped from the ledger by deleting a line. The set is not
+#: shortened when one is closed: a closed incident must move to ``resolved`` with a named
+#: resolver, a date and an evidence file that still exists, so "gone from items" is a
+#: recorded resolution rather than a silence.
 REQUIRED_OPERATIONAL_BLOCKERS = frozenset({"LOCAL_ACL_TEST_RESIDUE_20261109"})
 
 # clause verdict -> register status. PARTIAL and GAP are blocking for a mandatory phase:
@@ -122,6 +126,38 @@ def owner_queue() -> list[dict]:
     return queue
 
 
+def operational_resolutions() -> list[dict]:
+    """Read closed incidents; refuse one that cannot name a resolver, a date and its evidence.
+
+    An incident leaving ``items`` is an owner decision, so it has to land somewhere a reader
+    can check: the resolver, the date, and an evidence reference that the tracked audit
+    document actually cites. The citation is deliberately *text in git*, not a file under
+    ``.project-local`` -- that directory is ignored, so a check that needed it would make this
+    register unrecomputable in a clone.
+    """
+    if not OPERATIONAL_BLOCKERS.is_file():
+        raise SystemExit("OPERATIONAL_BLOCKERS_MISSING")
+    document = json.loads(OPERATIONAL_BLOCKERS.read_text(encoding="utf-8-sig"))
+    rows = document.get("resolved", []) if isinstance(document, dict) else None
+    if not isinstance(rows, list):
+        raise SystemExit("OPERATIONAL_BLOCKERS_RESOLVED_INVALID")
+    required = ("id", "task", "clause", "phase", "resolved_by", "resolved_at",
+                "resolution", "evidence")
+    audit = AUDIT_ENTRY.read_text(encoding="utf-8", errors="replace")
+    identifiers = set()
+    for item in rows:
+        if (not isinstance(item, dict)
+                or any(not isinstance(item.get(key), str) or not item[key].strip()
+                       for key in required)
+                or item["phase"] not in ("P0", "P1", "P2", "P3")
+                or item["id"] in identifiers):
+            raise SystemExit("OPERATIONAL_BLOCKERS_RESOLVED_INVALID_ITEM")
+        if item["id"] not in audit or item["evidence"] not in audit:
+            raise SystemExit("OPERATIONAL_BLOCKER_EVIDENCE_UNCITED: " + item["id"])
+        identifiers.add(item["id"])
+    return rows
+
+
 def operational_blockers() -> list[dict]:
     """Refuse absent or malformed operational incidents rather than silently dropping them."""
     if not OPERATIONAL_BLOCKERS.is_file():
@@ -143,6 +179,10 @@ def operational_blockers() -> list[dict]:
             raise SystemExit("OPERATIONAL_BLOCKERS_INVALID_ITEM")
         identifiers.add(item["id"])
     missing = REQUIRED_OPERATIONAL_BLOCKERS - identifiers
+    if missing:
+        # A required incident may be closed, but only by a recorded resolution -- not by
+        # deleting the declaration.
+        missing -= {row["id"] for row in operational_resolutions()}
     if missing:
         raise SystemExit("OPERATIONAL_BLOCKER_MISSING: " + ", ".join(sorted(missing)))
     return rows
@@ -189,6 +229,9 @@ def build() -> dict:
             item["decision_channel"] = decision_channel_shape(queue)
         items.append(item)
     incidents = operational_blockers()
+    resolutions = operational_resolutions()
+    if {item["id"] for item in incidents} & {row["id"] for row in resolutions}:
+        raise SystemExit("OPERATIONAL_BLOCKER_ID_CONFLICT")
     if {item["id"] for item in incidents} & {item["id"] for item in items}:
         raise SystemExit("OPERATIONAL_BLOCKER_ID_CONFLICT")
     items.extend(incidents)
@@ -201,6 +244,7 @@ def build() -> dict:
         clauses=len(clauses),
         owner_queue_rows=len(queue),
         items=items,
+        resolved=resolutions,
         counts=dict(
             total=len(items),
             blocking=sum(1 for item in items if item["mandatory"] and not item["scope_excluded_by_owner"]),

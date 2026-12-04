@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-04T05:36:32.084516+00:00",
+  "generated_at": "2026-12-04T15:43:09.653356+00:00",
   "source": "migration/task-acceptance.csv",
   "operational_source": "config/operational-blockers.json",
   "rule": "必做阶段(P0/P1)的非通过条款一律阻断本批就绪；owner 明确移出义务的条款登记为 disclosed 并带出处",
@@ -71,22 +71,24 @@
       "scope_excluded_by_owner": false,
       "authority": "migration/task-acceptance.csv 结论=DEFERRED_P3",
       "detail": "/api/v1/improvements 只回合同与不可用原因，不接执行请求；候选隔离/回滚的接缝已点名登记在 migration/deferral-register.json 的 L32 条目（backend/core/capabilities.py、backend/v1.py），原「未独立登记」是同表 L03#1已确认之后的过期陈述，本轮纠正；真实执行与回滚本身仍按 P3 未做"
-    },
+    }
+  ],
+  "resolved": [
     {
       "id": "LOCAL_ACL_TEST_RESIDUE_20261109",
       "task": "LOCAL_OPERATIONS",
       "clause": "安全处置本次测试自行制造的 ACL 拒绝残留",
-      "status": "BLOCKED",
       "phase": "P1",
-      "mandatory": true,
-      "scope_excluded_by_owner": false,
-      "authority": "AGENTS.md §4–§5；docs/CODEX-AUDIT-ENTRY.md 的本机 ACL 残留记录",
-      "detail": "本机合成测试目录 .project-local/t/work-short-rungl076 的空 SQLite 文件被本次测试设置了过宽的拒绝 ACL；普通恢复返回拒绝，清理前检查因此拒绝删除。不得提权、接管所有权或绕过拒绝；须由 owner 或获授权的真人决定并完成正常权限恢复，之后重新验证可删除性与处置结果。这不是用户数据库，也不应被记作后端业务能力缺失。"
+      "resolved_by": "owner（本机账户，在 UAC 提权会话中执行恢复）",
+      "resolved_at": "2026-12-04",
+      "resolution": "由 owner 先取回写 DACL 的能力（takeown）并恢复父项继承（icacls /reset），回读确认三条 (I)(F) ACE 后删除整个合成工作区目录。Agent 全程未提权、未接管所有权、未以父目录 FILE_DELETE_CHILD 绕过拒绝。",
+      "evidence": ".project-local/runs/acl-residue-20261204/evidence.json",
+      "authority": "AGENTS.md §4–§5；docs/CODEX-AUDIT-ENTRY.md §15.141"
     }
   ],
   "counts": {
-    "total": 7,
-    "blocking": 1,
+    "total": 6,
+    "blocking": 0,
     "disclosed": 6
   }
 }

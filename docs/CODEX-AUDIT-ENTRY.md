@@ -5288,3 +5288,21 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 ### 15.140 主线收敛与仓库治理标准
 
 工作分支已上传至 `b0a90ccd1d148eaac52c66d81207ac5bd84696b3`。经 owner 本轮授权，本地 `main` 从 `d183db5b8f16` 快进到该提交。`CONTRIBUTING.md` 维护分支职责、评审与合并清单、验收证据、回退方式和资源保留标准。主线后续登记增量仅为文档与审计记录，工程收据继续覆盖 `26faa7c9ee5c` 的实现和测试字节。
+
+### 15.141 本机 ACL 残留的授权恢复与闭环
+
+`LOCAL_ACL_TEST_RESIDUE_20261109` 此前是验收门里唯一的 mandatory 阻断，卡在 `.project-local/t/work-short-rungl076/w/.project-local/ai-work-lab/work-store.sqlite3`。本轮先复现三条命令行路径，全部被拒：`icacls <f> /grant` rc=5、`icacls <f> /reset` rc=5、`takeown /f <f>` rc=1（当前令牌无 `SeTakeOwnershipPrivilege`）。拒绝发生在写 DACL 这一步本身，普通权限下没有任何参数组合能解开，Agent 未提权、未接管所有权，也没有用父目录的 `FILE_DELETE_CHILD` 绕过去删。
+
+由 owner 在 UAC 提权会话中执行 `takeown` 与 `icacls /reset`，回读得到三条继承 ACE `SYSTEM/Administrators/OWNER RIGHTS (I)(F)`，属主未变（仍是本机 owner 账户；账户名不入本文件，见 `test_v32` 的具名白名单）。随后删除整个合成工作区目录，删除前逐件取证：`unified.sqlite3` 49152 字节（`SQLite format 3` 空库）、`work-store.sqlite3` 0 字节、`AGENTS.md` 内容为 `# isolated workspace`。取证记录在 `.project-local/runs/acl-residue-20261204/evidence.json`。
+
+登记改为"退役留痕"而不是删行：`config/operational-blockers.json` 的 `items` 置空，事件移入 `resolved`，带 `resolved_by`、`resolved_at`、处置说明与证据引用。`scripts/build_blocker_register.py` 新增 `operational_resolutions()`，要求 `REQUIRED_OPERATIONAL_BLOCKERS` 里的 ID 要么仍在 `items` 且 `BLOCKED`，要么在 `resolved` 里具名，并且该 ID 与证据引用必须出现在本文件中。判据刻意选"git 里的文本"而不是磁盘文件：`.project-local` 不进版本库，若校验依赖它能读到，这份登记在克隆里就重建不出来。
+
+读数：`blocker-register.json` 由 7 items / 1 blocking 变为 6 items / 0 blocking；`check_project_current.py --check` 在重算派生块后 PASS；`build_blocker_register.py --check` 报 `matches: true`；节点清单 `682 / 41` 未变。受影响的五份测试（`test_v21`、`test_v14`、`test_v25`、`test_v35`、`test_v30`）90 项通过，其中两处判据必须随状态改：`test_blocker_check_rejects_false_counts_and_source` 原先把 `blocking` 改成 0 制造假计数，阻断清零后那不再是假值，改为在原值上加一；`test_the_local_acl_incident_is_a_named_acceptance_blocker` 改为要求该 ID 出现在 `resolved` 且被本文引用、同时不再出现在 blocking 行里——删掉行而不留记录仍然红。
+
+**本轮没有取得新的全量收据，工程闭环因此从 `CLOSED` 退到 14/16。** 退的两条是「审计状态记录不比当前树旧」与「全量收据描述当前提交且没有失败」，都绑定提交与收据，属正常待重取，不是测试失败。全量套件在本会话里无法跑完：本机 Bash 与 PowerShell 通道都向 Python 注入沙箱 shim（`PYTHONPATH` 指向 `sandbox-center-runtime-kit/shim`），它对单次工具调用内超过 50 个文件的删除要求人工确认；pytest 在 `sessionfinish` 清理临时克隆（`garbage-*` 2523 个文件、`awlclone-*` 1291 个文件）必然超阈值，守卫抛 `SystemExit(1)`，汇总行来不及打印，退出码 1。原始日志留在 `.project-local/runs/retest-20261204/`（JUnit 697 用例、69 failure、21 error）。关闭该守卫的开关（`CODEBUDDY_SAFE_DELETE_BULK_APPROVAL_ENABLED=0`、或清掉其状态目录）属绕过安全控制，本轮未使用。
+
+那 90 条红逐类归因，不是"环境抖动"一句话：绝大多数是守卫抛出的 `SystemExit: 1`（删除克隆或临时目录时触发），以及 `REGISTER_PUBLISH_FAILED`——后者因为首次全量跑的 `TMP` 指向一个未创建的目录，`tempfile.gettempdir()` 回退到 C: 盘，`os.replace` 跨盘失败；把临时目录建好后该组转绿。归因过程中查出两条真缺陷并当场修掉：① 本节上一版把本机账户名写进了 `config/operational-blockers.json` 与本文，`test_v32` 的白名单只允许 `config/adapter-registry.json` 带它，已改为不具名表述；② `migration/requirement-traceability.csv` 的分支列仍停在合并前的 `audit/backend-closure-20261103`，§15.140 快进主线时没有重生成，已用 `scripts/build_requirement_traceability.py` 重建并核实差异只有那一行。修完后 `test_v14`、`test_v16`、`test_v21`、`test_v25`、`test_v30`、`test_v31`、`test_v32`、`test_v35`、`test_v36` 全部通过；仍红的两个是 `test_v20` 的"审计状态不比当前树旧"与"全量收据描述当前提交"，都绑定提交与收据，属正常待重取。要在这一批上重取收据，需在未注入该 shim 的终端（此前 Codex CLI 会话即如此）或用户自己的 shell 里跑 `tests/unified tests/legacy`，随后重绑 `migration/audit-item-closure.csv`、`docs/AUDIT-STATE.json` 与工程收据。
+
+临时产物处置：本轮测试在 `.project-local/tmp` 与 `D:\qt` 留下的克隆与夹具（18,164 个文件 / 约 1.68 GB）已全部清理，其中两个 `z-locked.txt` 是 `test_v23` 故意设的自毁夹具（`icacls /deny <SID>:(D)`），其 `finally` 里的 `icacls /remove:d` 在受限令牌下无法执行，需 owner 提权 `/reset` 后才删得掉——路径与处置已记入 `.project-local/runs/acl-residue-20261204/evidence.json` 同类记录。
+
+其余登记项不变：`A00#1` 仍 `PARTIAL`，`L00#2`、`L20#0` 仍 `BLOCKED_BY_BOUNDARY`，`L30#0`–`L32#0` 仍 `DEFERRED_P3`。本次只闭合本机操作残留，不改写业务能力、真实宿主或真人签字的结论。
