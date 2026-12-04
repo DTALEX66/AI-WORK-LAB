@@ -1272,8 +1272,8 @@ def test_contracts_published_inventory_and_consumed_set_do_not_drift(server, mon
        the recorded copy or a declared repair.
          and proves nothing about the files. A file may therefore be either the bytes the
          migration wrote, or the bytes a *declared* repair is attested at
-         (`migrate_sources.DECLARED_REWORK`) — one of the published contracts is in that second
-         state and the test names it; anything matching neither is an unexplained edit, which is
+         (`migrate_sources.DECLARED_REWORK`) — the test names every contract in that second
+         state; anything matching neither is an unexplained edit, which is
          also asserted directly against the classifier;
       2. the contract files *opened at runtime* — discovered by instrumenting
          `pathlib.Path.read_text` while the three real consumers run, not by grepping —
@@ -1319,7 +1319,8 @@ def test_contracts_published_inventory_and_consumed_set_do_not_drift(server, mon
     # the declared branch is not a free pass: name exactly which published contracts are NOT the
     # bytes the migration wrote, and prove that a third kind of change still reads as stale
     reworked = sorted(tail for tail, state in states.items() if state == "declared_rework")
-    assert reworked == ["schemas-design/model-catalog-v1.schema.json",
+    assert reworked == ["schemas-design/capability-library.schema.json",
+                        "schemas-design/model-catalog-v1.schema.json",
                         "schemas/workflow/software-update-postflight.schema.json"], reworked
     assert all(len(_contract("packages/contracts/" + tail).read_bytes())
                == declared["packages/contracts/" + tail][1] for tail in reworked), reworked
