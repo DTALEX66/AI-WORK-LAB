@@ -5258,3 +5258,9 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 逐份核对后清退顶层重建目录中的 8 份副本。重建验证、证据资源、Adobe 宿主调用前验核和端点探针均指向公开契约，不再单独向 wheel 映射重建 Schema。迁移台账逐项保存原摘要和保留位置。
 
 迁移、能力证据与路由定向回归共 43 项通过。真实本机全路由探针覆盖 166 条，99 成功、67 领域拒绝、0 缺陷及夹具限制。隔离安装逐份核对 8 项合同，实测四种不完整 Adobe 作业按合同在调用宿主前拒绝，八项启动探针通过。证据见 `.project-local/build/recon8/reconstruction-schema-parity.json` 和 `.project-local/runs/recon8-routes/result.json`。本轮未接通 Adobe 宿主。
+
+### 15.135 清退顶层通用设计 Schema 副本
+
+逐件核对后清退 `design-lab/schemas/` 中最后 121 份副本。模型、质量记录、创意提供器、媒体、互操作和档案读取统一经项目公开契约，工作台展示及有效登记指向保留位置。迁移台账逐项记载保留路径和原摘要，迁移计划不再重建退役目录。
+
+定向回归 149 项、TypeScript 检查和工作台三组回归通过。全路由探针实测 166 条，99 成功、67 领域拒绝、0 缺陷。公开目录的 176 份设计 Schema 均在源码与隔离安装中逐份读回并核对摘要，八项启动探针通过。新 wheel 没有三个退役路径的成员。详见 `.project-local/build/schema1root/schema-resource-parity.json` 与 `.project-local/runs/schema1root-surface/probe.log`。

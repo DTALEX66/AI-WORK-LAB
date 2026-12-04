@@ -92,7 +92,7 @@ def repo_resource(relative, packaged_root=('resources', 'repo'),
 
     ``relative`` keeps the repository's own spelling (``schemas/contracts/
     rights-decision.schema.json``, ``domain-packs/graphic-design``). Public design
-    contracts are read from ``packages/contracts/schemas-design/contracts``.
+    contracts are read from ``packages/contracts/schemas-design``.
     Other resources are resolved through the two layouts below:
 
     1. the packaged copy under ``design_lab/resources/repo/<source_root>/<relative>``,

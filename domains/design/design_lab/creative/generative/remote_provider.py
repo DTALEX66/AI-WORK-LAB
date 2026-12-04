@@ -20,10 +20,10 @@ from jsonschema import Draft202012Validator
 
 from ...adapters.spi import ProviderAdapter
 from ...runtime.attempt_contract import canonical_hash, request_hash
-from ...runtime.paths import PROJECT_ROOT
+from ...runtime.state_resources import repo_resource
 from .errors import GenerativeError
 
-RECEIPT_SCHEMA = PROJECT_ROOT / "design-lab/schemas/generative-remote-receipt.schema.json"
+RECEIPT_SCHEMA = repo_resource("schemas/generative-remote-receipt.schema.json")
 SCHEMA_VERSION = "design-lab/generative-remote-receipt/v1"
 STATUSES = ("starting", "processing", "succeeded", "failed", "canceled")
 INPUT_SOURCES = ("upload", "url", "asset_version")

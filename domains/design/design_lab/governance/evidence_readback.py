@@ -46,7 +46,7 @@ def _find_checkout_root(module: Path):
 
 
 REPO_ROOT = _find_checkout_root(Path(__file__).resolve())
-SCHEMA_REPOSITORY_PATH = 'design-lab/schemas/evidence-projection.schema.json'
+SCHEMA_REPOSITORY_PATH = 'packages/contracts/schemas-design/evidence-projection.schema.json'
 SCHEMA_PATH = repo_resource('schemas/evidence-projection.schema.json')
 
 #: The contract bounds the record list; refusing beats truncating, because a cut list would still

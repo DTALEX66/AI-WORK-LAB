@@ -691,7 +691,7 @@ def test_radar_catalog_document_satisfies_the_published_schema():
     from jsonschema import Draft202012Validator
 
     document = model_catalog.catalog()
-    schema_path = REPO_ROOT / "design-lab" / "schemas" / "model-catalog-v1.schema.json"
+    schema_path = REPO_ROOT / "packages/contracts/schemas-design/model-catalog-v1.schema.json"
     schema = json.loads(schema_path.read_text(encoding='utf-8'))
     errors = sorted(Draft202012Validator(schema).iter_errors(document),
                     key=lambda error: list(error.absolute_path))
@@ -699,10 +699,6 @@ def test_radar_catalog_document_satisfies_the_published_schema():
 
     from design_lab.runtime.state_resources import repo_resource
 
-    public = REPO_ROOT / "packages/contracts/schemas-design/model-catalog-v1.schema.json"
     runtime = repo_resource("schemas/model-catalog-v1.schema.json")
-    assert Path(str(runtime)).resolve() == public.resolve()
-    copies = [schema_path, public]
-    assert all(path.is_file() for path in copies), [str(p) for p in copies if not p.is_file()]
-    digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in copies}
-    assert len(digests) == 1, digests
+    assert Path(str(runtime)).resolve() == schema_path.resolve()
+    assert runtime.read_bytes() == schema_path.read_bytes()

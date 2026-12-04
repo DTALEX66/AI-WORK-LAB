@@ -53,10 +53,11 @@ import json
 from typing import Mapping
 
 from ..runtime.paths import PROJECT_ROOT
+from ..runtime.state_resources import repo_resource
 from ..governance.evidence_levels import EVIDENCE_LEVELS
 from . import AssuranceError, require_digest, require_text
 
-QA_SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/assurance-qa-layer.schema.json"
+QA_SCHEMA_PATH = repo_resource("schemas/assurance-qa-layer.schema.json")
 PIPELINE_LAYERS_PATH = PROJECT_ROOT / "packages/capabilities/quality/pipeline-layers.json"
 
 KIND_DETERMINISTIC = "DETERMINISTIC"

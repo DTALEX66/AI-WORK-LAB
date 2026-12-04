@@ -279,7 +279,7 @@ def test_declaration_labels_the_most_specific_key(tmp_path):
     assert live._declared_rework_for(real) == \
         "packages/contracts/schemas-design/model-catalog-v1.schema.json", live._declared_rework_for(real)
     shallow = TARGET_ROOT / "design-lab/schemas/model-catalog-v1.schema.json"
-    assert live._declared_rework_for(shallow) == "design-lab/schemas/model-catalog-v1.schema.json"
+    assert live._declared_rework_for(shallow) is None
 
 
 def test_undeclared_rework_still_fails_the_plan(rehearsal, sample_sources):

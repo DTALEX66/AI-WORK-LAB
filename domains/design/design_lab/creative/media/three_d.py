@@ -104,7 +104,7 @@ _BLENDER_CAPABILITIES = (
 
 _SCHEMA_ARTIFACTS = [
     "src/design_lab/creative/media/three_d.py",
-    "design-lab/schemas/media-three-d-adapter.schema.json",
+    "packages/contracts/schemas-design/media-three-d-adapter.schema.json",
 ]
 
 #: glTF 2.0 componentType -> size of one component in bytes.

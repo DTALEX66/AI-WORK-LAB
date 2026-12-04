@@ -24,11 +24,11 @@ from jsonschema import Draft202012Validator
 
 from ...adapters.spi import ProviderAdapter
 from ...runtime.attempt_contract import request_hash
-from ...runtime.paths import PROJECT_ROOT
+from ...runtime.state_resources import repo_resource
 from .errors import GenerativeError
 
-ADAPTER_CONTRACT_SCHEMA = PROJECT_ROOT / "design-lab/schemas/adapter-contract.schema.json"
-PROVIDER_SCHEMA = PROJECT_ROOT / "design-lab/schemas/provider-capability.schema.json"
+ADAPTER_CONTRACT_SCHEMA = repo_resource("schemas/adapter-contract.schema.json")
+PROVIDER_SCHEMA = repo_resource("schemas/provider-capability.schema.json")
 UI_SCHEMA_VERSIONS = (0.4,)
 LINK_FIELDS = 6
 CAPABILITY = "image.generate.workflow"

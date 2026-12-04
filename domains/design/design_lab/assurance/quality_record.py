@@ -48,11 +48,11 @@ import json
 from functools import lru_cache
 from typing import Mapping
 
-from ..runtime.paths import PROJECT_ROOT
+from ..runtime.state_resources import repo_resource
 from . import AssuranceError, require_digest, require_rfc3339, require_text, utc_now_rfc3339
 from . import human_jury, qa_plane
 
-SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/assurance-quality-record.schema.json"
+SCHEMA_PATH = repo_resource("schemas/assurance-quality-record.schema.json")
 
 QUALITY_RECORD_VERSION = "design-lab/assurance-quality-record/v1"
 

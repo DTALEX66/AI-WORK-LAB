@@ -9,7 +9,7 @@ how a future importer would treat it, and then stops. It performs no import, no
 export, no live API call, no host read, no process launch and no network access:
 
 * ``ADAPTER`` conforms to the repository's existing
-  ``design-lab/schemas/adapter-contract.schema.json`` with ``status: "structural"``
+  ``packages/contracts/schemas-design/adapter-contract.schema.json`` with ``status: "structural"``
   and ``mode: "external-local-api"``; every capability is ``supported: false``.
   Penpot being installed on this machine is user-provided existence information,
   not a verified host run.
@@ -42,12 +42,13 @@ import zipfile
 from pathlib import Path, PureWindowsPath
 
 from ..runtime.paths import PROJECT_ROOT
+from ..runtime.state_resources import repo_resource
 from . import InteropError, load_schema, resource_registry, schema_errors
 
 TASK_ID = "DL-P1-111"
 SCHEMA_VERSION = "design-lab/interop-penpot-adapter/v1"
-ADAPTER_SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/adapter-contract.schema.json"
-SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/interop-penpot-adapter.schema.json"
+ADAPTER_SCHEMA_PATH = repo_resource("schemas/adapter-contract.schema.json")
+SCHEMA_PATH = repo_resource("schemas/interop-penpot-adapter.schema.json")
 
 PENPOT_EXTENSION = ".penpot"
 
@@ -123,7 +124,7 @@ ADAPTER = {
         "task_ids": [TASK_ID],
         "artifact_paths": [
             "src/design_lab/interop/penpot.py",
-            "design-lab/schemas/interop-penpot-adapter.schema.json",
+            "packages/contracts/schemas-design/interop-penpot-adapter.schema.json",
         ],
         "note": "structural contract only (E1): the adapter declaration validates against "
                 "adapter-contract.schema.json and the .penpot boundary is described, but no live "
@@ -468,7 +469,7 @@ def _adapter_schema_errors(adapter) -> list[str]:
 def validate_adapter(adapter) -> dict:
     """Validate an adapter declaration: the repository schema plus the honesty rule.
 
-    Structural rules come from ``design-lab/schemas/adapter-contract.schema.json``.
+    Structural rules come from ``packages/contracts/schemas-design/adapter-contract.schema.json``.
     The extra rule enforced here: a ``structural`` adapter may not declare any
     capability that requires a live host run -- it may only claim the capabilities
     listed in :data:`STRUCTURAL_SAFE_CAPABILITIES` -- and its evidence block must be
@@ -525,7 +526,7 @@ def validate_declaration(document) -> dict:
     """Validate the full Penpot declaration package against its schema.
 
     The ``adapter_contract`` member is resolved through an offline registry built
-    from ``design-lab/schemas/adapter-contract.schema.json``, so the shared contract
+    from ``packages/contracts/schemas-design/adapter-contract.schema.json``, so the shared contract
     has exactly one definition and nothing is fetched over the network.
     """
     wrapper_schema = load_schema(SCHEMA_PATH)

@@ -66,7 +66,7 @@ SOURCE_OF_TRUTH = "design-lab-asset-graph"
 TASK_ID = "DL-P0-160"
 
 SCHEMA_PATH = repo_resource('schemas/interop-c2pa-manifest.schema.json')
-SCHEMA_REPOSITORY_PATH = 'design-lab/schemas/interop-c2pa-manifest.schema.json'
+SCHEMA_REPOSITORY_PATH = 'packages/contracts/schemas-design/interop-c2pa-manifest.schema.json'
 
 ASSERTION_ACTIONS = "c2pa.actions"
 ASSERTION_INGREDIENT = "c2pa.ingredient"

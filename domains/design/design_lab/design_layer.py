@@ -55,7 +55,7 @@ from .runtime.state_resources import repo_resource
 _CATALOG_PKG = ('design_lab', 'resources', 'design-systems')
 _CATALOG_SOURCE = ('design-lab', 'design-systems')
 
-#: The brief readback's own contract. ``design-lab/schemas/design-brief.schema.json`` declares a
+#: The brief readback's own contract. ``packages/contracts/schemas-design/design-brief.schema.json`` declares a
 #: content model -- discipline, objective, audience, deliverables, success_metrics, brand_assets --
 #: that no code in this repository stores, serves or validates, while the route answers with a
 #: versioned record (title, goals, constraints, reference ids, spec digest, chain pointers). Rather
@@ -117,12 +117,12 @@ DESIGN_LAYER_ROLLUP_SCHEMA_PATH = repo_resource('schemas/design-layer-rollup-v1.
 #: because a reference that resolves to nothing is reported by jsonschema as a defect in the
 #: PAYLOAD, which would blame a project's records for a packaging fault in this build.
 _DESIGN_CONTRACT_FILES = (
-    ('design-lab/schemas/brief-readback.schema.json', lambda: BRIEF_READBACK_SCHEMA_PATH),
-    ('design-lab/schemas/design-record-v1.schema.json', lambda: DESIGN_RECORD_SCHEMA_PATH),
-    ('design-lab/schemas/design-collection-v1.schema.json',
+    ('packages/contracts/schemas-design/brief-readback.schema.json', lambda: BRIEF_READBACK_SCHEMA_PATH),
+    ('packages/contracts/schemas-design/design-record-v1.schema.json', lambda: DESIGN_RECORD_SCHEMA_PATH),
+    ('packages/contracts/schemas-design/design-collection-v1.schema.json',
      lambda: DESIGN_COLLECTION_SCHEMA_PATH),
-    ('design-lab/schemas/design-lineage-v1.schema.json', lambda: DESIGN_LINEAGE_SCHEMA_PATH),
-    ('design-lab/schemas/design-layer-rollup-v1.schema.json',
+    ('packages/contracts/schemas-design/design-lineage-v1.schema.json', lambda: DESIGN_LINEAGE_SCHEMA_PATH),
+    ('packages/contracts/schemas-design/design-layer-rollup-v1.schema.json',
      lambda: DESIGN_LAYER_ROLLUP_SCHEMA_PATH),
 )
 

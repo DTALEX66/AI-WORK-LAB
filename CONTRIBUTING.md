@@ -45,7 +45,7 @@
 ## 行尾与字节保真（本仓特有）
 
 `.gitattributes` 是 `* -text`：Git 不做行尾转换。仓里有一批**纯 CRLF 的跟踪文件**
-（含 `backend/v1.py`、若干 `design-lab/schemas/*.json`）与更多 LF 文件，
+（含 `backend/v1.py`、若干 `packages/contracts/schemas-design/*.json`）与更多 LF 文件，
 这个混合状态是**迁移血统**，不是随手写出来的：`migration/copies.json` 按字节记过这些文件的摘要，
 `tests/unified/test_v07_migration.py` 会复验。**因此禁止"顺手统一行尾"**——
 那会让已认证的复制摘要与磁盘不符。

@@ -36,7 +36,7 @@ from .provenance import (SIGNING_STATUS, build_manifest, manifest_digest,
 SCHEMA_VERSION = "design-lab/delivery-receipt/v2"
 TASK_ID = "DL-P0-161"
 SCHEMA_PATH = repo_resource('schemas/interop-delivery-receipt-v2.schema.json')
-SCHEMA_REPOSITORY_PATH = 'design-lab/schemas/interop-delivery-receipt-v2.schema.json'
+SCHEMA_REPOSITORY_PATH = 'packages/contracts/schemas-design/interop-delivery-receipt-v2.schema.json'
 
 DELIVERY_AXES = ("PASS", "PARTIAL")
 #: Requirement statuses reused from the repository's provenance record vocabulary.

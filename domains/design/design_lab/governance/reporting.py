@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from design_lab.runtime.paths import resolve_paths
 
 LEDGER = 'design-lab/config/task-ledger-r3.json'
-SCHEMA = 'design-lab/schemas/task-ledger-r3.schema.json'
+SCHEMA = 'packages/contracts/schemas-design/task-ledger-r3.schema.json'
 TASK_SOURCE = 'docs/history/taskpacks/r3-tasks-2026-09-06.json'
 HOST_TASKS = {'R3-' + number for number in ('02', '08', '10', '11', '12', '13', '14', '15',
                                            '16', '17', '18', '19', '20', '21', '22', '23')}

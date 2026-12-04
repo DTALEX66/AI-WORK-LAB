@@ -19,10 +19,11 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from ...runtime.paths import PathPolicyError, PROJECT_ROOT, resolve_paths
+from ...runtime.paths import PathPolicyError, resolve_paths
+from ...runtime.state_resources import repo_resource
 from .errors import GenerativeError
 
-SCHEMA = PROJECT_ROOT / "design-lab/schemas/generative-model-asset.schema.json"
+SCHEMA = repo_resource("schemas/generative-model-asset.schema.json")
 SCHEMA_VERSION = "design-lab/generative-model-asset/v1"
 STATES = ("DECLARED", "PRESENT_UNVERIFIED", "HASH_VERIFIED", "LICENSE_CLEARED", "QUALIFIED", "BLOCKED")
 MACHINE_STATES = ("ABSENT", "METADATA_ONLY", "WEIGHTS_COMPLETE", "LOAD_VERIFIED", "INFERENCE_VERIFIED")

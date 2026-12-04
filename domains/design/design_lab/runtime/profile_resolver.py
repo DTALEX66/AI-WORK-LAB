@@ -16,8 +16,9 @@ import re
 from jsonschema import Draft202012Validator, FormatChecker
 
 from .paths import PROJECT_ROOT, resolve_paths
+from .state_resources import repo_resource
 
-SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/profile-evidence.schema.json"
+SCHEMA_PATH = repo_resource("schemas/profile-evidence.schema.json")
 DEFAULT_CATALOG = PROJECT_ROOT / "design-lab/config/profiles.json"
 DEFAULT_PURPOSE = "PERSONAL_RESEARCH_NONCOMMERCIAL"
 HASH = re.compile(r"(?!0{64}$)[a-f0-9]{64}")

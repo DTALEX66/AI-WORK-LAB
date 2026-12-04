@@ -43,7 +43,7 @@ def validate(reader, ledger, validate_r3):
     source = reader.json(SOURCE_PATH)
     previous = reader.json(PREDECESSOR_PATH)
     validate_r3(reader, previous)
-    schema = copy.deepcopy(reader.json('design-lab/schemas/task-ledger-r3.schema.json'))
+    schema = copy.deepcopy(reader.json('packages/contracts/schemas-design/task-ledger-r3.schema.json'))
     props = schema['properties']
     props['schemaVersion'] = {'const': 'design-lab/task-ledger/r5-v1'}
     props['taskpack'] = {'const': source['id']}

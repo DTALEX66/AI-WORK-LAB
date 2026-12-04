@@ -15,9 +15,10 @@ import stat
 
 from jsonschema import Draft202012Validator
 from ..runtime.paths import PROJECT_ROOT, resolve_paths
+from ..runtime.state_resources import repo_resource
 
 STAGES = ('ABSENT', 'METADATA_ONLY', 'WEIGHTS_COMPLETE', 'LOAD_VERIFIED', 'INFERENCE_VERIFIED')
-SCHEMA = PROJECT_ROOT / 'design-lab/schemas/model-manifest.schema.json'
+SCHEMA = repo_resource('schemas/model-manifest.schema.json')
 RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'{p}{n}' for p in ('COM', 'LPT') for n in range(1, 10))}
 
 

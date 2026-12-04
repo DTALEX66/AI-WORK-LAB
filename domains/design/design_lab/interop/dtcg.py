@@ -8,7 +8,7 @@ token interchange format instead of inventing a local one, and provides the
 contract that token documents are judged against:
 
 * ``validate_document`` -- structural validation against
-  ``design-lab/schemas/interop-dtcg-document.schema.json`` (draft 2020-12) plus
+  ``packages/contracts/schemas-design/interop-dtcg-document.schema.json`` (draft 2020-12) plus
   the semantic rules a JSON Schema cannot express: ``$type`` inheritance down the
   group tree, alias references written as ``{group.token}`` that must resolve,
   rejection of alias cycles, composite member completeness and per-type value
@@ -78,7 +78,7 @@ from . import InteropError, load_schema as _load_schema, schema_errors
 
 SCHEMA_VERSION = "2025.10"
 SCHEMA_PATH = repo_resource('schemas/interop-dtcg-document.schema.json')
-SCHEMA_REPOSITORY_PATH = 'design-lab/schemas/interop-dtcg-document.schema.json'
+SCHEMA_REPOSITORY_PATH = 'packages/contracts/schemas-design/interop-dtcg-document.schema.json'
 
 #: The token types defined by DTCG 2025.10.
 TOKEN_TYPES = (

@@ -508,14 +508,14 @@ export interface CapabilityContract {
 const CAPABILITY_REGISTRY: readonly CapabilityContract[] = [
   { capabilityId: 'research-insights', domain: '研究洞察', source: 'IA 槽位 #/research',
     owner: 'DESIGN-LAB design core', route: 'GET /api/projects/{id}/research', slot: 'research',
-    contractRef: 'design-lab/schemas/research-finding.schema.json · domains/design/design_lab/resources/state/design-lab-state-research-v1.sql · domains/design/design_lab/assurance/research_store.py · domains/design/design_lab/research_review.py', implementationState: 'IMPLEMENTED',
+    contractRef: 'packages/contracts/schemas-design/research-finding.schema.json · domains/design/design_lab/resources/state/design-lab-state-research-v1.sql · domains/design/design_lab/assurance/research_store.py · domains/design/design_lab/research_review.py', implementationState: 'IMPLEMENTED',
     permission: 'brief/reference 已持久化（/api/projects/{id}/assets 已有）',
     reason: '读回路由已落地：本项目已持久化的研究结论、来源覆盖与置信度分布由该路由给出，空读回说成空读回而不是 0 条判定。'
       + '仍未闭合的是结论本身的验收——一条研究结论不证明设计质量，也不是知识导出，页面与服务端都不给完成词。',
     nextAction: '按 E2+ 用真实 brief 走一遍「采集→落库→读回→取代」，并把结论送入既有的 Direction/Quality 门；UI 读回无需再改。' },
   { capabilityId: 'design-domain-model', domain: '设计领域', source: 'IA 槽位 #/domains',
     owner: 'DESIGN-LAB Domain Pack', route: 'GET /api/domains',
-    contractRef: 'design-lab/schemas/domain-pack.schema.json · design-lab/domain-packs/DOMAIN_PACK_SPEC_V2.md · design-lab/scripts/verify_domain_pack_v2.py · src/design_lab/domain_packs.py',
+    contractRef: 'packages/contracts/schemas-design/domain-pack.schema.json · design-lab/domain-packs/DOMAIN_PACK_SPEC_V2.md · design-lab/scripts/verify_domain_pack_v2.py · src/design_lab/domain_packs.py',
     implementationState: 'IMPLEMENTED',
     permission: '域包目录与 manifest 为仓内已提交记录（E1 结构级）；本视图只读回，不安装、不生成、不判定设计质量',
     reason: '读回路由已落地：页面列出 design-lab/domain-packs 下真实存在的目录，并逐包给出仓内校验器自己的判定与原因。'

@@ -72,7 +72,7 @@ library run, no host import and no render is claimed.
 """
 from __future__ import annotations
 
-from ..runtime.paths import PROJECT_ROOT
+from ..runtime.state_resources import repo_resource
 from . import InteropError, load_schema, schema_errors
 
 #: The OTIO schema label DESIGN-LAB targets; ``.otio`` JSON is the interchange format.
@@ -108,7 +108,7 @@ TRANSITION_COVERED_RANGE = (
     "transition_start + out_offset]"
 )
 
-SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/interop-timeline-otio.schema.json"
+SCHEMA_PATH = repo_resource("schemas/interop-timeline-otio.schema.json")
 
 DEFAULT_TIMELINE_NAME = "design-lab-timeline"
 #: Reserved key DESIGN-LAB owns inside OTIO's free-form metadata map.
@@ -343,7 +343,7 @@ def validate_timeline(document) -> dict:
     _walk(document, "timeline", report, ids)
     return {
         "schemaVersion": OTIO_SCHEMA_VERSION,
-        "schema_path": SCHEMA_PATH.relative_to(PROJECT_ROOT).as_posix(),
+        "schema_path": "packages/contracts/schemas-design/interop-timeline-otio.schema.json",
         "track_count": len(report["track_kinds"]),
         "track_kinds": sorted(set(report["track_kinds"])),
         "clip_count": report["clip_count"],

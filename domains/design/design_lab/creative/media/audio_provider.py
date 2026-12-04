@@ -611,7 +611,7 @@ class AudioProvider(ProviderAdapter):
             "host_execution": NOT_EXECUTED,
             "artifact_paths": [
                 "src/design_lab/creative/media/audio_provider.py",
-                "design-lab/schemas/media-audio-provider.schema.json",
+                "packages/contracts/schemas-design/media-audio-provider.schema.json",
             ],
             "note": note,
         }

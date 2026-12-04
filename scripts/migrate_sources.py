@@ -64,9 +64,6 @@ TREE_COPIES = [
     (DESIGN_SOURCE_ROOT, "packages/capabilities/reconstruction", "packages/capabilities/reconstruction"),
     (WORK_SOURCE_ROOT, "packages/contracts", "packages/contracts"),
     (DESIGN_SOURCE_ROOT, "design-lab/schemas", "packages/contracts/schemas-design"),
-    # reconstruction/contracts.py resolves schemas at <repo-root>/design-lab/schemas
-    # in a checkout; keep that layout in the target root for the migrated package.
-    (DESIGN_SOURCE_ROOT, "design-lab/schemas", "design-lab/schemas"),
     (DESIGN_SOURCE_ROOT, "design-lab/readiness", "design-lab/readiness"),
     (DESIGN_SOURCE_ROOT, "apps/workbench", "apps/workbench"),
     (DESIGN_SOURCE_ROOT, "integrations/hosts/adobe/photoshop-reconstruction",
@@ -84,11 +81,8 @@ PACKAGED_STATE_COPIES = [
     (DESIGN_SOURCE_ROOT, "design-lab/schemas/state", "domains/design/design_lab/resources/state"),
 ]
 RETIRED_SCHEMA_COPY_PREFIXES = (
-    "design-lab/schemas/state/",
+    "design-lab/schemas/",
     "packages/contracts/schemas-design/state/",
-    "design-lab/schemas/visual-quality/",
-    "design-lab/schemas/contracts/",
-    "design-lab/schemas/reconstruction/",
     "domains/design/design_lab/resources/repo/design-lab/schemas/",
 )
 
@@ -817,6 +811,66 @@ PATCHED_TARGETS = frozenset(rel for rel, _old, _new, _reason in PATCHES)
 #: these files; the attestation only distinguishes *declared* rework from *unexplained*
 #: rework, which is the thing the plan used to lump together.
 DECLARED_REWORK = {
+    "domains/design/design_lab/analysis/model_manifest.py": (
+        "5e8235f1380f841b7483d99b23c3618ce80fef963f5946b4b319e7e81b2ea5ca", 13184, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/assurance/qa_plane.py": (
+        "314508a7f5483ef377330909c29a27e2ed8664d1c4770d0ed314da5d074c36e5", 30852, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/assurance/quality_record.py": (
+        "a282d5e910edae3eeebad10a00837b9b5972a545e378159dbe3322d014ac6fba", 15935, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/creative/creative_job.py": (
+        "b1a865d199845577e1fb29aa161f291b43677e279af0644aa40579e109e090a8", 8044, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/creative/generative/model_assets.py": (
+        "c7f0b79a16b6bdd0e618ccd3134ae7fdf6d3362cc5d7ccfbbfe28ce2f309971d", 14634, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/creative/generative/remote_provider.py": (
+        "b6ca2b94a788c2a611b6fd8014de4d834bb807f68fc0762cdd0444d7fb30cb38", 10342, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/creative/media/__init__.py": (
+        "7aeb0f80acb7cc53de9638c24b521a565692442492429a1e159788c72155f77b", 6788, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/creative/media/audio_provider.py": (
+        "31a8a4435ec38cc7c848a4c22713cd0c48003a9e93fdcfd48d90e64d9c6aa631", 34671, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/creative/media/three_d.py": (
+        "c4d0f431f08a1341269247831da05ce9c357f111260d6bd61960db78dc9edd89", 46401, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/design_layer.py": (
+        "480aed7de7ecffedf9afee2fcd3ddf14153add199f8bfd2d8ce24449a2ffebfd", 71586, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/governance/evidence_readback.py": (
+        "c302d0ce913a8908eefe95f08eb3c32f435dc614414c2868a6c76d6a0729a091", 8112, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/governance/r5_contract.py": (
+        "a22e04167a85c0b861761ce5fe23691a0c514fd9d995a9c676ac65541395e92d", 7099, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/interop/delivery_receipt.py": (
+        "6c50c4266c6813b957a248223b0b46c5fbd5393800acbddfedeee4c61d08eadb", 33968, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/interop/dtcg.py": (
+        "df80f96b926f482b60e571077350545957cc9513d25f0c11178370d930854e44", 44980, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/interop/penpot.py": (
+        "2aea1e35d7fb4b753500690081a2b663ea82a83d9139f39ef82be0a3a3e2be1a", 31111, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/interop/provenance.py": (
+        "3672c5f88aa7726ecf9b9a4b3665fc5572c3a040aaa989082a22deea89da97fc", 25776, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/interop/timeline.py": (
+        "06795108c3bca69ec07af22aea47a9b6aefb05b99db58a6c6486aaf44df65b8f", 41298, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/resources/repo/design-lab/config/product-manifest.json": (
+        "4fc9a5fc473bff11e742429044939458dee92d4f17cf5658b89632ea697aa259", 12077, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/resources/repo/design-lab/config/state-vocabularies.json": (
+        "752c5a50eac9d88ba5da157e97144013508b806b4d6f9373380dc42af60f48fa", 5229, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
+    "domains/design/design_lab/runtime/profile_resolver.py": (
+        "79c215ba43bbd387483100094319784a9f3ea4e1bc3980eb2406ddaf419504e4", 13066, 1,
+        "设计合同读取或引用统一到项目公开契约目录。"),
     "domains/design/design_lab/automation_connectors.py": ("a3fcfc8e3c6ce3d90d2495006cfee266eb53bd607f83a57ed47d031a668b041f", 8343, 7,
         "Load project-local connector evidence instead of a historical archive manifest."),
     "packages/capabilities/reconstruction/runtime_roots.py": (
@@ -832,13 +886,13 @@ DECLARED_REWORK = {
         "39d2b1f8b14ebdb949c24366c3d9e75477a4bd803a8d241ebc1794bdc8d1eb56", 257296, 205,
         "证据页直接读取本项目能力探测记录。"),
     "domains/design/design_lab/governance/reporting.py": (
-        "39b9ba41077a06ef5dcc9bc731587e7be7695ad5b957dd3a3a61e91af83f0c26", 42590, 4,
+        "945a4176a1295dda0d6573d4b7c743af21a61b02dfa21696c6fde3a912f3e448", 42605, 4,
         "设计运行证据只在其受测提交上有效。"),
     "domains/work/workflow_core/canonical_store.py": (
         "243dced0f1364ff05a9a1da737f883e504e1774cf71bc90d84264e16d8d9f3e6", 91537, 25,
         "接通 Observer 用量与延迟的统一采集和读回。"),
     "domains/design/design_lab/creative/generative/workflow_provider.py": (
-        "adc7006aee9a344772ae421aa0eb83bccc28c6a68f7b0f822d44d096fd66ed1b", 13734, 15,
+        "626a184ce42a3298e5c8cdf2d7e845705d0dbddc8536479503da76cdfa28144d", 13723, 15,
         "Provider 声明在发布前检查逻辑端点及已注册能力。"),
     "apps/workbench/style.css": (
         "331e9b5fd669790c3904128edf56f22217487adee04cf7269725d22d541c0dac", 127889, 26,
@@ -871,7 +925,7 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "9e0b1b01ecfdca9be2e5607c49ee92081009ba373b6966de55167f025b26661f", 679099, 1030,
+        "54ecf802a2142ab94afd2a6d77062afb5b512d42c23b3b85519990bd21f4092b", 679129, 1030,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
@@ -911,9 +965,6 @@ DECLARED_REWORK = {
         "bc347097bf415750d93057739cab94597de99b9f2c0d4e4ac60718d4cf4773b9", 8495, 11,
         "本轮 I-a: 目录把「没有登记权重」和「没有说明权重状态」塌成同一个计数，"
         "投影补出 weights_state / hash_source / qualified_by 三个可区分字段"),
-    "design-lab/schemas/model-catalog-v1.schema.json": (
-        "61e7ca615a3353bb636a6e14bbde511f8657f2b7cd654340b1783bf6e761d633", 9054, 10,
-        "本轮 I-a: counts 与 $defs/model 随投影加入 weights_state 三态与两个可空来源字段"),
     "packages/contracts/schemas-design/model-catalog-v1.schema.json": (
         "61e7ca615a3353bb636a6e14bbde511f8657f2b7cd654340b1783bf6e761d633", 9054, 10,
         "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的公开合同副本，同步同一改动"),
@@ -921,10 +972,10 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "5391e30180dfb3329f1b3349d7736420e678b8d0eb047c72931ceae42c8e17e6", 758188, 355,
+        "328ef295e32d062738c2883153d98d7275e2608cf75da8e32f745381cd98dd73", 758218, 355,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "domains/design/design_lab/runtime/state_resources.py": (
-        "70e5fda67cf53cc882e17a5094eddbd686b8f254bc246fd56a7c13f7664ea23a", 7532, 21,
+        "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),
     "domains/design/design_lab/adapters/illustrator_com.py": (
         "84012deb6a3335383fa05a388259b26baf3c5f3d1085679a0c10fc03b2486ca2", 13002, 9,
@@ -936,7 +987,7 @@ DECLARED_REWORK = {
         "e9232f4f325a24960dcb18d21775ff8660996346a6d12f15c75be2c447ec7099", 122108, 16,
         "重建证据读取公开合同，执行来源摘要纳入保留的合同路径。"),
     "domains/design/design_lab/resources/repo/design-lab/config/contract-bindings.json": (
-        "6e4d914ad80da70f6bfddd03dc7a51baba293a65f746079e8620f905bd799401", 116756, 5,
+        "28e83667c56b878ced9271538c86451d666bad0238893a4c5fe91ccfbe21b796", 119141, 5,
         "重建及 Adobe 作业合同绑定现在指向保留的公开合同路径。"),
     "domains/design/design_lab/domain_packs.py": (
         "0f3f5c7f440014709a0cff4ad143b2be1d7c11ca4616c8a5afe3487e6857ee45", 12510, 2,

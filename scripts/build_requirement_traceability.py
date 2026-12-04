@@ -995,7 +995,7 @@ def family_claims() -> dict[str, dict]:
                           "`_model` 现原样透传 hash_source 与 qualified_by，「摘要从哪来」「由谁判定合格」不再在投影里消失，"
                           "而无人署名的 QUALIFIED_LOCAL 由台账装载器拒（readiness/model_radar.py:114）；"
                           "目录文档本身用已发布的 model-catalog-v1.schema.json 现校验（Draft202012Validator），"
-                          "运行时解析到公开合同，源码兼容路径与公开合同逐字节相同；"
+                          "运行时通过公共资源接口解析到同一份公开合同；"
                           "逐条改台账里的出处、日期或本机状态，答复只有被改那一格移动、条目数与其余字段不动；"
                           "资格词不可由文档措辞或一次探测铸造（默认启用数不超过合格本地数）。"
                           "限制（不是缺口）：本轮实测的产品台账里每一条都把权重列表登记为空，"

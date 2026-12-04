@@ -18,14 +18,14 @@ from functools import lru_cache
 
 from jsonschema import Draft202012Validator
 
-from ..runtime.paths import PROJECT_ROOT
+from ..runtime.state_resources import repo_resource
 from .store import (
     CreativeError, dumps, hash_document, new_id, now, record_intent,
     require_job as _require_job, transaction,
 )
 
 SPEC_VERSION = "design-lab/creative-job/v1"
-SCHEMA_PATH = PROJECT_ROOT / "design-lab/schemas/creative-job.schema.json"
+SCHEMA_PATH = repo_resource("schemas/creative-job.schema.json")
 
 
 @lru_cache(maxsize=1)
