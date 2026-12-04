@@ -1,12 +1,12 @@
 {
   "schema": "ai-work-lab/audit-state/v1",
   "purpose": "Which commit was audited, what the audit said, who reviewed it and what the first upload actually produced. This is the audit state the closure clause requires to be reproducible from a clone: the audited HEAD is re-read with `git rev-parse HEAD` by tests/unified/test_v20_inrepo_evidence.py, and a hand-typed SHA cannot survive that comparison.",
-  "generated_at": "2026-12-04T09:56:13.722546+00:00",
+  "generated_at": "2026-12-04T10:11:09.168819+00:00",
   "observed_from": "git and the filesystem, read by scripts/build_audit_state.py",
   "audited_head_sha": "26faa7c9ee5c3ce58d1ee4a042d3d3c83041f1ed",
   "audited_head_tree": "fd64d87ba3624478df7b5f5135c848672901fdca",
-  "branch": "audit/backend-closure-20261103",
-  "commit_count_observed": 255,
+  "branch": "main",
+  "commit_count_observed": 256,
   "previous_independent_audit": {
     "evidence_directory": ".project-local/audit/20261030-codex-independent",
     "evidence_directory_is_gitignored": true,
@@ -97,7 +97,7 @@
   ],
   "audited_candidate_files": 912,
   "audited_candidate_digest": "3546336b3d0650d7e1813311864a1c37da3c85d44d431aee76190404f43193c0",
-  "head_sha_now": "26faa7c9ee5c3ce58d1ee4a042d3d3c83041f1ed",
+  "head_sha_now": "b0a90ccd1d148eaac52c66d81207ac5bd84696b3",
   "registers": {
     "migration/task-acceptance.csv": {
       "rows": 48
@@ -146,5 +146,5 @@
   },
   "audited_candidate_digest_口径": "git ls-tree -r -z of the audited commit, path -> full object id; deliberately not the content digest of this checkout",
   "working_tree_candidate_files_observed": 912,
-  "working_tree_candidate_digest_observed": "d04bd963f619758ee5cbca8fc6412aa1e3837352fb57d9849c646cc155fa5beb"
+  "working_tree_candidate_digest_observed": "57f1fa345e461257c7b369a2bfb2919786e9e66d28714c101f4bfc94355f4e58"
 }

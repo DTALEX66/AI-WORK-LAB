@@ -5284,3 +5284,7 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 干净提交 `26faa7c9ee5c3ce58d1ee4a042d3d3c83041f1ed` 完成全部 `tests/unified tests/legacy`。693 项测试及 3 个子测试通过，失败、错误、跳过和筛除为 0，退出码为 0，912 个受测文件未变。工程收据保存在 `receipt-archive/CLOSURE-STATE-7f2a1bd39b56ff33.json`，原始日志为 `.project-local/runs/repository-clean-26faa7c/suite-receipt-26faa7c.txt`。新工作区八项启动探针通过。业务门仍返回 `REFUSED`，登记阻断是 `LOCAL_ACL_TEST_RESIDUE_20261109`。
 
 实读云端 `main` 为 `d183db5b8f16`，当前工作分支远端为 `c1e9407dafef`。本地候选跟踪 912 个文件，对照云端工作分支移除 6,439 个文件、新增 9 个、修改 126 个。两个旧仓原路径缺席，现行安装和读取仅使用该项目的源码与资源。同字节非空文件仅剩五个不同测试包自己的 `__init__.py`。本轮未推送。对照与清点记录见 `.project-local/runs/repository-clean-b779c7a/completion-inventory.json` 和 `exact-duplicates.json`；两份清单中的源码提交之后只修改了用例及审计文档，文件数量与重复组不变。
+
+### 15.140 主线收敛与仓库治理标准
+
+工作分支已上传至 `b0a90ccd1d148eaac52c66d81207ac5bd84696b3`。经 owner 本轮授权，本地 `main` 从 `d183db5b8f16` 快进到该提交。`CONTRIBUTING.md` 维护分支职责、评审与合并清单、验收证据、回退方式和资源保留标准。主线后续登记增量仅为文档与审计记录，工程收据继续覆盖 `26faa7c9ee5c` 的实现和测试字节。
