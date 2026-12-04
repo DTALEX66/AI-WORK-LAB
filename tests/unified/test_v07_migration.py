@@ -454,14 +454,17 @@ def test_migrated_file_digests_match_their_sources():
     assert drifted == [], "copied targets no longer match their recorded digest: " + str(drifted[:10])
     verified_retirements = 0
     for retired, detail in manifest["retired_targets"].items():
-        if not retired.startswith(live.RETIRED_SCHEMA_COPY_PREFIXES):
+        if "retained_as" not in detail:
             continue
         retained = detail["retained_as"]
         assert retired not in tracked and not (TARGET_ROOT / retired).exists(), retired
         assert retained in tracked, (retired, retained)
         retained_path = TARGET_ROOT / retained
         assert retained_path.resolve().is_relative_to(TARGET_ROOT), retained
-        assert hashlib.sha256(retained_path.read_bytes()).hexdigest() == detail["sha256"], retired
+        expected = detail.get("retained_sha256", detail["sha256"])
+        if expected != detail["sha256"]:
+            assert declared[retained][0] == expected, (retired, retained)
+        assert hashlib.sha256(retained_path.read_bytes()).hexdigest() == expected, retired
         verified_retirements += 1
     assert checked + verified_retirements >= 1000, (checked, verified_retirements)
     assert attested == len(declared), (attested, len(declared),

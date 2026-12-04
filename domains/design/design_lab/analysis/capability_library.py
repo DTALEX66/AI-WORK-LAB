@@ -22,11 +22,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from importlib.resources import files
+from ..readiness.model_radar import REGISTRY_RELPATH
+from ..runtime.state_resources import repo_resource
 
 SCHEMA_VERSION = "design-lab/capability-library/v1"
 LOCK_REL = Path("vendor") / "sources.lock.json"
 REVISIONS_REL = Path("vendor") / "sources.revisions.json"
-RADAR_REL = Path("design-lab") / "readiness" / "model-radar.json"
+RADAR_REL = Path(REGISTRY_RELPATH)
 TAXONOMY_REL = Path("research") / "candidates" / "CANDIDATE-TAXONOMY.json"
 
 #: Axes the taxonomy schema declares but has never received a value for. They are
@@ -220,11 +222,15 @@ def build(root: Path | None = None) -> dict:
         # from a source checkout while looking like a product feature.
         packaged = files("design_lab").joinpath("resources", "capability-library")
         root = packaged if packaged.joinpath(LOCK_REL).is_file() else REPO_ROOT
+        radar_path = repo_resource("readiness/model-radar.json")
     else:
         root = Path(root)
+        radar_path = root / RADAR_REL
+        if not radar_path.is_file():
+            radar_path = root / "design-lab/readiness/model-radar.json"
     lock = _read_json(root / LOCK_REL)
     revisions = _read_json(root / REVISIONS_REL)
-    radar = _read_json(root / RADAR_REL)
+    radar = _read_json(radar_path)
     pinned = revisions.get("sources") or {}
     unresolved = {str(item.get("id")): item.get("reason")
                   for item in (revisions.get("unresolved") or [])}

@@ -462,9 +462,9 @@ def test_radar_catalog_source_and_date_equal_the_recorded_strings():
         assert _keys_with_dates(row) == [], row
     assert 'observed_at' not in providers, 'provider ledger gained a date the catalogue ignores'
 
-    assert doc['sources']['models'] == 'design-lab/readiness/model-radar.json'
+    assert doc['sources']['models'] == 'domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json'
     assert doc['sources']['endpoints'] == 'design-lab/config/provider-capabilities.json'
-    labelled_models = REPO_ROOT / 'design-lab' / 'readiness' / 'model-radar.json'
+    labelled_models = REPO_ROOT / 'domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json'
     labelled_endpoints = REPO_ROOT / 'design-lab' / 'config' / 'provider-capabilities.json'
     assert labelled_models.is_file(), labelled_models
     read_sha = hashlib.sha256(model_radar.REGISTRY_PATH.read_bytes()).hexdigest()

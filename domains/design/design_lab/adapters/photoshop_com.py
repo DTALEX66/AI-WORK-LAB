@@ -28,8 +28,6 @@ class PhotoshopDispatchError(RuntimeError):
 def _bridge():
     packaged=files('design_lab').joinpath('resources','adobe','photoshop-native-assemble.jsx')
     if packaged.is_file():return packaged.read_bytes()
-    source=Path(__file__).resolve().parents[4]/'integrations/hosts/adobe/photoshop-reconstruction/legacy-assemble.jsx'
-    if source.is_file():return source.read_bytes()
     raise PhotoshopDispatchError('PHOTOSHOP_BRIDGE_MISSING')
 
 

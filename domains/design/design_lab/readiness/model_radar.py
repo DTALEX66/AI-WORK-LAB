@@ -37,6 +37,7 @@ TASK_ID = "DL-P1-100"
 SCHEMA_VERSION = "design-lab/readiness-model-radar/v1"
 SCHEMA_PATH = repo_resource('schemas/readiness-model-radar.schema.json')
 REGISTRY_PATH = repo_resource('readiness/model-radar.json')
+REGISTRY_RELPATH = 'domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json'
 EXTERNAL_ASSETS_REF = "design-lab/config/external-assets-index.json"
 INVENTORY_REF = "reports/current/MACHINE_INVENTORY.json"
 

@@ -390,17 +390,14 @@ elif task == "resources":
                                  "reconstruction-run.schema.json")},
                 "workbench_packaged": files("design_lab").joinpath(
                     "resources", "workbench", "index.html").is_file(),
-                    # Every input capability_library.build() joins onto the packaged
-                    # root (LOCK/REVISIONS/RADAR/TAXONOMY_REL at lines 27-30), not just
-                    # the one whose presence decides the branch at line 222: four bytes
-                    # or the route still answers 500/503 from an install.
                 "capability_library_files": {
                     str(rel): files("design_lab").joinpath(
                         "resources", "capability-library", *rel).is_file()
                     for rel in (("vendor", "sources.lock.json"),
                                 ("vendor", "sources.revisions.json"),
-                                ("design-lab", "readiness", "model-radar.json"),
                                 ("research", "candidates", "CANDIDATE-TAXONOMY.json"))}})
+    out["capability_library_files"]["readiness/model-radar.json"] = (
+        opened.get("readiness/model-radar.json", {}).get("kind") == "file")
 elif task == "work-contract":
     from domains.work.control import control_service, solution_library
     root = Path(str(control_service._ROOT)).resolve()
@@ -1087,16 +1084,13 @@ def main(argv: list[str] | None = None) -> int:
            summary="the Photoshop ExtendScript bridge is packaged"
                    if photoshop_bridge.is_file() else
                    "adapters/photoshop_com.py probes "
-                   "design_lab/resources/adobe/photoshop-native-assemble.jsx, whose source "
-                   "bytes sit at integrations/hosts/adobe/photoshop-reconstruction/"
-                   "legacy-assemble.jsx -- a rename no package-dir mapping can express, and "
-                   "the checkout fallback is parents[4] of the installed module. Not on any "
+                   "design_lab/resources/adobe/photoshop-native-assemble.jsx. Not on any "
                    "GET route: host dispatch needs real Photoshop and is a Human-Gate "
                    "capability, so this is a packaging gap, not a served-surface break",
            evidence={"probed_path": str(photoshop_bridge),
                      "is_file": photoshop_bridge.is_file(),
-                     "source_bytes": str(SOURCE_ROOT / "integrations" / "hosts" / "adobe" /
-                                         "photoshop-reconstruction" / "legacy-assemble.jsx"),
+                     "source_bytes": str(SOURCE_ROOT / "domains/design/design_lab/resources/adobe/"
+                                         "photoshop-native-assemble.jsx"),
                      "minimal_fix": "copy it under "
                                     "domains/design/design_lab/resources/adobe/"
                                     "photoshop-native-assemble.jsx (a write under domains/**, "

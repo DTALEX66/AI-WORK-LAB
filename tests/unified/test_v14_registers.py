@@ -38,8 +38,7 @@ sys.path.insert(0, str(TARGET_ROOT / "scripts"))
 VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 BRIDGE_PACKAGED = (TARGET_ROOT / "domains" / "design" / "design_lab" / "resources"
                    / "adobe" / "photoshop-native-assemble.jsx")
-BRIDGE_SOURCE_OF_TRUTH = (TARGET_ROOT / "integrations" / "hosts" / "adobe"
-                          / "photoshop-reconstruction" / "legacy-assemble.jsx")
+RETIRED_BRIDGE = "integrations/hosts/adobe/photoshop-reconstruction/legacy-assemble.jsx"
 def _read(csv_path: Path) -> list[dict]:
     with csv_path.open(encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
@@ -455,11 +454,17 @@ def test_duplicate_candidates_are_recomputable_and_deferrals_carry_a_reason():
 
 
 def test_host_bridge_script_is_reachable_where_the_adapter_probes():
-    """F06 packaging gap, closed on the packaged path rather than by moving code."""
+    """The packaged bridge retains the exact bytes of the retired copy."""
+    import hashlib
+
     from design_lab.adapters import photoshop_com
-    assert photoshop_com._bridge() == BRIDGE_PACKAGED.read_bytes()
-    assert BRIDGE_PACKAGED.read_bytes() == BRIDGE_SOURCE_OF_TRUTH.read_bytes(), \
-        "the packaged copy has drifted from the source of truth"
+    bridge = BRIDGE_PACKAGED.read_bytes()
+    assert photoshop_com._bridge() == bridge
+    ledger = json.loads((TARGET_ROOT / "migration/copies.json").read_text(encoding="utf-8"))
+    retired = ledger["retired_targets"][RETIRED_BRIDGE]
+    assert retired["retained_as"] == BRIDGE_PACKAGED.relative_to(TARGET_ROOT).as_posix()
+    assert hashlib.sha256(bridge).hexdigest() == retired["sha256"]
+    assert not (TARGET_ROOT / RETIRED_BRIDGE).exists()
 
 
 def test_control_plane_parses_yaml_now_that_the_dependency_is_present():
@@ -881,17 +886,10 @@ def test_no_register_carries_a_doubled_line_ending():
 
 
 def test_coverage_row_identity_is_the_pair_and_the_extra_rows_are_the_fan_out():
-    """Row count > path count is a property of the register, not a miscount.
+    """Every copied source has one live destination after retiring legacy fan-out.
 
-    DESIGN emits more rows than it has source files because some files were copied to more
-    than one destination and each destination is judged on its own. Nothing checked that:
-    a reader comparing the register against the source inventory saw two different numbers
-    and no reason, and a genuine accidental duplicate would have hidden inside the same
-    difference. So the pair is pinned as the row key, the surplus is recomputed from the
-    register's own per-path destination sets (no count is quoted in this docstring -- a
-    remembered number here went stale the moment a real migration added one destination),
-    no register row may invent a destination the
-    copy manifest does not record, and every named destination must be a file in this tree.
+    Verify the source/destination key before counting destinations, so duplicated rows
+    cannot hide behind a set. Every named destination must be a file in this tree.
 
     The last half of this test is the two-reading gap the 2026-10-31 sweep found: the copy
     engine walks directories while the registers use ``git ls-files``. The files that exist
@@ -925,7 +923,7 @@ def test_coverage_row_identity_is_the_pair_and_the_extra_rows_are_the_fan_out():
         path = TARGET_ROOT / target
         assert path.is_file() and path.resolve().is_relative_to(TARGET_ROOT), target
     extra = sum(len(targets) - 1 for targets in destinations.values())
-    assert extra > 0 and len(records) == len(destinations) + extra
+    assert extra == 0 and len(records) == len(destinations), extra
 
     for target, detail in copy_ledger["retired_targets"].items():
         assert target not in manifest_targets and not (TARGET_ROOT / target).exists(), target

@@ -49,8 +49,7 @@ BUILD_ROOT = SOURCE_ROOT / ".project-local" / "build"
 
 # Directories a wheel build actually needs, copied out of the checkout so the
 # build never writes into the source tree (setuptools drops *.egg-info/ and build/
-# next to the project it builds). The design-lab tree still contains the
-# capability library's readiness files.
+# next to the project it builds).
 #
 # `config`, `vendor` and `research` joined that list in this run, each for a
 # package-dir mapping the first build could not satisfy from the staged copy:
@@ -62,7 +61,7 @@ BUILD_ROOT = SOURCE_ROOT / ".project-local" / "build"
 #                  (analysis/capability_library.py:27-30 plus its packaged branch at
 #                  line 222; measured in this run as /api/capabilities answering 503
 #                  from the install against 200 from the checkout)
-STAGE_INCLUDES = ("backend", "domains", "packages", "migration", "design-lab", "apps",
+STAGE_INCLUDES = ("backend", "domains", "packages", "migration", "apps",
                   "config", "vendor", "research")
 STAGE_FILES = ("pyproject.toml",)
 STAGE_PRUNE_DIRS = {"__pycache__", ".mimosa", "node_modules", ".pytest_cache", ".venv"}

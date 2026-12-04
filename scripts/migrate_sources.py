@@ -64,10 +64,7 @@ TREE_COPIES = [
     (DESIGN_SOURCE_ROOT, "packages/capabilities/reconstruction", "packages/capabilities/reconstruction"),
     (WORK_SOURCE_ROOT, "packages/contracts", "packages/contracts"),
     (DESIGN_SOURCE_ROOT, "design-lab/schemas", "packages/contracts/schemas-design"),
-    (DESIGN_SOURCE_ROOT, "design-lab/readiness", "design-lab/readiness"),
     (DESIGN_SOURCE_ROOT, "apps/workbench", "apps/workbench"),
-    (DESIGN_SOURCE_ROOT, "integrations/hosts/adobe/photoshop-reconstruction",
-     "integrations/hosts/adobe/photoshop-reconstruction"),
     # packaged repo_resource layout (what the wheel force-include carries):
     # design_lab/resources/repo/design-lab/<...> wins before any checkout fallback.
     (DESIGN_SOURCE_ROOT, "design-lab/config", "domains/design/design_lab/resources/repo/design-lab/config"),
@@ -225,10 +222,6 @@ PATCHES = [
      "parents[3]",
      "parents[4]",
      "PROJECT_ROOT anchor depth +1 (packaged-first resolution unchanged)"),
-    ("domains/design/design_lab/adapters/photoshop_com.py",
-     "Path(__file__).resolve().parents[3]",
-     "Path(__file__).resolve().parents[4]",
-     "legacy-assemble.jsx resource anchor depth +1"),
     # Two modules sit one level deeper than the src/design_lab sweep assumed, so the flat
     # "+1" rule missed them: governance/ and adapters/ needed +2. They are fixed with a
     # marker walk instead, because a fixed depth is also wrong in an installed wheel
@@ -811,6 +804,15 @@ PATCHED_TARGETS = frozenset(rel for rel, _old, _new, _reason in PATCHES)
 #: these files; the attestation only distinguishes *declared* rework from *unexplained*
 #: rework, which is the thing the plan used to lump together.
 DECLARED_REWORK = {
+    "domains/design/design_lab/analysis/capability_library.py": (
+        "8dea57d961262b66ae485574cb72d1704b48e3ae09b51687812f16d80e55536f", 14182, 1,
+        "就绪度与 Adobe 桥接改读项目内唯一资源。"),
+    "domains/design/design_lab/readiness/model_radar.py": (
+        "3e0d18916ddc835afe11ab063d9c28dde8e68366eecfcc04420fe1059f4de3d2", 12225, 1,
+        "就绪度与 Adobe 桥接改读项目内唯一资源。"),
+    "packages/contracts/schemas-design/capability-library.schema.json": (
+        "7ff752dd4b981b57d29c9a90806b1124c71a479e360e107edbd94a9d5f8e11a6", 9865, 1,
+        "就绪度与 Adobe 桥接改读项目内唯一资源。"),
     "domains/design/design_lab/analysis/model_manifest.py": (
         "5e8235f1380f841b7483d99b23c3618ce80fef963f5946b4b319e7e81b2ea5ca", 13184, 1,
         "设计合同读取或引用统一到项目公开契约目录。"),
@@ -925,7 +927,7 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "54ecf802a2142ab94afd2a6d77062afb5b512d42c23b3b85519990bd21f4092b", 679129, 1030,
+        "d8c0f54d931b7393fcec143611e8d9af0d4b02b63e5cfdbbb7f4d91cdf757eaf", 679170, 1030,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
@@ -962,17 +964,17 @@ DECLARED_REWORK = {
         "6d854443635f5922d21c11f3526270502dd0aa87256c934e6c24c749e91ba891", 51127, 45,
         "本轮 L17: 按名称暂存 shell.ts 的用例改为不依赖仓库根解析"),
     "domains/design/design_lab/model_catalog.py": (
-        "bc347097bf415750d93057739cab94597de99b9f2c0d4e4ac60718d4cf4773b9", 8495, 11,
+        "89a514bae99a3144e8d59d3f0d117d484962e51f0e46a0f8aa98ecf4b9eae5e2", 8490, 11,
         "本轮 I-a: 目录把「没有登记权重」和「没有说明权重状态」塌成同一个计数，"
         "投影补出 weights_state / hash_source / qualified_by 三个可区分字段"),
     "packages/contracts/schemas-design/model-catalog-v1.schema.json": (
-        "61e7ca615a3353bb636a6e14bbde511f8657f2b7cd654340b1783bf6e761d633", 9054, 10,
+        "6ea7b6467d51eeb186bd7f63735dd824ef96ebceb6096ed04f34ae9dad659ce9", 9136, 10,
         "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的公开合同副本，同步同一改动"),
     "apps/workbench/contracts.ts": (
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "328ef295e32d062738c2883153d98d7275e2608cf75da8e32f745381cd98dd73", 758218, 355,
+        "45e45bc1d84a1a37c8333374b9e09d54851ec5246ddbee5aee2120c5f0b0672e", 758300, 355,
         "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
@@ -981,7 +983,7 @@ DECLARED_REWORK = {
         "84012deb6a3335383fa05a388259b26baf3c5f3d1085679a0c10fc03b2486ca2", 13002, 9,
         "宿主调用前从同一公开契约读取 Illustrator 作业 Schema。"),
     "domains/design/design_lab/adapters/photoshop_com.py": (
-        "162fdfa8f4bec332beaaf452cda71647fc2f3ae9a7d8e4e599d284679e31a151", 14221, 9,
+        "223401671eb0492cff6b3ad63c606c7e11a662cf067f8626aeb426085efff93d", 14049, 9,
         "宿主调用前从同一公开契约读取 Photoshop 作业 Schema。"),
     "packages/capabilities/reconstruction/evidence.py": (
         "e9232f4f325a24960dcb18d21775ff8660996346a6d12f15c75be2c447ec7099", 122108, 16,

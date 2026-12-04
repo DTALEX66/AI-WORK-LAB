@@ -98,7 +98,6 @@ packages = [
   # (REPO_ROOT = parents[4] of the module) is unreachable in an installed tree.
   "design_lab.resources.capability-library.vendor",
   "design_lab.resources.capability-library.research.candidates",
-  "design_lab.resources.capability-library.design-lab.readiness",
   # Data-only directories, shipped to mirror the repository root inside the
   # install tree. They carry no __init__.py (setuptools treats them as
   # namespace packages, which is fine) and no Python modules are claimed from
@@ -169,13 +168,12 @@ design_lab = "domains/design/design_lab"
 "design_lab.resources.workbench" = "apps/workbench"
 # The capability library's four inputs keep the repository's own spelling under a
 # packaged root, because capability_library.py joins these same relative paths onto
-# whatever root it picked (LOCK_REL/REVISIONS_REL/RADAR_REL/TAXONOMY_REL at lines
+# whatever root it picked (LOCK_REL/REVISIONS_REL/TAXONOMY_REL at lines
 # 27-30) and its packaged root is fixed at resources/capability-library. Source
 # bytes: vendor/sources.lock.json, vendor/sources.revisions.json,
-# research/candidates/CANDIDATE-TAXONOMY.json, design-lab/readiness/model-radar.json.
+# research/candidates/CANDIDATE-TAXONOMY.json. Model radar uses the shared readiness resource.
 "design_lab.resources.capability-library.vendor" = "vendor"
 "design_lab.resources.capability-library.research.candidates" = "research/candidates"
-"design_lab.resources.capability-library.design-lab.readiness" = "design-lab/readiness"
 
 [tool.setuptools.package-data]
 # Everything the read paths open at run time is already inside the package:
@@ -193,7 +191,6 @@ design_lab = "domains/design/design_lab"
 # The capability library's packaged root, named exactly as the code probes it.
 "design_lab.resources.capability-library.vendor" = ["*.json"]
 "design_lab.resources.capability-library.research.candidates" = ["CANDIDATE-TAXONOMY.json"]
-"design_lab.resources.capability-library.design-lab.readiness" = ["model-radar.json"]
 # The WORK registries migrated by scripts/migrate_work_modules.py (F01, change
 # class c): all five JSON documents at the repository root, read through
 # domains/work/orchestration/resources.py. Listed by extension, not per file, so a

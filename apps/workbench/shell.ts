@@ -370,7 +370,7 @@ export const ROUTE_VIEWS = [
   // 设置与诊断：只收模型服务、目标工具档案、导入更新、备份与诊断。
   { hash: '#/settings', view: 'settings', label: '系统设置', entry: '设置与诊断' },
   // 模型候选的唯一可读回来源是 GET /api/capabilities 里 kind='model' 的那批记录（其
-  // sources.radar 指向 design-lab/readiness/model-radar.json）。这里不加任何模型名或族名：
+  // sources.radar 指向 domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json）。这里不加任何模型名或族名：
   // 手抄一份雷达就是这个仓库反复gate掉的第二台账。
   { hash: '#/models', view: 'model-selection', label: '模型选择', entry: '设置与诊断' },
   // DL-KB-10 屏幕三：目标组合选择面板。它读的是 DL-KB-09 刚上线的五个 /api/target-profile*
@@ -13127,7 +13127,7 @@ export async function renderPromptIntelligence(target: HTMLElement): Promise<voi
 // 画两张表，永远不画第二张合并表。
 //
 // 页面不维护模型名单：族名、radar_state、placement、许可与证据级全部取自读回的行，
-// shell.ts 里不写任何一个模型名（手抄 design-lab/readiness/model-radar.json 正是这个仓库
+// shell.ts 里不写任何一个模型名（手抄 domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json 正是这个仓库
 // 反复 gate 掉的第二台账）。读不到就说未读回，不按记忆补。
 //
 // 选择这件事在本页的真相，写在看得见的地方而不是按钮标题里：

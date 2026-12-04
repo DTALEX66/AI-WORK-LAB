@@ -788,7 +788,7 @@ def test_settings_read_set_answers_and_writes_nothing(server):
     assert status == 200, index_before
     assert index_before["total"] == 0 and index_before["entries"] == [], index_before
 
-    assert catalog["sources"] == {"models": "design-lab/readiness/model-radar.json",
+    assert catalog["sources"] == {"models": "domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json",
                                  "endpoints": "design-lab/config/provider-capabilities.json"}
     assert catalog["counts"]["models"] == len(radar["entries"]), catalog["counts"]
     assert catalog["counts"]["endpoints"] == len(provider_rows), catalog["counts"]

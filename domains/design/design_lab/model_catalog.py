@@ -29,7 +29,7 @@ import json
 from pathlib import Path
 
 from .readiness import ReadinessError
-from .readiness.model_radar import load_registry
+from .readiness.model_radar import REGISTRY_RELPATH, load_registry
 from .runtime.state_resources import repo_resource
 
 CATALOG_VERSION = 'design-lab/model-catalog/v1'
@@ -130,7 +130,7 @@ def catalog() -> dict:
         'schemaVersion': CATALOG_VERSION,
         'observed_at': radar.get('observed_at'),
         'sources': {
-            'models': 'design-lab/readiness/model-radar.json',
+            'models': REGISTRY_RELPATH,
             'endpoints': 'design-lab/config/provider-capabilities.json',
         },
         'hardware': radar.get('hardware'),
