@@ -5264,3 +5264,7 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 逐件核对后清退 `design-lab/schemas/` 中最后 121 份副本。模型、质量记录、创意提供器、媒体、互操作和档案读取统一经项目公开契约，工作台展示及有效登记指向保留位置。迁移台账逐项记载保留路径和原摘要，迁移计划不再重建退役目录。
 
 定向回归 149 项、TypeScript 检查和工作台三组回归通过。全路由探针实测 166 条，99 成功、67 领域拒绝、0 缺陷。公开目录的 176 份设计 Schema 均在源码与隔离安装中逐份读回并核对摘要，八项启动探针通过。新 wheel 没有三个退役路径的成员。详见 `.project-local/build/schema1root/schema-resource-parity.json` 与 `.project-local/runs/schema1root-surface/probe.log`。
+
+### 15.136 全量复跑发现并修复重建台账遗漏
+
+干净提交 `87c985ce2a121401fff3b98a4d84159f555ab35b` 的完整测量为 691 项通过、2 项失败及 3 个子测试通过，受测字节未变。直接用例与克隆子套件共同指出 `config/rebuilt-artifacts.json` 仍登记旧的工作台产物摘要。按离线重建与当前提交一致的 `54ecf802a2142ab94afd2a6d77062afb5b512d42c23b3b85519990bd21f4092b` 同步后，工作台产物登记与重建相关的 13 个节点通过。原始失败收据保留在 `.project-local/runs/schema-clean-87c985c/`，未改绑正式收据。
