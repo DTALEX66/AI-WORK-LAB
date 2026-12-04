@@ -5228,3 +5228,9 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 从 `packages/contracts/schemas-design/state/` 清退 22 个内部状态 SQL。删除前逐文件确认它们与 `domains/design/design_lab/resources/state/` 的运行时资源字节一致。复制台账记录每个退役路径、原摘要和保留位置。其余公开设计契约与现有源码兼容路径继续保留。
 
 迁移回归 20 项、设计链路回归 26 项通过。离线安装包不再含这 22 个公开目录副本，从隔离安装通过 `state_schema()` 逐一读回运行时资源，22 项摘要均一致，八项启动探针通过。安装证据见 `.project-local/build/state22/build-report.json` 和 `installed-boot.json`。本轮为定向复验，§15.128 的正式收据仍绑定原受测提交。
+
+### 15.130 状态 SQL 合并到唯一资源目录
+
+继续清退源码兼容目录和包内仓库资源镜像的 44 份状态 SQL。逐一核对后，在 `domains/design/design_lab/resources/state/` 保留全部 22 份规范原件。源码和安装态都由 `state_schema()` 从包资源读取。工作台证据引用已指向保留位置，离线迁移演练只计划写入唯一位置。
+
+迁移回归 20 项和工作台三组回归通过。新 wheel 中每份状态 SQL 只出现一次，安装态调用读取全部 22 项，摘要均与保留原件相同，八项启动探针通过。安装证据见 `.project-local/build/state1/build-report.json` 与 `installed-boot.json`。

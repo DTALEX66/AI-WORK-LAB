@@ -84,6 +84,11 @@ PACKAGED_STATE_COPIES = [
     # state_resources packaged state schemas: design_lab/resources/state/<name>
     (DESIGN_SOURCE_ROOT, "design-lab/schemas/state", "domains/design/design_lab/resources/state"),
 ]
+RETIRED_STATE_COPY_PREFIXES = (
+    "design-lab/schemas/state/",
+    "packages/contracts/schemas-design/state/",
+    "domains/design/design_lab/resources/repo/design-lab/schemas/state/",
+)
 
 AUTOMATION_PACKED_FILES = [
     # automation_connectors resolves these straight under resources/repo/ (source_root=())
@@ -864,8 +869,8 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "2fd0449d2741c88f498bb616f4338678551520065dd602deb7ebc3cb308319bb", 679060, 1030,
-        "证据页直接读取本项目能力探测记录。"),
+        "9e0b1b01ecfdca9be2e5607c49ee92081009ba373b6966de55167f025b26661f", 679099, 1030,
+        "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "fcf1fa721945cd80c2e159aacd3a8960ce89ad76a39e0270a2cab90376e6b0bb", 15746, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
@@ -917,8 +922,11 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "5ddf56d1b5ed6f76177389d4604b954622bf5eb4a44bed8403a8232174fbd03c", 758134, 355,
-        "证据页直接读取本项目能力探测记录。"),
+        "aca3dc60bd3de3551d13a2bb755d5cd8fdcadbf9cc32b06711ca96003d0ec50d", 758173, 355,
+        "证据页读取本项目能力探测记录，工作台引用唯一的运行时状态 SQL。"),
+    "domains/design/design_lab/runtime/state_resources.py": (
+        "7ce2cb7f98f7788556731b3a1a55741b0d84f51765b67f1fc1b583f5b209d9e7", 7073, 13,
+        "源码与安装统一从包资源读取状态 SQL，移除旧仓目录回退。"),
     "packages/contracts/schemas/workflow/software-update-postflight.schema.json": (
         "af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86", 3399, 2,
         "本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 "
@@ -1061,8 +1069,9 @@ def intended_set(target_root: Path = None) -> set:
             for path in source.rglob("*"):
                 if not _walk_file(path, path.relative_to(source).parts):
                     continue
-                relative = PurePosixPath(dst_rel) / path.relative_to(source).as_posix()
-                intended.add(relative.as_posix())
+                relative = (PurePosixPath(dst_rel) / path.relative_to(source).as_posix()).as_posix()
+                if not relative.startswith(RETIRED_STATE_COPY_PREFIXES):
+                    intended.add(relative)
         else:
             intended.add(dst_rel)
     for rel in INIT_FILES:
@@ -1153,7 +1162,8 @@ def build_plan(target_root: Path = TARGET_ROOT) -> dict:
                 if not _walk_file(path, path.relative_to(source).parts):
                     continue
                 target_rel = (PurePosixPath(dst_rel) / path.relative_to(source).as_posix()).as_posix()
-                entries.append(_entry(path, target_root / target_rel, target_rel))
+                if not target_rel.startswith(RETIRED_STATE_COPY_PREFIXES):
+                    entries.append(_entry(path, target_root / target_rel, target_rel))
             continue
         entries.append(_entry(source, target_root / dst_rel, dst_rel))
     summary = {}

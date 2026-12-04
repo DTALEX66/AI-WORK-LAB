@@ -508,7 +508,7 @@ export interface CapabilityContract {
 const CAPABILITY_REGISTRY: readonly CapabilityContract[] = [
   { capabilityId: 'research-insights', domain: '研究洞察', source: 'IA 槽位 #/research',
     owner: 'DESIGN-LAB design core', route: 'GET /api/projects/{id}/research', slot: 'research',
-    contractRef: 'design-lab/schemas/research-finding.schema.json · design-lab/schemas/state/design-lab-state-research-v1.sql · src/design_lab/assurance/research_store.py · src/design_lab/research_review.py', implementationState: 'IMPLEMENTED',
+    contractRef: 'design-lab/schemas/research-finding.schema.json · domains/design/design_lab/resources/state/design-lab-state-research-v1.sql · domains/design/design_lab/assurance/research_store.py · domains/design/design_lab/research_review.py', implementationState: 'IMPLEMENTED',
     permission: 'brief/reference 已持久化（/api/projects/{id}/assets 已有）',
     reason: '读回路由已落地：本项目已持久化的研究结论、来源覆盖与置信度分布由该路由给出，空读回说成空读回而不是 0 条判定。'
       + '仍未闭合的是结论本身的验收——一条研究结论不证明设计质量，也不是知识导出，页面与服务端都不给完成词。',
