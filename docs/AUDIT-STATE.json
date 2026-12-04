@@ -1,12 +1,12 @@
 {
   "schema": "ai-work-lab/audit-state/v1",
   "purpose": "Which commit was audited, what the audit said, who reviewed it and what the first upload actually produced. This is the audit state the closure clause requires to be reproducible from a clone: the audited HEAD is re-read with `git rev-parse HEAD` by tests/unified/test_v20_inrepo_evidence.py, and a hand-typed SHA cannot survive that comparison.",
-  "generated_at": "2026-12-04T06:42:22.786337+00:00",
+  "generated_at": "2026-12-04T08:41:49.294073+00:00",
   "observed_from": "git and the filesystem, read by scripts/build_audit_state.py",
-  "audited_head_sha": "37adb870c6f9c2e2beb5bdc5e7a55838e2cf789e",
-  "audited_head_tree": "aac3a92191e7554493458934f3621d15a6b5059e",
+  "audited_head_sha": "e890c380e70e0c5e48640b201dd648b37529e252",
+  "audited_head_tree": "f4527338b6690b314c694ab5dce30aa07f624ac3",
   "branch": "audit/backend-closure-20261103",
-  "commit_count_observed": 241,
+  "commit_count_observed": 244,
   "previous_independent_audit": {
     "evidence_directory": ".project-local/audit/20261030-codex-independent",
     "evidence_directory_is_gitignored": true,
@@ -95,9 +95,9 @@
     "D:\\All projects\\AI-WORK-LAB\\.git\\hooks\\pre-push",
     "D:\\All projects\\AI-WORK-LAB\\tests\\unified\\test_v20_inrepo_evidence.py"
   ],
-  "audited_candidate_files": 7342,
-  "audited_candidate_digest": "e0bf7eefa2703420e1cd8990abbd2d80364bac349fc6210177609d8de86f1835",
-  "head_sha_now": "c1e9407dafef4d66958c6bdd4e6348c5291ea509",
+  "audited_candidate_files": 1333,
+  "audited_candidate_digest": "0c649d653273a7c606c4894c29a0196ce872c62b2cff81b0e754d55c74c47a26",
+  "head_sha_now": "e890c380e70e0c5e48640b201dd648b37529e252",
   "registers": {
     "migration/task-acceptance.csv": {
       "rows": 48
@@ -145,6 +145,6 @@
     }
   },
   "audited_candidate_digest_口径": "git ls-tree -r -z of the audited commit, path -> full object id; deliberately not the content digest of this checkout",
-  "working_tree_candidate_files_observed": 1338,
-  "working_tree_candidate_digest_observed": "aa4e7a7e14b04aa959b471a98579fa3ec423161cc004ba3abb201d252a71e2b1"
+  "working_tree_candidate_files_observed": 1333,
+  "working_tree_candidate_digest_observed": "7aeff8247529ecf5c79c9c0067c3f4909bb6600564c6544db7d919bf49fc8502"
 }

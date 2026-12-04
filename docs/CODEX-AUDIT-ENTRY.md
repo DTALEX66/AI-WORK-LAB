@@ -5216,3 +5216,9 @@ Observer 的现行平台表用 AIWORKLAB 本机服务取代两个退役项目的
 ### 15.127 清理后重新打包与安装态启动
 
 从当前工作树离线构建并隔离安装 wheel，SHA-256 为 `db4b5e73632a300d9d3340bd2a35f672d301f13b25697de6e43d041c186d6b1f`。核对 979 个成员，退役 P1 索引、交接包、旧来源映射和归档清单均未打入。当前任务验收、能力族、阻断登记及工作台产物均在包内。两个旧仓原路径均缺席，后端导入路径指向该隔离安装目录，新工作区的八项本机 HTTP 探针通过。原始证据见 `.project-local/build/p126/independent-wheel.json`、`installed-boot.json` 和 `build-report.json`。本轮为安装态冒烟验证，正式验收收据未改绑。
+
+### 15.128 独立交付正式测量与收据改绑
+
+Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `tests/unified tests/legacy`。693 项测试与 3 个子测试通过，失败、错误、跳过和筛除均为 0，退出码 0。1,333 个候选文件在测量期间无字节变动。原始日志位于 `.project-local/runs/standalone-e890c38/suite-receipt-e890c38.txt`，工程收据归档为 `receipt-archive/CLOSURE-STATE-e706875187fe970f.json`。上一轮 `705b348` 的失败收据保留在对应运行目录。
+
+独立测试工作区的八项启动探针通过。历史迁移命令按设计报告 `SOURCE_REPO_ABSENT`。同一工作区的业务验收门返回 `REFUSED`，登记阻断为 `LOCAL_ACL_TEST_RESIDUE_20261109`。本节的正式收据覆盖工程回归与这些探针。
