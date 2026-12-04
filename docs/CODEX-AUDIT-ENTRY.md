@@ -5222,3 +5222,9 @@ Observer 的现行平台表用 AIWORKLAB 本机服务取代两个退役项目的
 Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `tests/unified tests/legacy`。693 项测试与 3 个子测试通过，失败、错误、跳过和筛除均为 0，退出码 0。1,333 个候选文件在测量期间无字节变动。原始日志位于 `.project-local/runs/standalone-e890c38/suite-receipt-e890c38.txt`，工程收据归档为 `receipt-archive/CLOSURE-STATE-e706875187fe970f.json`。上一轮 `705b348` 的失败收据保留在对应运行目录。
 
 独立测试工作区的八项启动探针通过。历史迁移命令按设计报告 `SOURCE_REPO_ABSENT`。同一工作区的业务验收门返回 `REFUSED`，登记阻断为 `LOCAL_ACL_TEST_RESIDUE_20261109`。本节的正式收据覆盖工程回归与这些探针。
+
+### 15.129 清退公开契约目录中的内部状态 SQL 副本
+
+从 `packages/contracts/schemas-design/state/` 清退 22 个内部状态 SQL。删除前逐文件确认它们与 `domains/design/design_lab/resources/state/` 的运行时资源字节一致。复制台账记录每个退役路径、原摘要和保留位置。其余公开设计契约与现有源码兼容路径继续保留。
+
+迁移回归 20 项、设计链路回归 26 项通过。离线安装包不再含这 22 个公开目录副本，从隔离安装通过 `state_schema()` 逐一读回运行时资源，22 项摘要均一致，八项启动探针通过。安装证据见 `.project-local/build/state22/build-report.json` 和 `installed-boot.json`。本轮为定向复验，§15.128 的正式收据仍绑定原受测提交。
