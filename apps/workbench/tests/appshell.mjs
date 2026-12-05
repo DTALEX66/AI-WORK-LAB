@@ -423,6 +423,17 @@ const routeHashes = [...shellSource.slice(tableStart, tableEnd)
 if (routeHashes.length < 10)
   throw new Error(`只从 ROUTE_VIEWS 提取到 ${routeHashes.length} 个 hash —— 提取式已失效，不要相信本扫描的覆盖面`);
 
+// 04#L2：WORK 侧「总览/当前工作」既要在路由表里，又要真的接上渲染函数。⑤ 的扫描会
+// 访问到它，但扫描只证明"有屏幕在响应"，不证明"这张屏幕是那张屏幕"——一个复制粘贴的
+// hash 也能通过扫描。这三行分别钉住表项、分发和中文标题。
+if (!routeHashes.includes('#/current-work'))
+  throw new Error('04#L2 current-work 不在 ROUTE_VIEWS 的 hash 集合里');
+if (!/case 'current-work':\s*await renderCurrentWork\(target\); return;/.test(shellSource))
+  throw new Error('04#L2 current-work 在 ROUTE_VIEWS 里却没有接到 renderCurrentWork');
+if (!/label: '当前工作'/.test(shellSource))
+  throw new Error('04#L2 current-work 缺中文标题「当前工作」');
+console.log('ok: 04#L2 当前工作视图在表内、已接入 renderRoute、标题为「当前工作」');
+
 let noticeViews = 0;
 const silentViews = [];
 for (const hash of routeHashes) {

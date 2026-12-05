@@ -2517,6 +2517,10 @@ const OFFLINE = {
 };
 const ROUTE_VIEWS = [
   { hash: "#/dashboard", view: "dashboard", label: "总览", entry: "工作总览" },
+  // 04#L2：WORK 侧「总览/当前工作」。与 dashboard 分开是因为两者读的不是一件事：
+  // dashboard 是设计侧的项目/设计系统台账，这一屏是统一内核的执行投影（in_flight 行、
+  // 客户端活动、用量估价），页面只读、不写。
+  { hash: "#/current-work", view: "current-work", label: "当前工作", entry: "工作总览" },
   { hash: "#/projects", view: "projects", label: "项目", entry: "工作总览" },
   { hash: "#/handoffs", view: "handoffs", label: "任务交接", entry: "工作总览" },
   // 设计辅助：拿到一个目标、看清它、找到参考与方法。
@@ -3414,6 +3418,106 @@ async function renderDashboard(target) {
     stateMachineStepper()
   );
   target.querySelectorAll("strong[data-count]").forEach((k) => animateKpiCount(k));
+}
+const EMPTY_PROJECTION = {
+  client_activity: { scope: "", clients: [] },
+  usage_pricing: { scope: "", models: [] }
+};
+async function renderCurrentWork(target) {
+  target.replaceChildren(el("p", { class: "view-loading" }, "正在读回当前工作…"));
+  const [health, projects2, projection] = await Promise.all([
+    apiOrEmpty("/health", OFFLINE.health),
+    apiOrEmpty("/projects", OFFLINE.projects),
+    apiOrEmpty("/work/observer/projection", EMPTY_PROJECTION)
+  ]);
+  const probes = await Promise.all(projects2.projects.slice(0, 8).map(async (p) => ({
+    pid: p.id,
+    res: await apiOrEmpty(
+      `/projects/${p.id}/tasks`,
+      { tasks: [], next_cursor: null }
+    )
+  })));
+  const tasksMissing = probes.filter((p) => shapeFieldMissing(p.res, "tasks")).length;
+  const openRows = probes.flatMap((p) => (p.res.tasks ?? []).filter((task) => taskTriage(task.attempt.state) === "in_flight").map((task) => ({ pid: p.pid, task })));
+  const clientsMissing = shapeFieldMissing(projection, "client_activity");
+  const pricingMissing = shapeFieldMissing(projection, "usage_pricing");
+  const clients = projection.client_activity.clients;
+  const models = projection.usage_pricing.models;
+  const liveClients = clients.filter((c) => c.state === "LIVE").length;
+  const pricedModels = models.filter((m) => m.price_status === "ESTIMATED" && m.estimated_cost && m.currency);
+  const projectName = (pid) => projects2.projects.find((p) => p.id === pid)?.name ?? pid;
+  const openHeading = !probes.length ? "进行中的任务（台账无项目可读）" : tasksMissing === 0 ? `进行中的任务（${openRows.length}）` : `进行中的任务（未读回 ${tasksMissing}/${probes.length} 项目）`;
+  target.replaceChildren(
+    ...shapeNoticeRows(health, projects2, projection),
+    el(
+      "div",
+      { class: "page-head" },
+      el(
+        "div",
+        {},
+        el("h2", {}, "当前工作"),
+        el("p", {}, "统一内核的只读投影：项目、进行中的执行、观察与用量。页面不写任何状态。")
+      ),
+      el(
+        "div",
+        { class: "page-actions" },
+        el("a", { href: "#/handoffs?create=1", class: "primary-btn" }, "新建设计任务"),
+        el("a", { href: "#/handoffs?workCreate=1", class: "ghost-btn" }, "新建维护任务")
+      )
+    ),
+    el(
+      "div",
+      { class: "kpi-grid" },
+      kpiCard(String(projects2.projects.length), "项目", "服务端项目台账读回"),
+      kpiCard(
+        tasksMissing ? "未读回" : String(openRows.length),
+        "进行中",
+        tasksMissing ? "有项目任务未读回，不给数字" : "按 attempt 状态归入 in_flight 的行数"
+      ),
+      kpiCard(
+        clientsMissing ? "未读回" : `${liveClients} / ${clients.length}`,
+        "客户端活动",
+        clientsMissing ? "投影缺少 client_activity" : "LIVE / 全部观察记录"
+      ),
+      kpiCard(
+        pricingMissing ? "未读回" : String(pricedModels.length),
+        "有估价依据的模型",
+        pricingMissing ? "投影缺少 usage_pricing" : "price_status=ESTIMATED 且带币种的条目"
+      )
+    ),
+    el(
+      "section",
+      { class: "panel" },
+      el("h3", {}, openHeading),
+      openRows.length ? el("ul", { class: "list" }, ...openRows.map((row) => el(
+        "li",
+        { class: "list-item" },
+        el(
+          "div",
+          {},
+          el("strong", {}, projectName(row.pid)),
+          el("small", {}, `${row.task.kind} · ${row.task.state} · attempt ${row.task.attempt.state}`)
+        ),
+        el(
+          "div",
+          { class: "actions" },
+          el("a", { href: "#/handoffs", class: "ghost-btn" }, "打开任务交接")
+        )
+      ))) : el("p", {}, tasksMissing ? "有项目的任务未读回，这里不把「没读到」写成「没有」。" : "服务端没有处于 in_flight 的任务。")
+    ),
+    el(
+      "section",
+      { class: "panel" },
+      el("h3", {}, "观察与用量"),
+      el("p", {}, clientsMissing ? "客户端活动未读回：投影缺少 client_activity。" : `客户端观察记录 ${clients.length} 条，其中 LIVE ${liveClients} 条。`),
+      el("p", {}, pricingMissing ? "用量估价未读回：投影缺少 usage_pricing。" : `有样本的模型 ${models.length} 个，其中有估价依据 ${pricedModels.length} 个。`),
+      el(
+        "p",
+        { class: "eyebrow" },
+        `服务状态 ${health.status} · 版本 ${health.version} · 作用域 ${health.scope}`
+      )
+    )
+  );
 }
 const BRAND_MODULES = ["Logo", "Color", "Typography", "Icon", "Graphic Language", "Templates", "Applications", "Assets"];
 async function renderBrandSystems(target) {
@@ -12536,6 +12640,9 @@ async function renderRoute(view, target) {
       return;
     case "dashboard":
       await renderDashboard(target);
+      return;
+    case "current-work":
+      await renderCurrentWork(target);
       return;
     case "brand-systems":
       await renderBrandSystems(target);
