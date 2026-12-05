@@ -2146,6 +2146,22 @@ body[data-local-session="auto"] #connect-form details { display: none; }
 .kb-meta{display:grid;gap:var(--uif-space-1);margin:var(--uif-space-2) 0 var(--uif-space-3)}
 .kb-meta p{margin:0;font-size:var(--uif-font-small);overflow-wrap:anywhere}
 .kb-split{align-items:start}
+/* 标签筛选折叠区（2026-12-05）：三个标签框从主行收进 <details>，主行只剩
+   搜索框 + 类型 + 两个按钮。<details> 自身不占主行宽度——它是 form 的最后一个子元素，
+   展开后另起一行，所以 summary 需要 flex-basis:100% 让它换行而不是挤在按钮右边。 */
+.kb-tag-filters{flex:0 0 100%;min-width:0}
+.kb-tag-filters>summary{
+  cursor:pointer;font-size:var(--uif-font-small);color:var(--muted);
+  padding:4px 2px;list-style-position:inside;
+}
+.kb-tag-filters[open]>summary{color:var(--ink)}
+.kb-tag-filters>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.kb-tag-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--uif-space-2);
+  padding:var(--uif-space-2) 0 0}
+/* 窄窗口下三个标签框退回单列：minmax(0,1fr) 只防溢出，不会让中文 placeholder 被压成竖排。 */
+@media(max-width:760px){
+  .kb-tag-row{grid-template-columns:minmax(0,1fr)}
+}
 /* DL-KB-03 (2026-10-23)：三个写入动作各占一行。1280/1440 的截图里 page-head 的
    flex 行把它们压缩到把「新增条目」断成「新增条／目」——中文标签可换行时，flex 的
    收缩下限只有两个字宽。nowrap 让下限变成标签本身，由正文段去让位。 */

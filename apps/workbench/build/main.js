@@ -7054,20 +7054,20 @@ async function renderKnowledgeLibrary(target) {
   const domain = el("input", {
     id: "kb-domain",
     class: "input",
-    placeholder: "领域标签（精确匹配）",
-    "aria-label": "按领域标签筛选"
+    placeholder: "领域标签",
+    "aria-label": "按领域标签精确匹配筛选"
   });
   const task = el("input", {
     id: "kb-task",
     class: "input",
-    placeholder: "任务标签（精确匹配）",
-    "aria-label": "按任务标签筛选"
+    placeholder: "任务标签",
+    "aria-label": "按任务标签精确匹配筛选"
   });
   const targetTool = el("input", {
     id: "kb-target",
     class: "input",
-    placeholder: "目标工具（精确匹配）",
-    "aria-label": "按目标工具筛选"
+    placeholder: "目标工具",
+    "aria-label": "按目标工具精确匹配筛选"
   });
   const searchButton = el("button", { type: "submit", class: "primary-btn", id: "kb-search" }, "搜索");
   const clearButton = el("button", { type: "button", class: "ghost-btn", id: "kb-clear" }, "清空条件");
@@ -7093,11 +7093,10 @@ async function renderKnowledgeLibrary(target) {
       "section",
       { class: "panel" },
       el("h3", {}, "条目详情"),
-      el(
-        "p",
-        { class: "muted" },
-        "从左侧选择一条条目：正文、来源、许可、内容哈希、修订历史与推荐版本都在这里。"
-      )
+      // 空态只说「做什么能填满它」。改前那句列举了六样内容（正文、来源、许可、内容哈希、
+      // 修订历史、推荐版本），而这六样在选中后会各自带标题出现——先列一遍等于让读者
+      // 在空面板上背一遍目录。
+      el("p", { class: "muted" }, "在左侧选择一条条目查看详情。")
     )
   );
   const detailHost = el("div", { id: "kb-detail" }, detailNote, detailContent);
@@ -7110,10 +7109,16 @@ async function renderKnowledgeLibrary(target) {
   let visibleIds = /* @__PURE__ */ new Set();
   let pendingNotice = "";
   let committed = false;
+  const tagFilters = el(
+    "details",
+    { class: "kb-tag-filters" },
+    el("summary", {}, "按标签筛选"),
+    el("div", { class: "kb-tag-row" }, domain, task, targetTool)
+  );
   const searchForm = el("form", { class: "toolbar", onsubmit: (event) => {
     event.preventDefault();
     void runSearch(0);
-  } }, query, type, domain, task, targetTool, searchButton, clearButton);
+  } }, query, type, searchButton, clearButton, tagFilters);
   const readFilters = () => {
     const params = new URLSearchParams();
     if (query.value.trim()) params.set("q", query.value.trim());
@@ -7268,14 +7273,11 @@ async function renderKnowledgeLibrary(target) {
       data.filters.target
     ].filter(Boolean);
     if (offline) {
-      meta.replaceChildren(
-        el("p", { class: "muted" }, offline),
-        el(
-          "p",
-          { class: "muted" },
-          "检索策略、索引状态与条目数都未读回：这一页不会用 0 或 BROWSE 代替没有问到的读数。"
-        )
-      );
+      meta.replaceChildren(el(
+        "p",
+        { class: "muted" },
+        "这一页不会用 0 或 BROWSE 代替没有问到的读数。"
+      ));
     } else {
       const strategy = KB_STRATEGY_MEANING[data.strategy];
       const indexNote = data.index.indexed === data.index.rows ? `索引 ${data.index.indexed}/${data.index.rows}` : `索引 ${data.index.indexed}/${data.index.rows}（不完整，可重建）`;
@@ -7317,7 +7319,7 @@ async function renderKnowledgeLibrary(target) {
           "div",
           {},
           el("strong", {}, offline ? "未读回" : condition ? "没有符合条件的结果" : "当前没有条目"),
-          el("small", {}, offline || data.explanation || '服务没有给出解释；本页不会推荐"相近"的条目来填空。')
+          el("small", {}, offline ? "连接服务后这里才有条目。" : data.explanation || '服务没有给出解释；本页不会推荐"相近"的条目来填空。')
         )
       ));
       moreHost.replaceChildren();
@@ -7384,6 +7386,9 @@ async function renderKnowledgeLibrary(target) {
     })();
   };
   target.replaceChildren(
+    // 标题下只留一句「这一页是什么」，操作细节归到按钮自己的 title 与下方的检索说明，
+    // 不在标题区堆三件事。2026-12-05 owner 截图：改前这里一段 60 余字讲了三件事
+    // （查什么 / 列表是什么 / 写入后读回），与下方检索说明、meta 区互相重叠。
     el(
       "div",
       { class: "page-head kb-head" },
@@ -7391,15 +7396,19 @@ async function renderKnowledgeLibrary(target) {
         "div",
         {},
         el("h2", {}, "知识与提示词库"),
-        el("p", {}, "搜索是这一页的主入口：查规范、方法、提示词、模型指南、配方与案例；列表是检索的答案，不是全表导出。新增、修订与导入都写入本机服务并立刻读回。")
+        el("p", {}, "检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。")
       ),
       el("div", { class: "page-actions" }, newButton, importButton, rebuildButton)
     ),
     searchForm,
+    // 检索说明压成一句。改前这句 50 余字且与标题区重叠。
+    // 「精确匹配」四个字必须留：三个标签框收进折叠区后，placeholder 不再自带这个语义，
+    // 而标签与检索词的匹配方式不同（一个是等值、一个是子串），不说清会让人以为
+    // 往标签框里填半个词也能命中。
     el(
       "p",
       { class: "view-hint" },
-      "领域 / 任务 / 目标工具是标签的精确匹配筛选。检索只匹配标题、摘要、正文与这三类标签，不做近义词扩写，也不调用模型。"
+      "检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。"
     ),
     meta,
     formHost,
@@ -13135,7 +13144,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
   const offlineNotice = el(
     "p",
     { class: "muted", id: "b10-offline" },
-    "本地浏览模式：未连接本机设计服务（无访问令牌）。页面结构为 B10 1:1 真实渲染，但所有读回值为空占位，不是真实台账。连接服务后本提示消失。"
+    "未连接本机服务，当前显示的是空占位，不是真实数据。"
   );
   const app = el(
     "div",

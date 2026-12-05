@@ -4449,12 +4449,15 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     'aria-label': '知识检索词' });
   const type = el('select', { id: 'kb-type', class: 'input', 'aria-label': '按条目类型筛选' });
   type.append(el('option', { value: '' }, '全部类型'));
+  // 三个标签框的 placeholder 不再各自带「（精确匹配）」：那一行下面的检索说明已经讲过
+  // 一次，三个框再各写一遍就是同一句话出现四次（2026-12-05 owner 截图指出文案太乱）。
+  // placeholder 只留标签名，精确匹配这个语义归到说明那一行。
   const domain = el('input', { id: 'kb-domain', class: 'input',
-    placeholder: '领域标签（精确匹配）', 'aria-label': '按领域标签筛选' });
+    placeholder: '领域标签', 'aria-label': '按领域标签精确匹配筛选' });
   const task = el('input', { id: 'kb-task', class: 'input',
-    placeholder: '任务标签（精确匹配）', 'aria-label': '按任务标签筛选' });
+    placeholder: '任务标签', 'aria-label': '按任务标签精确匹配筛选' });
   const targetTool = el('input', { id: 'kb-target', class: 'input',
-    placeholder: '目标工具（精确匹配）', 'aria-label': '按目标工具筛选' });
+    placeholder: '目标工具', 'aria-label': '按目标工具精确匹配筛选' });
   const searchButton = el('button', { type: 'submit', class: 'primary-btn', id: 'kb-search' }, '搜索');
   const clearButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-clear' }, '清空条件');
   const newButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-new' }, '新增条目');
@@ -4469,8 +4472,10 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   const detailNote = el('div', { id: 'kb-detail-outside' });
   const detailContent = el('div', { id: 'kb-detail-content' },
     el('section', { class: 'panel' }, el('h3', {}, '条目详情'),
-      el('p', { class: 'muted' },
-        '从左侧选择一条条目：正文、来源、许可、内容哈希、修订历史与推荐版本都在这里。')));
+      // 空态只说「做什么能填满它」。改前那句列举了六样内容（正文、来源、许可、内容哈希、
+      // 修订历史、推荐版本），而这六样在选中后会各自带标题出现——先列一遍等于让读者
+      // 在空面板上背一遍目录。
+      el('p', { class: 'muted' }, '在左侧选择一条条目查看详情。')));
   const detailHost = el('div', { id: 'kb-detail' }, detailNote, detailContent);
   const formHost = el('div', { id: 'kb-form' });
   const notes = el('div', { id: 'kb-notes' });
@@ -4488,10 +4493,19 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   // 否则上一次的行会继续挂在屏上，读起来像本次检索的结果。
   let committed = false;
 
+  // 搜索框 + 类型 + 两个按钮是主行；三个标签框收进一个默认折叠的 <details>。
+  // 2026-12-05 owner 截图：七个控件挤在同一行，视觉上像一排空格，而这三个标签框
+  // 在未连接服务时全是空的——占着一整行宽度却没有任何可选项。
+  // 收进折叠区后主行只剩四样，标签筛选按需展开；<details> 里的控件仍在同一 form 内，
+  // 提交与清空逻辑一字节不变（readFilters 读的还是那几个元素）。
+  const tagFilters = el('details', { class: 'kb-tag-filters' },
+    el('summary', {}, '按标签筛选'),
+    el('div', { class: 'kb-tag-row' }, domain, task, targetTool));
+
   const searchForm = el('form', { class: 'toolbar', onsubmit: (event: Event) => {
     event.preventDefault();
     void runSearch(0);
-  } }, query, type, domain, task, targetTool, searchButton, clearButton);
+  } }, query, type, searchButton, clearButton, tagFilters);
 
   const readFilters = (): URLSearchParams => {
     const params = new URLSearchParams();
@@ -4616,10 +4630,11 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     const activeFilters = [data.filters.type, data.filters.domain, data.filters.task,
       data.filters.target].filter(Boolean) as string[];
     if (offline) {
-      meta.replaceChildren(
-        el('p', { class: 'muted' }, offline),
-        el('p', { class: 'muted' },
-          '检索策略、索引状态与条目数都未读回：这一页不会用 0 或 BROWSE 代替没有问到的读数。'));
+      // 原因已在顶部的离线提示里说过，这里只说这一页**因此不做什么**——
+      // 「不用 0 或 BROWSE 代替没问到的读数」是这个页面自己的诚实性口径，
+      // 换成别的页就不成立，所以不能并进顶部那句通用提示。
+      meta.replaceChildren(el('p', { class: 'muted' },
+        '这一页不会用 0 或 BROWSE 代替没有问到的读数。'));
     } else {
       const strategy = KB_STRATEGY_MEANING[data.strategy];
       const indexNote = data.index.indexed === data.index.rows
@@ -4649,11 +4664,15 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     setDetailOutside(Boolean(selectedId) && !visibleIds.has(selectedId));
     if (!data.entries.length) {
       const condition = Boolean(data.query) || activeFilters.length > 0;
+      // 离线时原因已在顶部说过，这个面板只说「这里是空的、因为没读到」。
+      // 改前第二行直接铺 `offline` 全文（「未连接本机设计服务」），于是同一屏里
+      // 这句话出现第三次。诚实性不靠重复：面板标题「未读回」本身已经说明它不是 0 条。
       results.append(el('li', { class: 'list-item' },
         el('div', {},
           el('strong', {}, offline ? '未读回'
             : (condition ? '没有符合条件的结果' : '当前没有条目')),
-          el('small', {}, offline || data.explanation
+          el('small', {}, offline ? '连接服务后这里才有条目。'
+            : data.explanation
             || '服务没有给出解释；本页不会推荐"相近"的条目来填空。'))));
       moreHost.replaceChildren();
       notes.replaceChildren();
@@ -4712,16 +4731,21 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   };
 
   target.replaceChildren(
+    // 标题下只留一句「这一页是什么」，操作细节归到按钮自己的 title 与下方的检索说明，
+    // 不在标题区堆三件事。2026-12-05 owner 截图：改前这里一段 60 余字讲了三件事
+    // （查什么 / 列表是什么 / 写入后读回），与下方检索说明、meta 区互相重叠。
     el('div', { class: 'page-head kb-head' },
       el('div', {},
         el('h2', {}, '知识与提示词库'),
-        el('p', {}, '搜索是这一页的主入口：查规范、方法、提示词、模型指南、配方与案例；'
-          + '列表是检索的答案，不是全表导出。新增、修订与导入都写入本机服务并立刻读回。')),
+        el('p', {}, '检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。')),
       el('div', { class: 'page-actions' }, newButton, importButton, rebuildButton)),
     searchForm,
+    // 检索说明压成一句。改前这句 50 余字且与标题区重叠。
+    // 「精确匹配」四个字必须留：三个标签框收进折叠区后，placeholder 不再自带这个语义，
+    // 而标签与检索词的匹配方式不同（一个是等值、一个是子串），不说清会让人以为
+    // 往标签框里填半个词也能命中。
     el('p', { class: 'view-hint' },
-      '领域 / 任务 / 目标工具是标签的精确匹配筛选。检索只匹配标题、摘要、正文与这三类标签，'
-      + '不做近义词扩写，也不调用模型。'),
+      '检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。'),
     meta,
     formHost,
     el('div', { class: 'split kb-split' }, listPanel, detailHost),
@@ -10217,9 +10241,13 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // The offline notice is NOT decoration: without a token the views read back
   // honest EMPTY payloads, so "项目 0" must be attributable to "not connected"
   // rather than "there are no projects". It is hidden whenever a token is held.
+  // 顶部的离线提示只说「没连上」这一件事，且只说一次。
+  // 2026-12-05 owner 截图指出文案太乱：改前这一句有 3 个分句解释「页面结构真实 / 读回值是占位 /
+  // 连接后消失」，而同屏的 meta 区、结果面板、详情面板各又写了一遍「未读回：未连接本机设计服务」。
+  // 同一件事在一屏里出现四次。顶部保留一句作为**唯一来源**，其余各处不再重复原因，
+  // 只保留各自位置必须说的那半句（见 meta 的 offline 分支）。
   const offlineNotice = el('p', { class: 'muted', id: 'b10-offline' },
-    '本地浏览模式：未连接本机设计服务（无访问令牌）。页面结构为 B10 1:1 真实渲染，'
-    + '但所有读回值为空占位，不是真实台账。连接服务后本提示消失。');
+    '未连接本机服务，当前显示的是空占位，不是真实数据。');
   const app = el('div', { class: 'app', id: 'b10-app' },
     el('div', { class: 'ambient' }),
     el('div', { class: 'grid-bg' }),
