@@ -1194,11 +1194,11 @@ function markDisconnected(payload) {
   return payload;
 }
 function disconnectedNotice(value) {
-  return value?.[DISCONNECTED] === true ? "未读回：未连接本机设计服务" : "";
+  return value?.[DISCONNECTED] === true ? "未读回" : "";
 }
 function emptyWording(value, noun, hint) {
   const offline = disconnectedNotice(value);
-  return offline ? ["未读回", offline] : [noun, hint];
+  return offline ? ["未读回", "连接服务后这里才有内容。"] : [noun, hint];
 }
 function emptyLi(value, noun, hint) {
   const [head, note] = emptyWording(value, noun, hint);
@@ -2767,7 +2767,7 @@ function kpiCard(value, label, note, trend) {
     el("strong", { dataset: { count: shown }, class: isText ? "is-text" : null }, shown),
     el("small", {}, label)
   ];
-  const trendText = unread ? "未读回：未连接本机设计服务" : note;
+  const trendText = unread ? "未读回" : note;
   if (trendText) children.push(el("div", { class: "trend" }, trendText));
   return el("div", { class: "panel kpi" }, ...children);
 }
@@ -3601,7 +3601,9 @@ async function renderBrandSystems(target) {
       "div",
       {},
       el("h2", {}, "品牌系统"),
-      el("p", {}, "延续锁定的高级、发光、动感产品表达。模块为视觉占位；资产与版本由服务端目录读回。")
+      // 「模块为视觉占位」这件事说一次就够：改前 8 个模块卡各写一遍
+      // 「视觉占位 · 资产与版本由服务端目录读回」，同一屏出现 8 次（2026-12-05 量测）。
+      el("p", {}, "下方模块为视觉占位；资产与版本由服务端目录读回。")
     ),
     el("div", { class: "page-actions" })
   );
@@ -3622,7 +3624,6 @@ async function renderBrandSystems(target) {
       "div",
       { class: "panel", dataset: { module: name } },
       el("h3", {}, name),
-      el("p", { class: "muted" }, "视觉占位 · 资产与版本由服务端目录读回"),
       el("span", { class: "tag info" }, "VI 模块")
     ))
   );
@@ -4410,7 +4411,7 @@ async function renderRightsReview(host) {
     host.replaceChildren(el(
       "p",
       { class: offline ? "error" : "view-hint" },
-      offline ? `${offline}，项目台账未读回，因此不能断言无项目，也不能替某个项目提交权利决定。` : "本机尚无项目：权利决定按项目保存，这里不能替不存在的项目宣称已清算。"
+      offline ? "项目台账未读回，因此不能断言无项目，也不能替某个项目提交权利决定。" : "本机尚无项目：权利决定按项目保存，这里不能替不存在的项目宣称已清算。"
     ));
     return;
   }
@@ -4646,7 +4647,7 @@ async function renderResearch(host) {
     host.replaceChildren(el(
       "p",
       { class: offline ? "error" : "view-hint" },
-      offline ? `${offline}，项目台账未读回，因此不能断言无项目，也不能替某个项目记录结论。` : "本机尚无项目：研究结论按项目保存，这里不能替不存在的项目建立结论。"
+      offline ? "项目台账未读回，因此不能断言无项目，也不能替某个项目记录结论。" : "本机尚无项目：研究结论按项目保存，这里不能替不存在的项目建立结论。"
     ));
     return;
   }
@@ -5257,7 +5258,9 @@ async function renderCapabilityLibrary(target, opts = {}) {
         el("h2", {}, "能力目录"),
         // The payload carries `unmeasuredMeans` for machines; the reader gets the same
         // rule in the page's own language, with the English state words left untranslated.
-        el("p", {}, "只读回仓内已维护的能力记录：来源锁、修订账与模型雷达。空白不等于 0：未经宿主运行与人工验收的项标为 未判定，未取回修订的项标为 NOT_VERIFIED 或 UNRESOLVED；本视图不安装、不取证、不代签许可。")
+        // 状态词的含义各有归属：未判定 / NOT_VERIFIED / UNRESOLVED 由状态面那一屏解释，
+        // 页头不再复述一遍判定规则；这里只说「空白不是 0」这一条读者最容易误读的事。
+        el("p", {}, "来源锁、修订账与模型雷达的读回。空白不等于 0，未经验收的项标为未判定。")
       ),
       el("div", { class: "page-actions" }, shown)
     ),
@@ -5881,7 +5884,7 @@ async function renderDomains(target, opts = {}) {
   const tallyLine = el(
     "p",
     { class: "view-hint" },
-    entries.length ? `判定分布（路由统计）：${entries.map(([state, count]) => `${state} ${count}`).join(" · ")}` : disconnectedNotice(data) ? `判定分布未读回：${disconnectedNotice(data)}` : "判定分布为空：本次读回没有给出判定计数，逐包状态见上方列表"
+    entries.length ? `判定分布（路由统计）：${entries.map(([state, count]) => `${state} ${count}`).join(" · ")}` : disconnectedNotice(data) ? "判定分布未读回：连接服务后才有计数。" : "判定分布为空：本次读回没有给出判定计数，逐包状态见上方列表"
   );
   const packList = el(
     "div",
@@ -5924,7 +5927,15 @@ async function renderDomains(target, opts = {}) {
     const rows = Array.isArray(caps.capabilities) ? caps.capabilities : [];
     const slug = packs.find((pack) => pack.packId === opts.openId)?.domain ?? null;
     const unclassified = domainsUnclassified;
-    join = unread ? { state: "NOT_READ", records: 0, matched: 0, unclassified: 0, why: unread } : {
+    join = unread ? {
+      state: "NOT_READ",
+      records: 0,
+      matched: 0,
+      unclassified: 0,
+      // unread 现在可能只是状态词「未读回」（原因归顶部离线提示），也可能带 shapeNotice
+      // 的缺字段清单——两者都是"没读到"，但只有后者需要逐字上屏。
+      why: shapeNotice(caps) || "连接服务后才有记录。"
+    } : {
       state: "READ",
       records: rows.length,
       matched: slug ? rows.filter((row) => declaredDomains(row).includes(slug)).length : 0,
@@ -5987,7 +5998,7 @@ async function renderSettings(target) {
     "section",
     { class: "panel", id: "settings-models" },
     el("h3", {}, "模型服务"),
-    ...catalogOffline ? [el("p", { class: "error" }, `${catalogOffline}；模型候选、端点与资格计数都未读回。`)] : [
+    ...catalogOffline ? [el("p", { class: "error" }, "模型候选、端点与资格计数都未读回。")] : [
       el(
         "ul",
         { class: "list" },
@@ -6035,7 +6046,7 @@ async function renderSettings(target) {
     el(
       "p",
       { class: "view-hint" },
-      '目标工具档案（软件 × 模型 × 接入方式 × 任务模式）由本服务的档案路由读回，在「目标组合」那一屏逐项显示官方支持与本项目未测试。档案里的字段按出处分级，"本项目实测"这一项本轮恒为空：没有任何外部产品或模型被运行过。'
+      "目标工具档案在「目标组合」那一屏逐项显示。其中「本项目实测」本轮恒为空：没有任何外部产品或模型被运行过。"
     ),
     el(
       "div",
@@ -6089,7 +6100,7 @@ async function renderSettings(target) {
       }, "打开知识与提示词库")
     )
   );
-  const indexLine = knowledgeOffline ? el("p", { class: "error" }, `${knowledgeOffline}；检索索引状态未读回。`) : el(
+  const indexLine = knowledgeOffline ? el("p", { class: "error" }, "检索索引状态未读回。") : el(
     "p",
     {},
     `知识条目 ${knowledge.index.rows} 条 · 派生索引 ${knowledge.index.indexed} 行` + (knowledge.index.rebuilt_at ? ` · 上次重建 ${knowledge.index.rebuilt_at}` : "") + (knowledge.index.indexed === knowledge.index.rows ? "" : "（不完整，可在库内重建）")
@@ -9731,7 +9742,7 @@ async function renderTargetProfiles(target) {
     );
     const untestedKeys = keys.filter((key) => !officialKeys.includes(key));
     officialHead.replaceChildren(
-      el("p", {}, subject ? `这份档案里出处属于官方文档或开源实现的字段：${officialKeys.length} 项` : listOffline ? `${listOffline}：本批有几份档案、各出处多少项，都是没问到的数，不写成 0。` : `还没唯一到一个目标。本批 ${profiles.length} 份档案合计：官方文档出处 ${numberOr(histogramCount("OFFICIAL_DOC"))} 项、开源实现证据 ${numberOr(histogramCount("OPEN_SOURCE_IMPL"))} 项（读自清单应答的 provenance_histogram，不是页面自己数的）`),
+      el("p", {}, subject ? `这份档案里出处属于官方文档或开源实现的字段：${officialKeys.length} 项` : listOffline ? "本批有几份档案、各出处多少项，都是没问到的数，不写成 0。" : `还没唯一到一个目标。本批 ${profiles.length} 份档案合计：官方文档出处 ${numberOr(histogramCount("OFFICIAL_DOC"))} 项、开源实现证据 ${numberOr(histogramCount("OPEN_SOURCE_IMPL"))} 项（读自清单应答的 provenance_histogram，不是页面自己数的）`),
       el("p", {}, '这一栏只说"别人的页面或实现里写着什么"。它不等于本项目验证过——验证过的东西在右栏，右栏现在是空的。')
     );
     officialList.replaceChildren(...subject && officialKeys.length ? rowsFor(officialKeys, fields) : [emptyLi(
@@ -9765,7 +9776,7 @@ async function renderTargetProfiles(target) {
         )) : [el(
           "p",
           { class: "tp-line", id: "tp-support-histogram-empty" },
-          `支持状态直方图${listOffline ? `：${listOffline}` : "未读回：应答里没有这个映射"}`
+          listOffline ? "支持状态直方图未读回。" : "支持状态直方图未读回：应答里没有这个映射。"
         )]
       )
     );
@@ -10013,7 +10024,7 @@ async function renderTargetProfiles(target) {
       dimensionHost.append(el(
         "p",
         { class: "error" },
-        `校验维度词表未读回${axesOffline ? `：${axesOffline}` : "；离线时不显示手抄维度"}`
+        axesOffline ? "校验维度词表未读回。" : "校验维度词表未读回；离线时不显示手抄维度。"
       ));
       return;
     }
@@ -10312,7 +10323,7 @@ async function projectPickerPanel(target, title, body, preamble, caption = "只�
       el(
         "p",
         { class: unread || offline ? "error" : "view-hint" },
-        unread ? `${unread}，因此无法判断台账是否为空` : offline ? `${offline}，台账未读回，不能断言为空` : "尚无项目。先在工作台新建项目，再读回此视图。"
+        unread ? `${unread}，因此无法判断台账是否为空` : offline ? "台账未读回，不能断言为空" : "尚无项目。先在工作台新建项目，再读回此视图。"
       )
     );
     return;
@@ -14417,7 +14428,7 @@ async function loadTaskEvents(projectId, job, host) {
       kind: "unread",
       title: "事件未读回",
       weight: "neutral",
-      producer: unread || offline || "响应缺少 events 集合",
+      producer: unread || (offline ? "未连接本机服务" : "") || "响应缺少 events 集合",
       next: '刷新重读；未读回时本页不会把"没有事件"当成"任务没有进展"。'
     }));
     return;
@@ -15166,7 +15177,7 @@ async function recordsBody(projectId) {
       el(
         "p",
         { class: "view-hint" },
-        unread ? `${unread}，因此这里的条数不能当作该项目的作业总数` : offline ? `${offline}，作业台账未读回` : tasks2.length ? `按服务状态词分组：${Object.entries(counts).map(([k, v]) => `${TRIAGE_LABEL[k]} ${v}`).join(" · ")}。游标分页未展开：next_cursor 存在时本页会说明还有更多。` : "该项目当前没有作业记录。空列表是读回结果，不是失败，也不代表从未运行过。"
+        unread ? `${unread}，因此这里的条数不能当作该项目的作业总数` : offline ? "作业台账未读回" : tasks2.length ? `按服务状态词分组：${Object.entries(counts).map(([k, v]) => `${TRIAGE_LABEL[k]} ${v}`).join(" · ")}。游标分页未展开：next_cursor 存在时本页会说明还有更多。` : "该项目当前没有作业记录。空列表是读回结果，不是失败，也不代表从未运行过。"
       ),
       data.next_cursor ? el(
         "p",
@@ -16383,7 +16394,7 @@ async function renderPromptIntelligence(target) {
     el(
       "p",
       { class: "view-hint" },
-      "提示词的两端都在这一页：从已存的简报与方向装配一段可逐段追溯的正文，或把你提供的观测转成一条已存资产的反推描述。产出的文档会存下来并可被具名人工签署；两个方向都不运行模型、不调用宿主、也不替人验收。"
+      "从简报与方向装配可逐段追溯的正文，或把观测反推成一条已存资产的描述。不运行模型、不调用宿主、不替人验收。"
     ),
     "本页向本机服务提交生成请求并把产出存为一条结果（只写本机状态库，不外发）；签署同样只写本机，不导出、不发送，也不修改任何已交付版本。"
   );
@@ -16619,7 +16630,9 @@ async function renderModelSelection(target) {
       "div",
       {},
       el("h2", {}, "模型选择"),
-      el("p", {}, '只读回服务端已经登记的模型候选与可调用端点，两份清单并列呈现、不做合并。本页不维护模型名单，不写死族名，不显示任何未经读回的资格。选择按项目记录：记下的只是"谁在什么时候选了哪个"，不代表加载、推理或发送。')
+      // 「不维护名单 / 不写死族名 / 不显示未读回资格」是实现约束，读者在屏上看不出差别；
+      // 真正容易被误读的是最后那半句——记下选择不等于加载或发送。
+      el("p", {}, "服务端登记的模型候选与可调用端点。记下选择只是记录，不代表加载或发送。")
     ),
     el("div", { class: "page-actions" })
   );

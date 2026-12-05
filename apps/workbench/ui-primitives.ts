@@ -110,9 +110,16 @@ export function markDisconnected<T extends object>(payload: T): T {
 
 // What a view must say when there was no readback at all. Distinct from shapeNotice:
 // there the service answered and omitted a field; here nothing was ever asked.
+//
+// 2026-12-05：这里只返回**状态词**「未读回」，不再带原因。
+// 原因（「未连接本机服务，当前显示的是空占位」）由外壳顶部那条离线提示说一次，
+// 改前这个函数返回完整句「未读回：未连接本机设计服务」，而 15 个路由页各自把它
+// 铺进自己的面板，于是同一屏里这句话出现 2–9 次（design-domains 5 次、
+// automation-connectors 4 次、dashboard 3 次）。
+// 「未读回」三个字本身已经说明"这不是 0 条"，语义没有丢。
 export function disconnectedNotice(value: unknown): string {
   return (value as Record<symbol, unknown> | null)?.[DISCONNECTED] === true
-    ? '未读回：未连接本机设计服务' : '';
+    ? '未读回' : '';
 }
 
 // The two headings an empty collection may carry. `noun` (尚无X) is a claim about the
@@ -120,7 +127,10 @@ export function disconnectedNotice(value: unknown): string {
 // case may not borrow the confident wording, and a real empty may not hide behind 未读回.
 export function emptyWording(value: unknown, noun: string, hint: string): [string, string] {
   const offline = disconnectedNotice(value);
-  return offline ? ['未读回', offline] : [noun, hint];
+  // 离线时说明行给「连接服务后这里才有内容」这一句，而不是再重复一次「未读回」：
+  // disconnectedNotice 现在只返回状态词（原因归顶部横幅），直接铺进说明行会让
+  // 标题与说明变成同一个词。
+  return offline ? ['未读回', '连接服务后这里才有内容。'] : [noun, hint];
 }
 
 export function emptyLi(value: unknown, noun: string, hint: string): HTMLElement {

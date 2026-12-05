@@ -1340,7 +1340,17 @@ for (const hash of ['', ...routeHashes]) {
   const leaked = LIVE_ONLY_PHRASES.filter((phrase) => text.includes(phrase));
   if (leaked.length)
     throw new Error(`未连接时 ${hash || '(workbench)'} 把没问过的事说成了实况：${leaked.join(' / ')}`);
-  if (text.includes('未读回：未连接本机设计服务')) offlineChecked += 1;
+  // 判据是「这一屏声明了自己没读到」，不是某一句固定文案。
+  // 2026-12-05：disconnectedNotice 从完整句「未读回：未连接本机设计服务」收成状态词
+  // 「未读回」（原因归外壳顶部那条离线提示说一次），原先这里数字面量就再也数不到了。
+  //
+  // 不能只数「未读回」三个字：连接态下它也合法出现（一次真读回里可以有个别字段没读到），
+  // 那样本门就再也分不开两种状态，等于失效。这里数的是**未连接态专属**的说法之一：
+  //   未读回             —— 状态词本身（disconnectedNotice / emptyWording 的标题）
+  //   未连接本机服务     —— 外壳顶部那条离线提示
+  //   连接服务后这里才有 —— 收窄后的空态说明
+  if (text.includes('未读回') || text.includes('未连接本机服务')
+    || text.includes('连接服务后这里才有')) offlineChecked += 1;
 }
 if (offlineChecked < 5)
   throw new Error(`未连接态只有 ${offlineChecked} 个视图声明了未读回（下限 5）—— 空态措辞的门失效了`);

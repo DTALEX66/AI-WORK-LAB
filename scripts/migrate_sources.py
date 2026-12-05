@@ -884,9 +884,15 @@ DECLARED_REWORK = {
     "apps/workbench/index.html": (
         "c273f62da2488ee7fecb04733222d6957206ecd87205469150e67c6afbdc8fa8", 12231, 8,
         "统一工作台入口与设计专项页面使用 AIWORKLAB 产品身份。"),
+    "apps/workbench/ui-primitives.ts": (
+        "71a73c00728fea50f6c47c2bb80505253186ef03360d22a0e5734c15ecc19749", 8470, 3,
+        "disconnectedNotice 从完整句收成状态词「未读回」，原因归外壳顶部那条离线提示；"
+        "emptyWording 的说明行相应改成「连接服务后这里才有内容。」。"),
     "apps/workbench/tests/appshell.mjs": (
-        "2dd86ecbf4d9e3b11132e25eba31e9200a53b8e6e676bd37ef562d5d07b5edb6", 258467, 4,
-        "04#L11：四条断言钉住 executions 的表项与分发（+4 行）。"),
+        "dd3f771159a4564c35fc749b7b02c10e3c277482fc5cf2a511bb65a952769a1c", 259351, 4,
+        "04#L11：四条断言钉住 executions 的表项与分发（+4 行）。"
+        "2026-12-05 另改未连接态计数字面量：disconnectedNotice 收成状态词后，"
+        "原判据数不到，改为数未连接态专属的三种说法之一（比原判据更严）。"),
     "domains/design/design_lab/governance/reporting.py": (
         "945a4176a1295dda0d6573d4b7c743af21a61b02dfa21696c6fde3a912f3e448", 42605, 4,
         "设计运行证据只在其受测提交上有效。"),
@@ -929,7 +935,7 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "6208a4812bff6c8ab83e39ee20edbcb2b4c67550459ea9c6f36a9a33ace62a04", 688934, 28,
+        "66d581da1eced4e24db99095ab34ed35f9a2200c82abae7a30911a38b66b2562", 689023, 28,
         "导航按参考软件重排为「总览/工具/任务/知识/设置」五组（28 条 entry 改写，无新增视图）。"
         "/work/observer/projection；本轮重建以纳入表体连续重排与 readProjectTasks 收口；"
         "delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
@@ -978,7 +984,7 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "f3bac6f0f0b31bc0971ec7a174cdf58849c54db5ee0f4d2b0aa06416ba6ca9ff", 774321, 29,
+        "a70cd0694e618f8c6f8425ea2ba99801fe8257ae949d383b1e96255c519c40d9", 788254, 29,
         "ROUTE_ENTRIES 改为五组并逐条重映射 entry；视图与数据面未变。"
         "本轮另按 entry 连续重排表体（截图实测分组标题曾重复），"
         "并把两处任务读回收进具名 readProjectTasks，使 shape-notice 覆盖门能证明其被报告。"
