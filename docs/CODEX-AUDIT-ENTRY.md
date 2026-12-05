@@ -5306,3 +5306,15 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 临时产物处置：本轮测试在 `.project-local/tmp` 与 `D:\qt` 留下的克隆与夹具（18,164 个文件 / 约 1.68 GB）已全部清理，其中两个 `z-locked.txt` 是 `test_v23` 故意设的自毁夹具（`icacls /deny <SID>:(D)`），其 `finally` 里的 `icacls /remove:d` 在受限令牌下无法执行，需 owner 提权 `/reset` 后才删得掉——路径与处置已记入 `.project-local/runs/acl-residue-20261204/evidence.json` 同类记录。
 
 其余登记项不变：`A00#1` 仍 `PARTIAL`，`L00#2`、`L20#0` 仍 `BLOCKED_BY_BOUNDARY`，`L30#0`–`L32#0` 仍 `DEFERRED_P3`。本次只闭合本机操作残留，不改写业务能力、真实宿主或真人签字的结论。
+
+### 15.142 新提交的工程收据与重绑
+
+上一节结尾的 14/16 与"本轮没有取得新的全量收据"是当时的读数。本节给出取代它的收据。
+
+干净提交 `b5e1bfcd7a8db4c6b07747fc7929937c961f03ea` 用收据 harness 现场测量：`693 passed, 3 subtests passed`，失败、错误、跳过、筛除全为 0，退出码 0，耗时 602.84s；开工与收工两侧工作树均干净，`tracked_bytes_moved_during_run` 为空；候选摘要 `521cc12bcb4ab0adeeffeb2f05de7bfe12c8f6d3184f49867183ff20c947559c`、912 个文件。测量脚本是 `.project-local/runs/repository-clean-b5e1bfc/measure.py`，原始日志 `suite-receipt-b5e1bfc.txt`。它必须先提交 `docs/AUDIT-STATE.json` 才肯测，这一点是设计使然而非障碍：收据不能描述一棵含未提交字节的树。
+
+探针段由 `probes.py` 在同一棵树上补齐：`boot_probe` 退出码 0、`verdict: OK`、ASCII；`migration` 为 `NOT_RECOMPUTABLE_HERE`（`SOURCE_ABSENT` 54 条、`unmanaged` 667），与来源仓已迁走一致；`gate` 由 `REFUSED` 变为 **`BACKED`**、`ready: true`、`blocking_ids: []`、`disclosed_ids: [A00#1, L00#2, L20#0]`。该判定的 scope 是 `IN_STORE_CLAIMS_PLUS_BLOCKER_REGISTER`，只说明必做阶段的非通过条款与具名阻断不再挡路，不等于业务能力、真实宿主往返或真人签字已完成——那三项仍按 §二 与登记表逐条为 `NOT_RUN`/`BLOCKED`。
+
+重绑：收据归档为 `receipt-archive/CLOSURE-STATE-521cc12bcb4ab0ad.json` 并同步到现行 `CLOSURE-STATE.json`；`build_audit_item_closure.py` 重生成 `migration/audit-item-closure.csv`（`verdict: MATCHES`、`red_receipts_not_bound: []`）；`build_audit_state.py --audited-commit b5e1bfc…` 把绑定从 `26faa7c` 移到该提交（`binding_moved_this_run: true`、`head_is_ancestor: true`），`--check` 为 `MATCHES`、`stale: false`；`PROJECT_CURRENT.md` 的"依托提交"指针同步改为 `b5e1bfcd7a8d`，入口检查的 `RECEIPT_POINTER_STALE` 因此消失。
+
+本轮未推送；提交与推送按 `INTEGRATION_POLICY.md` 分别授权。
