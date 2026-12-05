@@ -432,6 +432,10 @@ if (!/case 'current-work':\s*await renderCurrentWork\(target\); return;/.test(sh
   throw new Error('04#L2 current-work 在 ROUTE_VIEWS 里却没有接到 renderCurrentWork');
 if (!/label: '当前工作'/.test(shellSource))
   throw new Error('04#L2 current-work 缺中文标题「当前工作」');
+if (!routeHashes.includes('#/executions'))
+  throw new Error('04#L11 executions 不在 ROUTE_VIEWS 的 hash 集合里');
+if (!/case 'executions':\s*await renderExecutions\(target\); return;/.test(shellSource))
+  throw new Error('04#L11 executions 在 ROUTE_VIEWS 里却没有接到 renderExecutions');
 console.log('ok: 04#L2 当前工作视图在表内、已接入 renderRoute、标题为「当前工作」');
 
 let noticeViews = 0;

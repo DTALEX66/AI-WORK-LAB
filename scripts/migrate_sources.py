@@ -885,8 +885,8 @@ DECLARED_REWORK = {
         "c273f62da2488ee7fecb04733222d6957206ecd87205469150e67c6afbdc8fa8", 12231, 8,
         "统一工作台入口与设计专项页面使用 AIWORKLAB 产品身份。"),
     "apps/workbench/tests/appshell.mjs": (
-        "a2016304d933f276cf953f2eee6a17e8f5da6f262d2bca783e1c60e5d39b7a88", 258165, 11,
-        "04#L2：三条显式断言钉住 current-work 的表项、分发与中文标题（+11 行）；⑤ 的扫描覆盖不到「这是哪张屏幕」。"),
+        "2dd86ecbf4d9e3b11132e25eba31e9200a53b8e6e676bd37ef562d5d07b5edb6", 258467, 4,
+        "04#L11：四条断言钉住 executions 的表项与分发（+4 行）。"),
     "domains/design/design_lab/governance/reporting.py": (
         "945a4176a1295dda0d6573d4b7c743af21a61b02dfa21696c6fde3a912f3e448", 42605, 4,
         "设计运行证据只在其受测提交上有效。"),
@@ -927,8 +927,8 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "b31e9bcb183f3d913f0f335a9cc95704f8379f7e1030d89399288eacd2539142", 684147, 107,
-        "04#L2：新增 WORK 侧「当前工作」视图（#/current-work），只读 /health、/projects、各项目 tasks 与 "
+        "58c476d510cce14abf2901891d0406a2b8e421515f31d1506791a8999216311f", 686909, 66,
+        "04#L11：新增「执行记录」视图（#/executions），按项目把任务与 attempt 读成一条只读时间线。delta 以本仓上一版已证产物为基线计。"
         "/work/observer/projection；delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
@@ -975,8 +975,8 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "709f508a5034ef317480ede4dc40b9b4f6185d7eaccc3d86c0c6326e5cd69e5d", 764076, 98,
-        "04#L2：新增 WORK 侧「当前工作」视图与 renderRoute 分发（+98 行）。delta 以本仓上一版已证产物为基线计。"),
+        "80439e6bc523072115b4e9361fcd3b861d33b7beec56d98bcd6de82664ee4fb4", 767237, 48,
+        "04#L11：新增 renderExecutions 与 renderRoute 分发（+48 行）；attempt 状态原词上屏，取消请求与宿主确认分两列。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),

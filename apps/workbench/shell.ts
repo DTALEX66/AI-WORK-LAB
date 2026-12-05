@@ -348,6 +348,8 @@ export const ROUTE_VIEWS = [
   // dashboard 是设计侧的项目/设计系统台账，这一屏是统一内核的执行投影（in_flight 行、
   // 客户端活动、用量估价），页面只读、不写。
   { hash: '#/current-work', view: 'current-work', label: '当前工作', entry: '工作总览' },
+  // 04#L11：任务/执行记录。只读，不改写状态；取消/重试仍在任务交接页发起。
+  { hash: '#/executions', view: 'executions', label: '执行记录', entry: '工作总览' },
   { hash: '#/projects', view: 'projects', label: '项目', entry: '工作总览' },
   { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '工作总览' },
   // 设计辅助：拿到一个目标、看清它、找到参考与方法。
@@ -1227,6 +1229,51 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
         : `有样本的模型 ${models.length} 个，其中有估价依据 ${pricedModels.length} 个。`),
       el('p', { class: 'eyebrow' },
         `服务状态 ${health.status} · 版本 ${health.version} · 作用域 ${health.scope}`)));
+}
+
+// ---------------------------------------------------------------------------
+// 04#L11「任务/执行记录」：按项目把任务连同它们的 attempt 读成一条时间线。
+//
+// 界面的结构参考宿主参考软件的过程时间线（行内步骤 + 状态 + 折叠），但数据只有我们
+// 已有的两处读面：/projects 与各项目的 tasks。attempt 状态原词上屏，取消请求与确认
+// 分成两列写，因为「操作者要求取消」和「宿主已确认取消」不是一件事。
+export async function renderExecutions(target: HTMLElement): Promise<void> {
+  target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回执行记录…'));
+  const projects = await apiOrEmpty<ProjectListView>('/projects', OFFLINE.projects);
+  const probes = await Promise.all(projects.projects.slice(0, 8).map(async (project) => ({
+    project,
+    res: await apiOrEmpty<TaskListResponse>(`/projects/${project.id}/tasks`,
+      { tasks: [], next_cursor: null } as TaskListResponse),
+  })));
+  const missing = probes.filter((p) => shapeFieldMissing(p.res, 'tasks')).length;
+  const rows = probes.flatMap((p) => (p.res.tasks ?? []).map((task) => ({ project: p.project, task })));
+  const heading = !probes.length
+    ? '执行记录（台账无项目可读）'
+    : missing === 0 ? `执行记录（${rows.length}）` : `执行记录（未读回 ${missing}/${probes.length} 项目）`;
+
+  target.replaceChildren(
+    ...shapeNoticeRows(projects, ...probes.map((p) => p.res)),
+    el('div', { class: 'page-head' },
+      el('div', {},
+        el('h2', {}, '执行记录'),
+        el('p', {}, '每个项目下的任务按 attempt 逐条列出；状态词来自服务，页面不改写。'))),
+    el('section', { class: 'panel' },
+      el('h3', {}, heading),
+      rows.length
+        ? el('ol', { class: 'list' }, ...rows.map((row, index) => el('li', { class: 'list-item' },
+          el('div', {},
+            el('strong', {}, `${String(index + 1).padStart(2, '0')} · ${row.project.name}`),
+            el('small', {},
+              `${row.task.kind} · 任务 ${row.task.state} · 第 ${row.task.attempt.attempt_no} 次 attempt ${row.task.attempt.state}`),
+            el('small', {},
+              `attempt ${row.task.attempt.attempt_id.slice(0, 12)} · 取消请求 ${row.task.cancel.requested ? '是' : '否'} · 宿主已确认 ${row.task.cancel.acknowledged ? '是' : '否'}`)),
+          el('div', { class: 'actions' },
+            el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开任务交接')))))
+        : el('p', {}, missing
+          ? '有项目的任务未读回，这里不把「没读到」写成「没有执行」。'
+          : '服务端没有返回任何任务。')),
+    el('p', { class: 'eyebrow' },
+      '本屏只读回，不提供重试、取消或重派；这些写动作在任务交接页按既有约束发起。'));
 }
 
 // B10 sparkline（SVG 折线 + 渐变，用于质量趋势 / KPI 视觉）
@@ -9671,6 +9718,7 @@ export async function renderRoute(view: AppView, target: HTMLElement): Promise<v
     case 'handoffs': await renderHandoffs(target); return;
     case 'dashboard': await renderDashboard(target); return;
     case 'current-work': await renderCurrentWork(target); return;
+    case 'executions': await renderExecutions(target); return;
     case 'brand-systems': await renderBrandSystems(target); return;
     case 'preflight-qa': await renderPreflight(target); return;
     case 'research': await renderResearchView(target); return;
