@@ -897,8 +897,10 @@ DECLARED_REWORK = {
         "626a184ce42a3298e5c8cdf2d7e845705d0dbddc8536479503da76cdfa28144d", 13723, 15,
         "Provider 声明在发布前检查逻辑端点及已注册能力。"),
     "apps/workbench/style.css": (
-        "331e9b5fd669790c3904128edf56f22217487adee04cf7269725d22d541c0dac", 127889, 26,
-        "为任务交接增加项目列表、版本评阅、原件预览与窄屏布局。"),
+        "1a2a7440479dc3c900b7ebfd4d66ad3a6e989ab0a22d48676413a2276d2249a0", 129575, 26,
+        "为任务交接增加项目列表、版本评阅、原件预览与窄屏布局。"
+        "本轮另把组标题改成可折叠开关的样式（chevron 紧贴组名、展开转 90°），"
+        "并移除「全部功能」总开关时代留下的两条折叠规则。"),
     "domains/design/design_lab/image_assets.py": (
         "60293144cc381f619a28095218e3a7e6f18a6b55458c1a46bb52f6ed71b6029f", 9249, 17,
         "任务交接可按项目、资产及固定版本号复用原件的字节校验，原有内容入口默认读取当前版。"),
@@ -927,7 +929,7 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "15a8b5982f917e50ba52a78c6837f890561c1ecc3f71034644966942dd51cf80", 687138, 28,
+        "439d504e6f2821e38e83980e1f6817f26436698a44e4c7a895551af091aa98fa", 688258, 28,
         "导航按参考软件重排为「总览/工具/任务/知识/设置」五组（28 条 entry 改写，无新增视图）。"
         "/work/observer/projection；本轮重建以纳入表体连续重排与 readProjectTasks 收口；"
         "delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
@@ -976,10 +978,12 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "63525efe35fa4bfac22b623919f3c3d607d3b92fcc71a62b66ba39564a747546", 768774, 29,
+        "cc20024dc203c745cf76914a1d9c4e700d0d6a6b3df5c3666a6de15035f03ac6", 771609, 29,
         "ROUTE_ENTRIES 改为五组并逐条重映射 entry；视图与数据面未变。"
         "本轮另按 entry 连续重排表体（截图实测分组标题曾重复），"
-        "并把两处任务读回收进具名 readProjectTasks，使 shape-notice 覆盖门能证明其被报告。"),
+        "并把两处任务读回收进具名 readProjectTasks，使 shape-notice 覆盖门能证明其被报告。"
+        "2026-12-05 再改：默认色板换成 ui2026（黑/白两套）、侧栏改可折叠分组、"
+        "当前项滚进扣除提示条后的可见窗口。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),

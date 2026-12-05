@@ -10086,42 +10086,66 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // A <nav> element, not a div[aria-label]: role=generic does not support an accessible
   // name, so the label was silently dropped and no navigation landmark existed on routed
   // views (the legacy <nav> is hidden there).
+  //
+  // 2026-12-05 owner 定：导航按参考软件做成**可折叠分组**（参照其 NavGroupsPanel +
+  // NavGroupExpander + NavGroupChevronZoneWidth：组标题本身是带 chevron 的开关）。
+  // 起因是量出来的那个缺陷：1600×1000 下 `.nav` 内容高 1698px、可用 724px，
+  // 展开「全部功能」后 27 个目的地只有 11 个可见，任务交接及之后 16 个全部滚不到。
+  // 折叠成"默认只展开当前所在组"后，同一视口里五组标题常驻可见，目的地按需展开。
+  //
+  // 组标题从 <span> 变成 <button>：它现在是可交互控件，span 会丢掉键盘可达与
+  // aria-expanded。条目数一条不减（两边的条数都是断言对象），折叠只改可见性。
   const navList = el('nav', { class: 'nav', 'aria-label': 'AIWORKLAB 导航' },
     ...navGroupChunks(B10_NAV, (n) => el('button', {
       type: 'button',
-      dataset: { route: n.route },
+      dataset: { route: n.route, entry: n.entry },
       'data-hash': n.hash,
       onclick: () => { window.location.hash = n.hash; },
     },
       el('span', { class: 'nav-dot' }),
-      el('span', {}, n.label))));
+      el('span', {}, n.label)),
+    // 组标题的 make：navGroupChunks 只在 entry 变化时调它一次，所以它就是该组的开关。
+    (entry) => el('button', {
+      type: 'button',
+      class: 'nav-group',
+      dataset: { group: entry },
+      'aria-expanded': 'false',
+      onclick: () => { toggleNavGroup(entry); },
+    },
+      el('span', { class: 'nav-group-label' }, entry),
+      el('span', { class: 'nav-chevron', 'aria-hidden': 'true' }, '▸'))));
 
-  // 这条侧栏才是路由页上**看得见**的那条导航：`.app-nav` 在 B10 挂载后是隐藏的，所以 STITCH 的
-  // 左栏收口必须落在这里——只改 `.app-nav` 等于改了一个没人看的壳（本机 DOM 实测：路由页上
-  // `#app-sidebar .nav` 有 23 个按钮全露出）。语义与 `.app-nav` 那侧一致：日常三项 + 设置露出、
-  // 其余折叠、开关在列表末尾、组标题在折叠态隐藏。一条都不删：两边的条数都是断言对象。
-  function setSidebarFold(open: boolean): void {
-    navList.classList.toggle('nav-open', open);
-    navFold.setAttribute('aria-expanded', String(open));
-    navFold.textContent = open ? '收起次要入口' : '全部功能';
-    for (const item of Array.from(navList.querySelectorAll<HTMLElement>('button[data-route]'))) {
-      item.classList.toggle('is-folded',
-        !open && NAV_DAILY_VIEWS.indexOf(item.dataset.route ?? '') === -1);
+  // 哪些组当前展开。默认只展开当前路由所在组——组标题本身常驻可见，所以
+  // "其余 16 个目的地滚不到"变成"其余四组折叠着、点标题即展开"。
+  const openGroups = new Set<string>();
+  let currentGroup: string | null = null;
+
+  function applyGroupFold(): void {
+    for (const head of Array.from(navList.querySelectorAll<HTMLElement>('button.nav-group'))) {
+      const entry = head.dataset.group ?? '';
+      const open = openGroups.has(entry);
+      head.setAttribute('aria-expanded', String(open));
+      head.classList.toggle('is-open', open);
     }
-    // The cue reads geometry, and folding changes that geometry without firing a `scroll`
-    // or `resize` event, so it has to be refreshed here. The UI audit gate caught the
-    // omission on the first run after this fold landed: opening the rail on a secondary
-    // route at 1280x500 hid 1217px of destinations while the class still claimed there was
-    // nothing below, which is exactly the "hidden with no cue" failure the cue exists to
-    // prevent. `syncNavCue` is a hoisted declaration for this reason -- calling it from the
-    // mount-time fold above would hit a `const` arrow in its temporal dead zone.
+    for (const item of Array.from(navList.querySelectorAll<HTMLElement>('button[data-route]'))) {
+      const entry = item.dataset.entry ?? '';
+      item.classList.toggle('is-folded', !openGroups.has(entry));
+    }
+  }
+
+  function toggleNavGroup(entry: string): void {
+    if (openGroups.has(entry)) openGroups.delete(entry);
+    else openGroups.add(entry);
+    applyGroupFold();
     syncNavCue();
   }
-  const navFold = el('button', { type: 'button', class: 'nav-fold ghost-btn',
-    'aria-expanded': 'false',
-    onclick: () => { setSidebarFold(!navList.classList.contains('nav-open')); } }, '全部功能');
-  navList.append(navFold);
-  setSidebarFold(false);
+
+  // 旧的「全部功能」总开关已移除（2026-12-05）：它与分组折叠是两套互相打架的机制——
+  // 总开关按 NAV_DAILY_VIEWS 决定谁露出，分组折叠按 entry 决定谁露出，同一个条目会被
+  // 两套规则各判一次。分组折叠取代它：五组标题常驻可见，组内按需展开。
+  // `nav-open` 类保留在 navList 上不再被写，是因为扁平 `.app-nav` 那侧与样式仍读它；
+  // 这一侧不再需要它，条目可见性完全由 applyGroupFold 的 is-folded 决定。
+  applyGroupFold();
 
   const sidebar = el('aside', { class: 'sidebar', id: 'app-sidebar' },
     el('div', { class: 'brand' },
@@ -10247,18 +10271,33 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
       const highlight = view === 'project-detail' ? 'projects' : view;
       const selected = item.dataset.route === highlight;
       item.classList.toggle('active', selected);
-      if (selected && NAV_DAILY_VIEWS.indexOf(highlight) === -1) {
-        // 当前页落在折叠区里就先展开：不展开的话「侧栏保持活动路由可见」那条断言会在一个
-        // display:none 的按钮上找 aria-current，量到的是一扇关着的门。
-        setSidebarFold(true);
-      }
       if (selected) {
         item.setAttribute('aria-current', 'page');
-        // At 1280x800 the sidebar scrolls; without this the current route can sit
-        // below the fold and the screen opens with no visible selection. `nearest`
-        // is a no-op when the item is already fully visible.
-        if (typeof item.scrollIntoView === 'function') {
-          item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        // 当前路由所在组必须展开：折叠态下它是 display:none，「侧栏保持活动路由可见」
+        // 那条断言会在一扇关着的门上找 aria-current。
+        // 只在换组时动手——同一组内来回切页不该把用户刚手动展开/收起的组重置掉。
+        const entry = item.dataset.entry ?? '';
+        if (entry && entry !== currentGroup) {
+          currentGroup = entry;
+          openGroups.add(entry);
+          applyGroupFold();
+          syncNavCue();
+        }
+        // 当前项必须在**可见区**内，而不只是"在滚动内容里"。
+        // 2026-12-05 浅色截图实测：`block:'nearest'` 只保证条目不被容器边缘裁掉，
+        // 而 `.nav.has-scroll-more::after` 那条 26px 的 sticky 提示条盖在容器底边，
+        // 于是展开后落在下沿的当前项（当时是「知识与提示词库」）被提示条压在下面，
+        // 箭头悬在半空、选中项只露出一半。
+        // 这里改成自己算：把条目滚进"容器底边减去提示条高度"的那个可见窗口，
+        // 条目已经完全在里面就什么都不做（不抢用户刚滚到的位置）。
+        const navBox = navList.getBoundingClientRect();
+        const itemBox = item.getBoundingClientRect();
+        const cueHeight = 26;
+        const visibleTop = navBox.top;
+        const visibleBottom = navBox.bottom - cueHeight;
+        if (itemBox.top < visibleTop || itemBox.bottom > visibleBottom) {
+          const offset = itemBox.top - navBox.top;
+          navList.scrollTop += offset - Math.max(0, (visibleBottom - visibleTop) / 2 - itemBox.height / 2);
         }
       } else {
         item.removeAttribute('aria-current');
@@ -10614,10 +10653,17 @@ interface PaletteSpec {
   missingScheme: string;
 }
 
+// 表序即默认色板（readThemeChoice 的兜底读 PALETTES[0]），所以第一项是产品默认脸。
+//
+// 2026-12-05 owner 定：「颜色就是普通黑色主题和白色主题各一套」。此前默认是
+// design-lab，它只声明过深色一侧，于是明暗开关在默认色板下是缺席的（按仓库既有
+// 规则：只有一侧时不自造另一侧，开关不出现并写明原因）。ui2026 是本仓唯一一套
+// 黑/白两侧都逐值接线、且两侧都过了对比度闸门的色板，因此它成为默认；
+// design-lab 与 stitch 都保留为可选，一字节不改它们自己的值。
 const PALETTES: readonly PaletteSpec[] = [
+  { id: 'ui2026', label: 'UI-20261009 基线', schemes: ['dark', 'light'], missingScheme: '' },
   { id: 'design-lab', label: 'DESIGN-LAB 色板', schemes: ['dark'],
     missingScheme: '这套色板没有声明过浅色值，不自造一套。' },
-  { id: 'ui2026', label: 'UI-20261009 基线', schemes: ['dark', 'light'], missingScheme: '' },
   // 20261023 包的 STITCH 提示词逐字给了六个值（强调 #356B92、正文 #17212B、次级 #566472、
   // 背景 #F4F6F8、内容 #FFFFFF、边界 #D8DFE5）。它只声明了珍珠白这一侧，
   // 所以这套色板只有一档：暗色值不在包里，不自造一套冒充"一比一"。
@@ -11028,13 +11074,18 @@ export function mountThemeControls(): void {
 export function navGroupChunks<T extends { entry: string }>(
   items: readonly T[],
   make: (item: T) => HTMLElement,
+  makeHead?: (entry: string) => HTMLElement,
 ): HTMLElement[] {
   const out: HTMLElement[] = [];
   let current: string | null = null;
   for (const item of items) {
     if (item.entry !== current) {
       current = item.entry;
-      out.push(el('span', { class: 'nav-group' }, item.entry));
+      // 给了 makeHead 就用它（可折叠分组：组标题是带 chevron 的按钮）；
+      // 不给就退回原来的静态 <span>，扁平 `.app-nav` 那侧保持原样。
+      out.push(makeHead
+        ? makeHead(item.entry)
+        : el('span', { class: 'nav-group' }, item.entry));
     }
     out.push(make(item));
   }

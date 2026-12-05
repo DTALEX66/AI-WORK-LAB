@@ -13000,42 +13000,59 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
   const navList = el(
     "nav",
     { class: "nav", "aria-label": "AIWORKLAB 导航" },
-    ...navGroupChunks(B10_NAV, (n) => el(
-      "button",
-      {
-        type: "button",
-        dataset: { route: n.route },
-        "data-hash": n.hash,
-        onclick: () => {
-          window.location.hash = n.hash;
-        }
-      },
-      el("span", { class: "nav-dot" }),
-      el("span", {}, n.label)
-    ))
+    ...navGroupChunks(
+      B10_NAV,
+      (n) => el(
+        "button",
+        {
+          type: "button",
+          dataset: { route: n.route, entry: n.entry },
+          "data-hash": n.hash,
+          onclick: () => {
+            window.location.hash = n.hash;
+          }
+        },
+        el("span", { class: "nav-dot" }),
+        el("span", {}, n.label)
+      ),
+      // 组标题的 make：navGroupChunks 只在 entry 变化时调它一次，所以它就是该组的开关。
+      (entry) => el(
+        "button",
+        {
+          type: "button",
+          class: "nav-group",
+          dataset: { group: entry },
+          "aria-expanded": "false",
+          onclick: () => {
+            toggleNavGroup(entry);
+          }
+        },
+        el("span", { class: "nav-group-label" }, entry),
+        el("span", { class: "nav-chevron", "aria-hidden": "true" }, "▸")
+      )
+    )
   );
-  function setSidebarFold(open) {
-    navList.classList.toggle("nav-open", open);
-    navFold.setAttribute("aria-expanded", String(open));
-    navFold.textContent = open ? "收起次要入口" : "全部功能";
-    for (const item of Array.from(navList.querySelectorAll("button[data-route]"))) {
-      item.classList.toggle(
-        "is-folded",
-        !open && NAV_DAILY_VIEWS.indexOf(item.dataset.route ?? "") === -1
-      );
+  const openGroups = /* @__PURE__ */ new Set();
+  let currentGroup = null;
+  function applyGroupFold() {
+    for (const head of Array.from(navList.querySelectorAll("button.nav-group"))) {
+      const entry = head.dataset.group ?? "";
+      const open = openGroups.has(entry);
+      head.setAttribute("aria-expanded", String(open));
+      head.classList.toggle("is-open", open);
     }
+    for (const item of Array.from(navList.querySelectorAll("button[data-route]"))) {
+      const entry = item.dataset.entry ?? "";
+      item.classList.toggle("is-folded", !openGroups.has(entry));
+    }
+  }
+  function toggleNavGroup(entry) {
+    if (openGroups.has(entry)) openGroups.delete(entry);
+    else openGroups.add(entry);
+    applyGroupFold();
     syncNavCue();
   }
-  const navFold = el("button", {
-    type: "button",
-    class: "nav-fold ghost-btn",
-    "aria-expanded": "false",
-    onclick: () => {
-      setSidebarFold(!navList.classList.contains("nav-open"));
-    }
-  }, "全部功能");
-  navList.append(navFold);
-  setSidebarFold(false);
+  applyGroupFold();
   const sidebar = el(
     "aside",
     { class: "sidebar", id: "app-sidebar" },
@@ -13155,13 +13172,23 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
       const highlight = view === "project-detail" ? "projects" : view;
       const selected = item.dataset.route === highlight;
       item.classList.toggle("active", selected);
-      if (selected && NAV_DAILY_VIEWS.indexOf(highlight) === -1) {
-        setSidebarFold(true);
-      }
       if (selected) {
         item.setAttribute("aria-current", "page");
-        if (typeof item.scrollIntoView === "function") {
-          item.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const entry = item.dataset.entry ?? "";
+        if (entry && entry !== currentGroup) {
+          currentGroup = entry;
+          openGroups.add(entry);
+          applyGroupFold();
+          syncNavCue();
+        }
+        const navBox = navList.getBoundingClientRect();
+        const itemBox = item.getBoundingClientRect();
+        const cueHeight = 26;
+        const visibleTop = navBox.top;
+        const visibleBottom = navBox.bottom - cueHeight;
+        if (itemBox.top < visibleTop || itemBox.bottom > visibleBottom) {
+          const offset = itemBox.top - navBox.top;
+          navList.scrollTop += offset - Math.max(0, (visibleBottom - visibleTop) / 2 - itemBox.height / 2);
         }
       } else {
         item.removeAttribute("aria-current");
@@ -13475,13 +13502,13 @@ function wireB10Topbar(openPalette, openDrawer) {
   };
 }
 const PALETTES = [
+  { id: "ui2026", label: "UI-20261009 基线", schemes: ["dark", "light"], missingScheme: "" },
   {
     id: "design-lab",
     label: "DESIGN-LAB 色板",
     schemes: ["dark"],
     missingScheme: "这套色板没有声明过浅色值，不自造一套。"
   },
-  { id: "ui2026", label: "UI-20261009 基线", schemes: ["dark", "light"], missingScheme: "" },
   // 20261023 包的 STITCH 提示词逐字给了六个值（强调 #356B92、正文 #17212B、次级 #566472、
   // 背景 #F4F6F8、内容 #FFFFFF、边界 #D8DFE5）。它只声明了珍珠白这一侧，
   // 所以这套色板只有一档：暗色值不在包里，不自造一套冒充"一比一"。
@@ -13917,13 +13944,13 @@ function mountThemeControls() {
   if (flatNav) flatNav.append(buildThemeControls());
   applyTheme();
 }
-function navGroupChunks(items, make) {
+function navGroupChunks(items, make, makeHead) {
   const out = [];
   let current = null;
   for (const item of items) {
     if (item.entry !== current) {
       current = item.entry;
-      out.push(el("span", { class: "nav-group" }, item.entry));
+      out.push(makeHead ? makeHead(item.entry) : el("span", { class: "nav-group" }, item.entry));
     }
     out.push(make(item));
   }
