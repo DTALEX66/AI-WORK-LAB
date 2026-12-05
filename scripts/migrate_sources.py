@@ -927,8 +927,8 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "58c476d510cce14abf2901891d0406a2b8e421515f31d1506791a8999216311f", 686909, 66,
-        "04#L11：新增「执行记录」视图（#/executions），按项目把任务与 attempt 读成一条只读时间线。delta 以本仓上一版已证产物为基线计。"
+        "e22c2ae475e41d694c53a40563b74e960a34dabfaa35764e66cef2a8e6dc5daf", 686711, 28,
+        "导航按参考软件重排为「总览/工具/任务/知识/设置」五组（28 条 entry 改写，无新增视图）。"
         "/work/observer/projection；delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
@@ -975,8 +975,8 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "80439e6bc523072115b4e9361fcd3b861d33b7beec56d98bcd6de82664ee4fb4", 767237, 48,
-        "04#L11：新增 renderExecutions 与 renderRoute 分发（+48 行）；attempt 状态原词上屏，取消请求与宿主确认分两列。"),
+        "730fe44557b1cc09e8e27f9e2bfd1ee4ca90f01b8a9f353e50874dad5bb8d37f", 766997, 29,
+        "ROUTE_ENTRIES 改为五组并逐条重映射 entry；视图与数据面未变。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),

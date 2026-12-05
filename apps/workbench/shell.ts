@@ -336,59 +336,59 @@ const OFFLINE = {
 // DL-KB-06（2026-10-23）：三个日常入口 + 设置与诊断。分组名只在这里写一次，侧栏、
 // 旧版导航与命令面板都从这张表派生，不再有第二份手抄；设置只收模型服务、目标工具档案、
 // 导入更新、备份与诊断，其余能力不借"设置"这个入口复活。
-export const ROUTE_ENTRIES = ['工作总览', '设计辅助', '知识与提示词库', '我的方案', '设置与诊断'] as const;
+export const ROUTE_ENTRIES = ['总览', '工具', '任务', '知识', '设置'] as const;
 export type RouteEntry = (typeof ROUTE_ENTRIES)[number];
 
 // 表体内不要写带花括号的注释：Vite 的构建不去注释，而
 // design-lab/tests/e2e/browser_design_layer_e2e.mjs 从产物里逐条目解析 hash/view 来核对导航数，
 // 一个 `{id}` 会被当成条目对象，整张表就判定为读不出（E2E_ROUTE_TABLE_UNREADABLE）。路由模板串放表外。
 export const ROUTE_VIEWS = [
-  { hash: '#/dashboard', view: 'dashboard', label: '总览', entry: '工作总览' },
+  { hash: '#/dashboard', view: 'dashboard', label: '总览', entry: '总览' },
   // 04#L2：WORK 侧「总览/当前工作」。与 dashboard 分开是因为两者读的不是一件事：
   // dashboard 是设计侧的项目/设计系统台账，这一屏是统一内核的执行投影（in_flight 行、
   // 客户端活动、用量估价），页面只读、不写。
-  { hash: '#/current-work', view: 'current-work', label: '当前工作', entry: '工作总览' },
+  { hash: '#/current-work', view: 'current-work', label: '当前工作', entry: '总览' },
   // 04#L11：任务/执行记录。只读，不改写状态；取消/重试仍在任务交接页发起。
-  { hash: '#/executions', view: 'executions', label: '执行记录', entry: '工作总览' },
-  { hash: '#/projects', view: 'projects', label: '项目', entry: '工作总览' },
-  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '工作总览' },
+  { hash: '#/executions', view: 'executions', label: '执行记录', entry: '任务' },
+  { hash: '#/projects', view: 'projects', label: '项目', entry: '总览' },
+  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '任务' },
   // 设计辅助：拿到一个目标、看清它、找到参考与方法。
-  { hash: '', view: 'workbench', label: '工作台', entry: '设计辅助' },
+  { hash: '', view: 'workbench', label: '工作台', entry: '知识' },
   // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
   // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
-  { hash: '#/assistant', view: 'assistant', label: '设计辅助', entry: '设计辅助' },
-  { hash: '#/intake', view: 'intake', label: '输入与目标', entry: '设计辅助' },
-  { hash: '#/analysis', view: 'analysis', label: '分析与方案', entry: '设计辅助' },
-  { hash: '#/prompts', view: 'prompt-intelligence', label: '提示词工程', entry: '设计辅助' },
-  { hash: '#/research', view: 'research', label: '研究洞察', entry: '设计辅助' },
-  { hash: '#/capabilities', view: 'capabilities', label: '能力目录', entry: '设计辅助' },
-  { hash: '#/domains', view: 'design-domains', label: '设计领域', entry: '设计辅助' },
-  { hash: '#/brand-systems', view: 'brand-systems', label: '品牌系统', entry: '设计辅助' },
-  { hash: '#/tools', view: 'creative-tools', label: '创作工具', entry: '设计辅助' },
+  { hash: '#/assistant', view: 'assistant', label: '设计辅助', entry: '知识' },
+  { hash: '#/intake', view: 'intake', label: '输入与目标', entry: '知识' },
+  { hash: '#/analysis', view: 'analysis', label: '分析与方案', entry: '知识' },
+  { hash: '#/prompts', view: 'prompt-intelligence', label: '提示词工程', entry: '知识' },
+  { hash: '#/research', view: 'research', label: '研究洞察', entry: '知识' },
+  { hash: '#/capabilities', view: 'capabilities', label: '能力目录', entry: '工具' },
+  { hash: '#/domains', view: 'design-domains', label: '设计领域', entry: '工具' },
+  { hash: '#/brand-systems', view: 'brand-systems', label: '品牌系统', entry: '工具' },
+  { hash: '#/tools', view: 'creative-tools', label: '创作工具', entry: '工具' },
   // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
-  { hash: '#/knowledge', view: 'knowledge', label: '知识与提示词库', entry: '知识与提示词库' },
+  { hash: '#/knowledge', view: 'knowledge', label: '知识与提示词库', entry: '知识' },
   // 我的方案：从项目到交付与证据，找回工作也在这里。
-  { hash: '#/plan', view: 'plan', label: '目标生成包', entry: '我的方案' },
-  { hash: '#/records', view: 'records', label: '制作记录与待继续', entry: '我的方案' },
-  { hash: '#/deliverables', view: 'deliverables', label: '交付中心', entry: '我的方案' },
-  { hash: '#/evidence', view: 'evidence', label: '证据系统', entry: '我的方案' },
-  { hash: '#/preflight', view: 'preflight-qa', label: '预检 / QA', entry: '我的方案' },
+  { hash: '#/plan', view: 'plan', label: '目标生成包', entry: '任务' },
+  { hash: '#/records', view: 'records', label: '制作记录与待继续', entry: '任务' },
+  { hash: '#/deliverables', view: 'deliverables', label: '交付中心', entry: '任务' },
+  { hash: '#/evidence', view: 'evidence', label: '证据系统', entry: '知识' },
+  { hash: '#/preflight', view: 'preflight-qa', label: '预检 / QA', entry: '任务' },
   // 设置与诊断：只收模型服务、目标工具档案、导入更新、备份与诊断。
-  { hash: '#/settings', view: 'settings', label: '系统设置', entry: '设置与诊断' },
+  { hash: '#/settings', view: 'settings', label: '系统设置', entry: '设置' },
   // 模型候选的唯一可读回来源是 GET /api/capabilities 里 kind='model' 的那批记录（其
   // sources.radar 指向 domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json）。这里不加任何模型名或族名：
   // 手抄一份雷达就是这个仓库反复gate掉的第二台账。
-  { hash: '#/models', view: 'model-selection', label: '模型选择', entry: '设置与诊断' },
+  { hash: '#/models', view: 'model-selection', label: '模型选择', entry: '工具' },
   // DL-KB-10 屏幕三：目标组合选择面板。它读的是 DL-KB-09 刚上线的五个 /api/target-profile*
   // 路由。放在「模型选择」旁边而不是合并进去，是因为 08 line 9 那句「方案助手模型是另一种
   // 配置，不混进同一菜单」——两个菜单各管一件事：一处配助手模型，一处选外部制作目标。
-  { hash: '#/target-profiles', view: 'target-profiles', label: '目标组合', entry: '设置与诊断' },
+  { hash: '#/target-profiles', view: 'target-profiles', label: '目标组合', entry: '工具' },
   // owner 2026-10-28「取消冻结的自动化任务」「前端也同步上去自动化的菜单导航等」。次级入口，
   // 不加进画板钉住的那三个日常项；屏上只有读回，没有任何启动动作。
-  { hash: '#/automation', view: 'automation-connectors', label: '自动化连接器', entry: '设置与诊断' },
-  { hash: '#/collaboration', view: 'collaboration', label: '团队协作', entry: '设置与诊断' },
-  { hash: '#/states', view: 'ui-states', label: '界面状态', entry: '设置与诊断' },
-  { hash: '#/components', view: 'ui-components', label: '组件规范', entry: '设置与诊断' },
+  { hash: '#/automation', view: 'automation-connectors', label: '自动化连接器', entry: '工具' },
+  { hash: '#/collaboration', view: 'collaboration', label: '团队协作', entry: '设置' },
+  { hash: '#/states', view: 'ui-states', label: '界面状态', entry: '设置' },
+  { hash: '#/components', view: 'ui-components', label: '组件规范', entry: '设置' },
 ] as const;
 export type RouteView = (typeof ROUTE_VIEWS)[number]['view'];
 
