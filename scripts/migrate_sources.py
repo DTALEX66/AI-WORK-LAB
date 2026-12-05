@@ -927,9 +927,10 @@ DECLARED_REWORK = {
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "e22c2ae475e41d694c53a40563b74e960a34dabfaa35764e66cef2a8e6dc5daf", 686711, 28,
+        "15a8b5982f917e50ba52a78c6837f890561c1ecc3f71034644966942dd51cf80", 687138, 28,
         "导航按参考软件重排为「总览/工具/任务/知识/设置」五组（28 条 entry 改写，无新增视图）。"
-        "/work/observer/projection；delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
+        "/work/observer/projection；本轮重建以纳入表体连续重排与 readProjectTasks 收口；"
+        "delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
@@ -975,8 +976,10 @@ DECLARED_REWORK = {
         "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
         "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
     "apps/workbench/shell.ts": (
-        "730fe44557b1cc09e8e27f9e2bfd1ee4ca90f01b8a9f353e50874dad5bb8d37f", 766997, 29,
-        "ROUTE_ENTRIES 改为五组并逐条重映射 entry；视图与数据面未变。"),
+        "63525efe35fa4bfac22b623919f3c3d607d3b92fcc71a62b66ba39564a747546", 768774, 29,
+        "ROUTE_ENTRIES 改为五组并逐条重映射 entry；视图与数据面未变。"
+        "本轮另按 entry 连续重排表体（截图实测分组标题曾重复），"
+        "并把两处任务读回收进具名 readProjectTasks，使 shape-notice 覆盖门能证明其被报告。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),

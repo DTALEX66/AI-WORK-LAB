@@ -342,39 +342,23 @@ export type RouteEntry = (typeof ROUTE_ENTRIES)[number];
 // 表体内不要写带花括号的注释：Vite 的构建不去注释，而
 // design-lab/tests/e2e/browser_design_layer_e2e.mjs 从产物里逐条目解析 hash/view 来核对导航数，
 // 一个 `{id}` 会被当成条目对象，整张表就判定为读不出（E2E_ROUTE_TABLE_UNREADABLE）。路由模板串放表外。
+// 表内顺序即侧栏顺序：`navGroupChunks` 按**相邻** entry 变化插组标题，所以同一组的条目
+// 必须连续，否则展开侧栏会重复出现同一个组标题（2026-12-05 截图实测：重排 entry 时未同步
+// 重排表体，"总览"与"任务"各出现两次）。改动 entry 时请连带把条目挪到本组末尾。
+// 组序固定为 ROUTE_ENTRIES 的顺序；组内顺序按"先看什么"排，不按历史追加顺序。
 export const ROUTE_VIEWS = [
+  // ---- 总览：现在在发生什么 ----
   { hash: '#/dashboard', view: 'dashboard', label: '总览', entry: '总览' },
   // 04#L2：WORK 侧「总览/当前工作」。与 dashboard 分开是因为两者读的不是一件事：
   // dashboard 是设计侧的项目/设计系统台账，这一屏是统一内核的执行投影（in_flight 行、
   // 客户端活动、用量估价），页面只读、不写。
   { hash: '#/current-work', view: 'current-work', label: '当前工作', entry: '总览' },
-  // 04#L11：任务/执行记录。只读，不改写状态；取消/重试仍在任务交接页发起。
-  { hash: '#/executions', view: 'executions', label: '执行记录', entry: '任务' },
   { hash: '#/projects', view: 'projects', label: '项目', entry: '总览' },
-  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '任务' },
-  // 设计辅助：拿到一个目标、看清它、找到参考与方法。
-  { hash: '', view: 'workbench', label: '工作台', entry: '知识' },
-  // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
-  // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
-  { hash: '#/assistant', view: 'assistant', label: '设计辅助', entry: '知识' },
-  { hash: '#/intake', view: 'intake', label: '输入与目标', entry: '知识' },
-  { hash: '#/analysis', view: 'analysis', label: '分析与方案', entry: '知识' },
-  { hash: '#/prompts', view: 'prompt-intelligence', label: '提示词工程', entry: '知识' },
-  { hash: '#/research', view: 'research', label: '研究洞察', entry: '知识' },
+  // ---- 工具：用什么做 ----
   { hash: '#/capabilities', view: 'capabilities', label: '能力目录', entry: '工具' },
   { hash: '#/domains', view: 'design-domains', label: '设计领域', entry: '工具' },
   { hash: '#/brand-systems', view: 'brand-systems', label: '品牌系统', entry: '工具' },
   { hash: '#/tools', view: 'creative-tools', label: '创作工具', entry: '工具' },
-  // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
-  { hash: '#/knowledge', view: 'knowledge', label: '知识与提示词库', entry: '知识' },
-  // 我的方案：从项目到交付与证据，找回工作也在这里。
-  { hash: '#/plan', view: 'plan', label: '目标生成包', entry: '任务' },
-  { hash: '#/records', view: 'records', label: '制作记录与待继续', entry: '任务' },
-  { hash: '#/deliverables', view: 'deliverables', label: '交付中心', entry: '任务' },
-  { hash: '#/evidence', view: 'evidence', label: '证据系统', entry: '知识' },
-  { hash: '#/preflight', view: 'preflight-qa', label: '预检 / QA', entry: '任务' },
-  // 设置与诊断：只收模型服务、目标工具档案、导入更新、备份与诊断。
-  { hash: '#/settings', view: 'settings', label: '系统设置', entry: '设置' },
   // 模型候选的唯一可读回来源是 GET /api/capabilities 里 kind='model' 的那批记录（其
   // sources.radar 指向 domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json）。这里不加任何模型名或族名：
   // 手抄一份雷达就是这个仓库反复gate掉的第二台账。
@@ -386,6 +370,30 @@ export const ROUTE_VIEWS = [
   // owner 2026-10-28「取消冻结的自动化任务」「前端也同步上去自动化的菜单导航等」。次级入口，
   // 不加进画板钉住的那三个日常项；屏上只有读回，没有任何启动动作。
   { hash: '#/automation', view: 'automation-connectors', label: '自动化连接器', entry: '工具' },
+  // ---- 任务：做出来的东西在哪 ----
+  // 04#L11：任务/执行记录。只读，不改写状态；取消/重试仍在任务交接页发起。
+  { hash: '#/executions', view: 'executions', label: '执行记录', entry: '任务' },
+  { hash: '#/handoffs', view: 'handoffs', label: '任务交接', entry: '任务' },
+  // 我的方案：从项目到交付与证据，找回工作也在这里。
+  { hash: '#/plan', view: 'plan', label: '目标生成包', entry: '任务' },
+  { hash: '#/records', view: 'records', label: '制作记录与待继续', entry: '任务' },
+  { hash: '#/deliverables', view: 'deliverables', label: '交付中心', entry: '任务' },
+  { hash: '#/preflight', view: 'preflight-qa', label: '预检 / QA', entry: '任务' },
+  // ---- 知识：怎么想、依据是什么 ----
+  // 设计辅助：拿到一个目标、看清它、找到参考与方法。
+  { hash: '', view: 'workbench', label: '工作台', entry: '知识' },
+  // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
+  // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
+  { hash: '#/assistant', view: 'assistant', label: '设计辅助', entry: '知识' },
+  { hash: '#/intake', view: 'intake', label: '输入与目标', entry: '知识' },
+  { hash: '#/analysis', view: 'analysis', label: '分析与方案', entry: '知识' },
+  { hash: '#/prompts', view: 'prompt-intelligence', label: '提示词工程', entry: '知识' },
+  { hash: '#/research', view: 'research', label: '研究洞察', entry: '知识' },
+  // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
+  { hash: '#/knowledge', view: 'knowledge', label: '知识与提示词库', entry: '知识' },
+  { hash: '#/evidence', view: 'evidence', label: '证据系统', entry: '知识' },
+  // ---- 设置与诊断：只收模型服务、目标工具档案、导入更新、备份与诊断。 ----
+  { hash: '#/settings', view: 'settings', label: '系统设置', entry: '设置' },
   { hash: '#/collaboration', view: 'collaboration', label: '团队协作', entry: '设置' },
   { hash: '#/states', view: 'ui-states', label: '界面状态', entry: '设置' },
   { hash: '#/components', view: 'ui-components', label: '组件规范', entry: '设置' },
@@ -1157,6 +1165,21 @@ const EMPTY_PROJECTION: WorkProjectionReading = {
   usage_pricing: { scope: '', models: [] },
 };
 
+// 一个项目的任务读回，连同它自己的形状提示一起交回去。
+//
+// **必须是具名函数**：shape-notice 覆盖门按「seam 读回绑定的名字」与「同一函数内
+// shapeNotice 报告的名字」逐个标识符比对。写成 `.map(async (p) => ({ res: await apiOrEmpty(…) }))`
+// 时读回只绑在对象属性上，门看不见，也就无法证明「响应缺字段时页面会说出来」——
+// 2026-12-05 截图那轮该门对两处这样的写法各报一条 FAIL。
+//
+// 返回 notice 而不是只返回值：调用方拿到提示后必须自己上屏（两个视图都 spread 进
+// replaceChildren），这样「读回缺字段」不会因为调用方漏写一行而静默消失。
+async function readProjectTasks(projectId: string): Promise<{ res: TaskListResponse; notice: string }> {
+  const tasks = await apiOrEmpty<TaskListResponse>(`/projects/${projectId}/tasks`,
+    { tasks: [], next_cursor: null } as TaskListResponse);
+  return { res: tasks, notice: shapeNotice(tasks) };
+}
+
 export async function renderCurrentWork(target: HTMLElement): Promise<void> {
   target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回当前工作…'));
   const [health, projects, projection] = await Promise.all([
@@ -1166,9 +1189,10 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
   ]);
   const probes = await Promise.all(projects.projects.slice(0, 8).map(async (p) => ({
     pid: p.id,
-    res: await apiOrEmpty<TaskListResponse>(`/projects/${p.id}/tasks`,
-      { tasks: [], next_cursor: null } as TaskListResponse),
+    ...await readProjectTasks(p.id),
   })));
+  // 每个项目的任务读回都自带提示；这里把它们并成一行，与其余三处读回同口径上屏。
+  const taskNotices = probes.map((p) => p.notice).filter(Boolean);
   const tasksMissing = probes.filter((p) => shapeFieldMissing(p.res, 'tasks')).length;
   const openRows = probes.flatMap((p) => (p.res.tasks ?? [])
     .filter((task) => taskTriage(task.attempt.state) === 'in_flight')
@@ -1192,6 +1216,7 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
 
   target.replaceChildren(
     ...shapeNoticeRows(health, projects, projection),
+    ...(taskNotices.length ? [el('p', { class: 'error' }, taskNotices.join('；'))] : []),
     el('div', { class: 'page-head' },
       el('div', {},
         el('h2', {}, '当前工作'),
@@ -1242,8 +1267,7 @@ export async function renderExecutions(target: HTMLElement): Promise<void> {
   const projects = await apiOrEmpty<ProjectListView>('/projects', OFFLINE.projects);
   const probes = await Promise.all(projects.projects.slice(0, 8).map(async (project) => ({
     project,
-    res: await apiOrEmpty<TaskListResponse>(`/projects/${project.id}/tasks`,
-      { tasks: [], next_cursor: null } as TaskListResponse),
+    ...await readProjectTasks(project.id),
   })));
   const missing = probes.filter((p) => shapeFieldMissing(p.res, 'tasks')).length;
   const rows = probes.flatMap((p) => (p.res.tasks ?? []).map((task) => ({ project: p.project, task })));

@@ -2516,38 +2516,18 @@ const OFFLINE = {
   }
 };
 const ROUTE_VIEWS = [
+  // ---- 总览：现在在发生什么 ----
   { hash: "#/dashboard", view: "dashboard", label: "总览", entry: "总览" },
   // 04#L2：WORK 侧「总览/当前工作」。与 dashboard 分开是因为两者读的不是一件事：
   // dashboard 是设计侧的项目/设计系统台账，这一屏是统一内核的执行投影（in_flight 行、
   // 客户端活动、用量估价），页面只读、不写。
   { hash: "#/current-work", view: "current-work", label: "当前工作", entry: "总览" },
-  // 04#L11：任务/执行记录。只读，不改写状态；取消/重试仍在任务交接页发起。
-  { hash: "#/executions", view: "executions", label: "执行记录", entry: "任务" },
   { hash: "#/projects", view: "projects", label: "项目", entry: "总览" },
-  { hash: "#/handoffs", view: "handoffs", label: "任务交接", entry: "任务" },
-  // 设计辅助：拿到一个目标、看清它、找到参考与方法。
-  { hash: "", view: "workbench", label: "工作台", entry: "知识" },
-  // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
-  // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
-  { hash: "#/assistant", view: "assistant", label: "设计辅助", entry: "知识" },
-  { hash: "#/intake", view: "intake", label: "输入与目标", entry: "知识" },
-  { hash: "#/analysis", view: "analysis", label: "分析与方案", entry: "知识" },
-  { hash: "#/prompts", view: "prompt-intelligence", label: "提示词工程", entry: "知识" },
-  { hash: "#/research", view: "research", label: "研究洞察", entry: "知识" },
+  // ---- 工具：用什么做 ----
   { hash: "#/capabilities", view: "capabilities", label: "能力目录", entry: "工具" },
   { hash: "#/domains", view: "design-domains", label: "设计领域", entry: "工具" },
   { hash: "#/brand-systems", view: "brand-systems", label: "品牌系统", entry: "工具" },
   { hash: "#/tools", view: "creative-tools", label: "创作工具", entry: "工具" },
-  // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
-  { hash: "#/knowledge", view: "knowledge", label: "知识与提示词库", entry: "知识" },
-  // 我的方案：从项目到交付与证据，找回工作也在这里。
-  { hash: "#/plan", view: "plan", label: "目标生成包", entry: "任务" },
-  { hash: "#/records", view: "records", label: "制作记录与待继续", entry: "任务" },
-  { hash: "#/deliverables", view: "deliverables", label: "交付中心", entry: "任务" },
-  { hash: "#/evidence", view: "evidence", label: "证据系统", entry: "知识" },
-  { hash: "#/preflight", view: "preflight-qa", label: "预检 / QA", entry: "任务" },
-  // 设置与诊断：只收模型服务、目标工具档案、导入更新、备份与诊断。
-  { hash: "#/settings", view: "settings", label: "系统设置", entry: "设置" },
   // 模型候选的唯一可读回来源是 GET /api/capabilities 里 kind='model' 的那批记录（其
   // sources.radar 指向 domains/design/design_lab/resources/repo/design-lab/readiness/model-radar.json）。这里不加任何模型名或族名：
   // 手抄一份雷达就是这个仓库反复gate掉的第二台账。
@@ -2559,6 +2539,30 @@ const ROUTE_VIEWS = [
   // owner 2026-10-28「取消冻结的自动化任务」「前端也同步上去自动化的菜单导航等」。次级入口，
   // 不加进画板钉住的那三个日常项；屏上只有读回，没有任何启动动作。
   { hash: "#/automation", view: "automation-connectors", label: "自动化连接器", entry: "工具" },
+  // ---- 任务：做出来的东西在哪 ----
+  // 04#L11：任务/执行记录。只读，不改写状态；取消/重试仍在任务交接页发起。
+  { hash: "#/executions", view: "executions", label: "执行记录", entry: "任务" },
+  { hash: "#/handoffs", view: "handoffs", label: "任务交接", entry: "任务" },
+  // 我的方案：从项目到交付与证据，找回工作也在这里。
+  { hash: "#/plan", view: "plan", label: "目标生成包", entry: "任务" },
+  { hash: "#/records", view: "records", label: "制作记录与待继续", entry: "任务" },
+  { hash: "#/deliverables", view: "deliverables", label: "交付中心", entry: "任务" },
+  { hash: "#/preflight", view: "preflight-qa", label: "预检 / QA", entry: "任务" },
+  // ---- 知识：怎么想、依据是什么 ----
+  // 设计辅助：拿到一个目标、看清它、找到参考与方法。
+  { hash: "", view: "workbench", label: "工作台", entry: "知识" },
+  // DL-KB-08：日常入口本身。初始屏只露需求、参考附件与输出类型；结果是服务里的一条方案记录，
+  // 四态（已保存／方案已提供／用户选用／外部未验证）由读回计算，页面不替服务下结论。
+  { hash: "#/assistant", view: "assistant", label: "设计辅助", entry: "知识" },
+  { hash: "#/intake", view: "intake", label: "输入与目标", entry: "知识" },
+  { hash: "#/analysis", view: "analysis", label: "分析与方案", entry: "知识" },
+  { hash: "#/prompts", view: "prompt-intelligence", label: "提示词工程", entry: "知识" },
+  { hash: "#/research", view: "research", label: "研究洞察", entry: "知识" },
+  // 知识与提示词库：搜索是这一屏的主视觉，条目在服务里真实写入、修订与读回。
+  { hash: "#/knowledge", view: "knowledge", label: "知识与提示词库", entry: "知识" },
+  { hash: "#/evidence", view: "evidence", label: "证据系统", entry: "知识" },
+  // ---- 设置与诊断：只收模型服务、目标工具档案、导入更新、备份与诊断。 ----
+  { hash: "#/settings", view: "settings", label: "系统设置", entry: "设置" },
   { hash: "#/collaboration", view: "collaboration", label: "团队协作", entry: "设置" },
   { hash: "#/states", view: "ui-states", label: "界面状态", entry: "设置" },
   { hash: "#/components", view: "ui-components", label: "组件规范", entry: "设置" }
@@ -3425,6 +3429,13 @@ const EMPTY_PROJECTION = {
   client_activity: { scope: "", clients: [] },
   usage_pricing: { scope: "", models: [] }
 };
+async function readProjectTasks(projectId) {
+  const tasks2 = await apiOrEmpty(
+    `/projects/${projectId}/tasks`,
+    { tasks: [], next_cursor: null }
+  );
+  return { res: tasks2, notice: shapeNotice(tasks2) };
+}
 async function renderCurrentWork(target) {
   target.replaceChildren(el("p", { class: "view-loading" }, "正在读回当前工作…"));
   const [health, projects2, projection] = await Promise.all([
@@ -3434,11 +3445,9 @@ async function renderCurrentWork(target) {
   ]);
   const probes = await Promise.all(projects2.projects.slice(0, 8).map(async (p) => ({
     pid: p.id,
-    res: await apiOrEmpty(
-      `/projects/${p.id}/tasks`,
-      { tasks: [], next_cursor: null }
-    )
+    ...await readProjectTasks(p.id)
   })));
+  const taskNotices = probes.map((p) => p.notice).filter(Boolean);
   const tasksMissing = probes.filter((p) => shapeFieldMissing(p.res, "tasks")).length;
   const openRows = probes.flatMap((p) => (p.res.tasks ?? []).filter((task) => taskTriage(task.attempt.state) === "in_flight").map((task) => ({ pid: p.pid, task })));
   const clientsMissing = shapeFieldMissing(projection, "client_activity");
@@ -3451,6 +3460,7 @@ async function renderCurrentWork(target) {
   const openHeading = !probes.length ? "进行中的任务（台账无项目可读）" : tasksMissing === 0 ? `进行中的任务（${openRows.length}）` : `进行中的任务（未读回 ${tasksMissing}/${probes.length} 项目）`;
   target.replaceChildren(
     ...shapeNoticeRows(health, projects2, projection),
+    ...taskNotices.length ? [el("p", { class: "error" }, taskNotices.join("；"))] : [],
     el(
       "div",
       { class: "page-head" },
@@ -3526,10 +3536,7 @@ async function renderExecutions(target) {
   const projects2 = await apiOrEmpty("/projects", OFFLINE.projects);
   const probes = await Promise.all(projects2.projects.slice(0, 8).map(async (project2) => ({
     project: project2,
-    res: await apiOrEmpty(
-      `/projects/${project2.id}/tasks`,
-      { tasks: [], next_cursor: null }
-    )
+    ...await readProjectTasks(project2.id)
   })));
   const missing = probes.filter((p) => shapeFieldMissing(p.res, "tasks")).length;
   const rows = probes.flatMap((p) => (p.res.tasks ?? []).map((task) => ({ project: p.project, task })));
