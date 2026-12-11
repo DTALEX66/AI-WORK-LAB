@@ -19,6 +19,7 @@ jobs:
         shell: pwsh
         working-directory: awl
     env:
+      AWL_W41: 'e6b9929d1a05a98f2cd4a1657f2fcd3c44939ef8'
       AWL_W4: 'ea572da0c1e4be228fe4737eaaa8e1e55bd49f6e'
       AWL_W31: 'b9e6256530db7cd61eb360a34b36193ca118f721'
       AWL_W3: 'c2dc03230bd113b1d920ba61bdc31da94583b6e6'
@@ -51,7 +52,7 @@ jobs:
           $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
           $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
           $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W4 -or (git rev-parse "$($env:AWL_W4)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W41 -or (git rev-parse "$($env:AWL_W41)^") -cne $env:AWL_W4 -or (git rev-parse "$($env:AWL_W4)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
           $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
           if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
           $productDelta = @(git diff --name-only $diagnostic $shutdownProduct)
@@ -62,7 +63,9 @@ jobs:
           if ($bindingChanged.Count -ne 1 -or $bindingChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W3.1 delta' }
           $cmdChanged = @(git diff --name-only $env:AWL_W31 $env:AWL_W4)
           if ($cmdChanged.Count -ne 1 -or $cmdChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W4 delta' }
-          $changed = @(git diff --name-only $env:AWL_W4 $env:GITHUB_SHA)
+          $w41Changed = @(git diff --name-only $env:AWL_W4 $env:AWL_W41)
+          if ($w41Changed.Count -ne 1 -or $w41Changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W4.1 delta' }
+          $changed = @(git diff --name-only $env:AWL_W41 $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
           if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
@@ -576,6 +579,36 @@ jobs:
                   require(not any(c in str(path) for c in '"%!^&|<>()\r\n'),"unexpected command path metacharacter")
               return f'"{cmd}" /d /v:off /s /c ""{batch}" --no-browser --workspace "{workspace}""'
 
+          def probe_loopback_port(port, deadline=8.0):
+              import errno
+              import socket
+              from threading import Thread
+              evidence=[]
+              def connect():
+                  try:
+                      with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+                          probe.setblocking(True)
+                          probe.connect(("127.0.0.1",port))
+                  except OSError as exc:
+                      code=getattr(exc,"winerror",None) or exc.errno or 0
+                      refused=(10061 if os.name=="nt" else errno.ECONNREFUSED)
+                      evidence.append(("REFUSED" if code==refused else "OTHER",code))
+                  else:
+                      evidence.append(("LISTENING",0))
+              thread=Thread(target=connect,daemon=True)
+              thread.start()
+              thread.join(deadline)
+              return evidence[0] if evidence and not thread.is_alive() else ("TIMEOUT",0)
+
+          def qualify_port_probe():
+              import socket
+              with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as control:
+                  control.bind(("127.0.0.1",0))
+                  port=control.getsockname()[1]
+                  require(probe_loopback_port(port)[0]=="REFUSED","bound idle control did not give native connection refusal")
+                  control.listen(1)
+                  require(probe_loopback_port(port)==("LISTENING",0),"live control was not detected as listening")
+
           def run_launcher_cycles(root, exe, temp, env):
               global _PHASE
               work=(temp/"CMD Workspace 测试 空格").resolve();work.mkdir()
@@ -586,6 +619,8 @@ jobs:
               fetch=build_opener(ProxyHandler({}))
               rows=[]
               project_id=None
+              _PHASE="CMD_PORT_CONTROL"
+              qualify_port_probe()
               for cycle in range(2):
                   _PHASE="CMD_START"
                   log=temp/f"cmd-{cycle}.log"
@@ -643,12 +678,8 @@ jobs:
                           status=exit_kind(proc.wait(timeout=14))
                       except subprocess.TimeoutExpired:
                           status="TIMEOUT"
-                      import socket
-                      with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
-                          sock.settimeout(2)
-                          port=sock.connect_ex(("127.0.0.1",info["port"]))
-                      port_status="REFUSED" if port==10061 else "LISTENING" if port==0 else "OTHER"
-                      print(f"AWL_CMD_EXIT cycle={cycle} cmd={status} wrapper={observed['wrapper']} backend={observed['backend']} port={port_status}",flush=True)
+                      port_status,port_code=probe_loopback_port(info["port"])
+                      print(f"AWL_CMD_EXIT cycle={cycle} cmd={status} wrapper={observed['wrapper']} backend={observed['backend']} port={port_status} code={port_code}",flush=True)
                       require(status=="ZERO","actual cmd.exe did not exit with status zero")
                       require(observed["wrapper"]=="ZERO" and observed["backend"]=="ZERO","owned Python child did not exit normally")
                       _PHASE="CMD_PORT_CLOSED"
@@ -808,8 +839,8 @@ jobs:
           $env:TMP = $env:TEMP
           & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
           if ($LASTEXITCODE -ne 0) {
-            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|CMD_START|CMD_LISTENER|CMD_DATA|CMD_STOP|CMD_CHILD_RECEIPT|CMD_WAIT_EXIT|CMD_PORT_CLOSED|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
-            $status = '^AWL_CMD_EXIT cycle=[01] cmd=(ZERO|CTRL_C_EXIT|NONZERO|TIMEOUT) wrapper=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) backend=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) port=(REFUSED|LISTENING|OTHER)$'
+            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|CMD_START|CMD_LISTENER|CMD_DATA|CMD_STOP|CMD_CHILD_RECEIPT|CMD_WAIT_EXIT|CMD_PORT_CONTROL|CMD_PORT_CLOSED|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $status = '^AWL_CMD_EXIT cycle=[01] cmd=(ZERO|CTRL_C_EXIT|NONZERO|TIMEOUT) wrapper=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) backend=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) port=(REFUSED|LISTENING|OTHER|TIMEOUT) code=[0-9]{1,6}$'
             @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $status }) | Select-Object -Last 2 | Write-Output
             $safe = @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $allowed })
             if ($safe.Count -eq 1) { Write-Output $safe[0] } else { Write-Output 'AWL_NATIVE_DIAG phase=PROCESS_START kind=NO_SINGLE_DIAGNOSTIC' }
