@@ -19,6 +19,7 @@ jobs:
         shell: pwsh
         working-directory: awl
     env:
+      AWL_W6: '59a4c86c854252fe2c2ba3f57fbf8b01dd041a2a'
       AWL_W5: '51043412a06f3be6debda9dc0ae6c8a5def99400'
       SOURCE_DATE_EPOCH: '1796947200'
       AWL_W42: '77c4fbd80d716e794975183e514a4972233d6388'
@@ -55,7 +56,7 @@ jobs:
           $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
           $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
           $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W5 -or (git rev-parse "$($env:AWL_W5)^") -cne $env:AWL_W42 -or (git rev-parse "$($env:AWL_W42)^") -cne $env:AWL_W41 -or (git rev-parse "$($env:AWL_W41)^") -cne $env:AWL_W4 -or (git rev-parse "$($env:AWL_W4)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W6 -or (git rev-parse "$($env:AWL_W6)^") -cne $env:AWL_W5 -or (git rev-parse "$($env:AWL_W5)^") -cne $env:AWL_W42 -or (git rev-parse "$($env:AWL_W42)^") -cne $env:AWL_W41 -or (git rev-parse "$($env:AWL_W41)^") -cne $env:AWL_W4 -or (git rev-parse "$($env:AWL_W4)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
           $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
           if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
           $productDelta = @(git diff --name-only $diagnostic $shutdownProduct)
@@ -72,7 +73,9 @@ jobs:
           if ($w42Changed.Count -ne 1 -or $w42Changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W4.2 delta' }
           $w5Changed = @(git diff --name-only $env:AWL_W42 $env:AWL_W5)
           if ($w5Changed.Count -ne 1 -or $w5Changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W5 delta' }
-          $changed = @(git diff --name-only $env:AWL_W5 $env:GITHUB_SHA)
+          $w6Changed = @(git diff --name-only $env:AWL_W5 $env:AWL_W6)
+          if ($w6Changed.Count -ne 1 -or $w6Changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W6 delta' }
+          $changed = @(git diff --name-only $env:AWL_W6 $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
           if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
@@ -331,7 +334,10 @@ jobs:
               if not ok:raise ValueError(message)
           def pe_x64(data):
               return data[:2]==b'MZ' and len(data)>64 and (lambda at:at+6<len(data) and data[at:at+6]==b'PE\0\0\x64\x86')(struct.unpack_from('<I',data,0x3c)[0])
-          def pull(archive,dest,*,wheel=False):
+          def pull(archive,dest,*,wheel=False,product_metadata=False):
+              normalized={}
+              metadata={"METADATA","WHEEL","entry_points.txt","top_level.txt"}
+              require(not product_metadata or wheel,"product metadata requires a verified wheel")
               with zipfile.ZipFile(archive) as z:
                   infos=[m for m in z.infolist() if not m.is_dir()]
                   require(len(infos)<25000 and sum(m.file_size for m in infos)<150*1024*1024,'archive budget')
@@ -343,6 +349,8 @@ jobs:
                       rows=list(csv.reader(io.StringIO(z.read(records[0]).decode('utf-8'))))
                       by_name={n:(h,size) for n,h,size in rows}
                       require(set(by_name)==set(names) and len(by_name)==len(rows),'wheel RECORD set mismatch')
+                      if product_metadata:
+                          require(by_name[records[0]]==('',''),'product RECORD must not claim its own digest')
                   seen=set()
                   for name,m in names.items():
                       key=name.casefold()
@@ -354,10 +362,34 @@ jobs:
                       if wheel and name!=records[0]:
                           h,size=by_name[name];expected=base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')
                           require(h=='sha256='+expected and size==str(len(data)),f'wheel RECORD mismatch {name}')
+                      if product_metadata:
+                          if name==records[0]:continue
+                          parent=str(PurePosixPath(records[0]).parent)
+                          if str(path.parent)==parent and path.name in metadata:
+                              decoded=data.decode('utf-8')
+                              require('\r' not in decoded.replace('\r\n',''),'unexpected product metadata line endings')
+                              data=decoded.replace('\r\n','\n').encode('utf-8')
+                          normalized[name]=(hashlib.sha256(data).digest(),len(data))
                       if (path.suffix.lower() in ('.pyd','.dll','.exe')):require(pe_x64(data),f'not Windows x64 PE: {name}')
                       target=dest.joinpath(*path.parts)
                       require(not target.exists(),f'dest file collision {target.name}')
                       target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+              if product_metadata:
+                  record=records[0]
+                  require(set(normalized)|{record}==set(names),"canonical member set mismatch")
+                  text=io.StringIO(newline="")
+                  writer=csv.writer(text,lineterminator="\n")
+                  for name in sorted(names):
+                      if name==record:writer.writerow((name,"",""));continue
+                      digest,size=normalized[name]
+                      writer.writerow((name,"sha256="+base64.urlsafe_b64encode(digest).decode("ascii").rstrip("="),str(size)))
+                  record_bytes=text.getvalue().encode("utf-8")
+                  target=dest.joinpath(*PurePosixPath(record).parts)
+                  require(not target.exists(),"canonical RECORD would overwrite a file")
+                  target.write_bytes(record_bytes)
+                  normalized[record]=(hashlib.sha256(record_bytes).digest(),len(record_bytes))
+                  index={name:normalized[name][0].hex() for name in sorted(normalized)}
+                  return hashlib.sha256(json.dumps(index,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()
           def main():
               ap=argparse.ArgumentParser()
               ap.add_argument('--inputs',type=Path,required=True,help='folder containing inputs.json, official ZIP, and wheelhouse')
@@ -370,10 +402,13 @@ jobs:
               require(sha(archive)==data['cpython']['sha256'],'CPython digest differs')
               pull(archive,runtime)
               folders=[]
-              for name,digest,origin in data['wheels']:
+              for index,(name,digest,origin) in enumerate(data['wheels']):
                   p=source/'wheelhouse'/name
                   require(p.suffix=='.whl' and sha(p)==digest and name.endswith(('-py3-none-any.whl','-cp313-cp313-win_amd64.whl')),'wheel pin/platform differs')
-                  pull(p,runtime/'site-packages',wheel=True); folders.append(name)
+                  require((index==0)==name.startswith('ai_work_lab-'),'product wheel boundary mismatch')
+                  payload=pull(p,runtime/'site-packages',wheel=True,product_metadata=index==0)
+                  if index==0:product={"file":name,"canonical_member_tree_sha256":payload,"metadata_encoding":"UTF8_LF","record":"REBUILT_FROM_VERIFIED_PAYLOAD"}
+                  folders.append(name)
               pth=runtime/'python313._pth'
               require(pth.read_text().splitlines()[:2]==['python313.zip','.'],'unexpected vendor search configuration')
               pth.write_bytes(b'python313.zip\r\n.\r\nsite-packages\r\n')
@@ -383,8 +418,11 @@ jobs:
               src=Path(__file__).with_name('launch.py')
               (out/'launch.py').write_bytes((src.read_text(encoding='utf-8-sig').rstrip('\n')+'\n').encode('utf-8'))
               (out/'Start AI-WORK-LAB.cmd').write_bytes(b'@echo off\r\nsetlocal\r\n"%~dp0runtime\\python.exe" -B "%~dp0launch.py" %*\r\nif errorlevel 1 (\r\n  echo AI-WORK-LAB could not start. Read the error above.\r\n  pause\r\n  exit /b 1\r\n)\r\n')
-              members={p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob('*')) if p.is_file()}
-              (out/'assembly-manifest.json').write_bytes((json.dumps({'target':'CPython 3.13.17 Windows amd64','state':'STATIC_ASSEMBLY_ONLY_WIN_START_NOT_RUN','inputs':data,'wheels':folders,'member_sha256':members},indent=2)+'\n').encode('utf-8'))
+              members={p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob('*'),key=lambda p:p.relative_to(out).as_posix()) if p.is_file()}
+              # Raw product wheel SHA remains in the official build receipt. The
+              # portable manifest binds the verified expanded payload, not the raw wheel wrapper.
+              portable_inputs=dict(data,wheels=data["wheels"][1:],product_wheel=product)
+              (out/'assembly-manifest.json').write_bytes((json.dumps({'target':'CPython 3.13.17 Windows amd64','state':'STATIC_ASSEMBLY_ONLY_WIN_START_NOT_RUN','inputs':portable_inputs,'wheels':folders,'member_sha256':members},indent=2)+'\n').encode('utf-8'))
               print(json.dumps({'member_count':len(members),'wheel_count':len(folders),'output':str(out),'qualification':'ARCHIVE_AND_DEPENDENCY_FILES_PREFLIGHT_ONLY'}))
           if __name__=='__main__':main()
           '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'assemble.py') -Encoding utf8NoBOM
