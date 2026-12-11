@@ -46,6 +46,34 @@
 串行跑重量级套件：并发的全量运行会因为 CPU、端口与 IO 争用造出**假红**，
 不能拿它判定任何东西。
 
+## 新检出复验
+
+从项目根目录运行下列命令，用已有的 Python 3.11 或更高版本。先记下实际提交和工作树。不需要旧来源仓、固定盘符或历史运行目录。
+
+```bash
+git rev-parse HEAD
+git status --porcelain=v1
+python -B -X utf8 scripts/check_project_current.py --check
+python -B -X utf8 scripts/build_blocker_register.py --check
+python -B -X utf8 scripts/build_deferral_register.py --check
+```
+
+在可写的隔离检出中补做验收对账和启动探针。验收对账即使带 `--check` 也会在 `.project-local/` 写报告。启动探针固定用仓库内的 `.venv` 解释器，初始化隔离检出里的 `workspace/`，临时监听本机 8765；不要与另一个启动探针同时跑。新检出需要先备好 `.venv` 及 `pyproject.toml` 声明的依赖。空虚拟环境不能启动后端；可复用已准备的解释器/离线依赖，不自动下载。
+
+```bash
+python -B -X utf8 scripts/build_task_acceptance_register.py --check
+python -B -X utf8 scripts/boot_probe.py
+```
+
+按本次改动面补测，不把入口检查当正式交付：
+
+| 要验证 | 现行入口和证据边界 |
+|---|---|
+| 完整源码回归 | 环境已具备 pytest 时，运行 `python -B -m pytest tests/unified tests/legacy -q -p no:cacheprovider`。保留本次退出码与受测提交；无本次收据就保持待验。 |
+| 工作台构建 | `python -B scripts/check_workbench_bundle_drift.py`；`NODE_ABSENT` 或 `VITE_ABSENT` 表示未进入构建，不是产物漂移，也不是通过。 |
+| 离线安装 | 用本机已有构建工具运行 `python -B scripts/build_offline_install.py --run-id local-review`，再运行 `python -B scripts/verify_isolated_install.py --run-dir .project-local/build/local-review`。每次用一个新编号，核对本次目标提交、包摘要与实际安装收据。检查本次报告时显式使用 `build_isolated_install_verdict.py --check --report <本次报告路径>`；不用文件修改时间挑报告。无对应报告不能判通过。 |
+| 历史迁移和正式收据 | `python -B scripts/migrate_sources.py --plan` 在旧来源缺席时会报告 `SOURCE_REPO_ABSENT`，不等于工程无法启动，也不等于迁移已复验。[机器审计状态](docs/AUDIT-STATE.json) 绑定已测提交；历史 R2 的盘符、退役登记和本机收据不作为新检出步骤。 |
+
 ## 提交信息
 
 一次提交只做一件逻辑上的事，第一行说"为什么"，中文书写。

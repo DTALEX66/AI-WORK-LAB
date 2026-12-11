@@ -10,7 +10,7 @@
 现值比对，对不上即为红。
 
 - 本地工作台的设计任务人工交接已接通。两版原件、退回、测试签字与服务重启的验证范围见 `docs/CODEX-AUDIT-ENTRY.md` §15.70，使用入口见 `README.md`。完整融合首页及真人专业签字仍待验收。
-- 最近正式全量核验：Windows 修复提交的收据、登记与干净树终端审计见 `docs/CODEX-AUDIT-ENTRY.md` §15.69。这张收据覆盖上批后端。当前业务验收阻断以 `config/blocker-register.json` 为准。
+- **已绑定的全量工程收据**见下方「依托提交」、[审计 §15.142](docs/CODEX-AUDIT-ENTRY.md#15142-新提交的工程收据与重绑) 与 [机器审计状态](docs/AUDIT-STATE.json)。收据仅覆盖所绑定的提交；先用 `git rev-parse HEAD` 核对本次目标，不把历史绿灯当当前候选的复跑。
 - 历史核验：云端审计后端批和第六批续（分支 `audit/backend-closure-20261103`）的本地读数以**逐条记录**为准，
   不在这里用"全绿"一句话盖过去：收据的 `passed/failed/deselected` 看下面「- 依托提交：」那一行（派生，
   不手抄），16 条判据的 verdict 与逐条 rc 看 `docs/CODEX-AUDIT-ENTRY.md` §15.53（六块读数由
@@ -60,8 +60,8 @@ blocker_items = 6
 capability_families = 30
 capability_implemented_verified = 18
 capability_partial = 12
-crlf_tracked_files = 99
-lf_tracked_files = 535
+crlf_tracked_files = 102
+lf_tracked_files = 532
 route_endpoints = 166
 spdx_claimed_files = 241
 spdx_malformed_lines = 0
@@ -95,8 +95,8 @@ AIWORKLAB 已在两个来源仓移走后通过启动探针。应用、工作台�
 | 能力验证状态 | `IMPLEMENTED_VERIFIED` 与 `PARTIAL` 并存，PARTIAL 每条都写明缺什么 | `migration/capability-family-register.csv` |
 | 验收子句 | `CONFIRMED / PARTIAL / BLOCKED_BY_BOUNDARY / DEFERRED_P3` 分列，不合并计成"通过" | `migration/task-acceptance.csv` |
 | 来源裁决 | 直接裁决队列已清空，已登记的来源缺口按各自去向处理 | `config/unregistered-adjudications.json` |
-| 阻断项 | `L10#0` 已按来源登记确认，本机权限残留仍阻断批次验收 | `config/blocker-register.json`、`migration/task-acceptance.csv` |
-| 界面（STITCH 前端） | 未做：本批只做本地后端 | `migration/ui-entry-disposition.csv` |
+| 阻断项 | 当前阻断与已披露的缺口按现行阻断登记区分；此前的本机 ACL 残留已退役，见[审计 §15.141](docs/CODEX-AUDIT-ENTRY.md#15141-本机-acl-残留的授权恢复与闭环)。这不是对当前候选的全量验收或对真实宿主的放行。 | [阻断登记](config/blocker-register.json)、[本机事件现况与处置](config/operational-blockers.json)、[验收子句](migration/task-acceptance.csv) |
+| 界面与联调 | 仓库已有本地工作台，可进入设计与维护的任务交接；旧界面能力去向看登记，不将工作台存在当成 STITCH 融合界面已交付。 | [工作台入口](README.md#打开任务交接工作台)、[旧界面去向](migration/ui-entry-disposition.csv) |
 | 真实宿主写入 / 模型推理 / 真实私有数据迁移 / 真人专业验收 | `NOT_RUN`，按边界如实记录 | `docs/CODEX-AUDIT-ENTRY.md` §5、`migration/deferral-register.json` |
 | 系统级出站隔离 | 未证明（无防火墙/沙箱配置；云端会话模型上下文可离开本机这一限制仍成立） | `INTEGRATION_POLICY.md` §2 |
 | workbench bundle | 离线可重建，产物已重新被 Git 跟踪；`scripts/check_workbench_bundle_drift.py` 能赋的具名判定、数量与覆盖关系由 `scripts/check_project_current.py` 从工具源码与 `scripts/falsify_workbench_bundle_gate.py::VERDICT_CASES` 现算（派生块 `workbench_verdict_count` / `workbench_verdict_cases`，逐名名单见 §二 表后的 fenced 块），入口名单、工具字面量、覆盖集三者双向比对，多一个名字、少一个 case 或散文里再抄一个数量都红；`test_v33` 另守工具与声明集这一对。新增的 `SANDBOX_CLEANUP_REFUSED` 是"真实构建 + 受控注入的清理拒绝"，只证明拒绝分支可达、输出被保留，不冒充真实系统故障发生，也不冒充真实构建验收（后者是 `test_v36` 的真构建） | `tests/unified/test_v33_workbench_bundle_truth.py`、`tests/unified/test_v36_workbench_bundle_rebuild.py`、`scripts/falsify_workbench_bundle_gate.py`、`scripts/check_project_current.py` |
@@ -142,7 +142,7 @@ AIWORKLAB 已在两个来源仓移走后通过启动探针。应用、工作台�
 
 ## 五、下一步
 
-1. **独立交付核验。** 与两个原仓的切割已完成。应用启动、工作台重建、安装包、项目内索引及冻结候选完整回归的复验证据见审计 §15.111–§15.124。清理后的正式候选以 Git 当前状态和对应的全量收据核对。
-2. **完成正式验收。** 按 §三 核验候选字节、工作台离线重建、完整测试套件及终端审计，随后同步唯一登记。历轮取证方法与结果见审计 §15.53、§15.57、§15.69。
+1. **独立交付核验。** 与两个原仓的切割已完成。应用启动、工作台重建、安装包、项目内索引及冻结候选完整回归的复验证据见审计 §15.111–§15.124。当前目标先用 Git 核实；已绑定的工程收据见[审计 §15.142](docs/CODEX-AUDIT-ENTRY.md#15142-新提交的工程收据与重绑)，不替代新候选的实测。
+2. **完成正式验收。** 按 §三 核验候选字节、工作台离线重建、完整测试套件及终端审计，随后同步唯一登记。历轮取证方法与结果见[审计记录](docs/CODEX-AUDIT-ENTRY.md)，区分工程回归、业务就绪、真实宿主与真人签字。
 3. **处理仍登记的验收阻断。** 以 `config/blocker-register.json` 为入口，按 `config/operational-blockers.json` 核验本机阻断。产品试用、真实宿主或模型联调以及专业签字的范围见 §二。
 4. **交付到项目仓库。** 按 `INTEGRATION_POLICY.md` 核对当批授权和交付边界，再同步确认过的版本。提交、远端状态和历史证据以 Git 与审计登记为准。

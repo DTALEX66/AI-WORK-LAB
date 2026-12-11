@@ -1,5 +1,7 @@
 # AI-WORK-LAB 本地后端融合 — Codex 独立审计入口
 
+> **历史审计记录。** 下方 R2 及后续各轮保留当时的状态、路径和命令；它们不是当前检出的验收流程。新检出从 [PROJECT_CURRENT.md](../PROJECT_CURRENT.md) 核对目标，再走 [新检出复验](../CONTRIBUTING.md#新检出复验)。
+
 版本：2026-10-30 R2（QODER 审计返工轮）
 状态：**上一候选经 Codex 独立审计判 FAIL；本轮为修复后的新候选，QODER 修复自测完成，待 Codex 独立复审。**
 
