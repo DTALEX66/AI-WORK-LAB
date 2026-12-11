@@ -26,8 +26,8 @@ python scripts/check_project_current.py --check
 python -m pytest tests/unified tests/legacy -q
 ```
 
-Windows 上本仓自带解释器在 `.venv\Scripts\python.exe`；把它替换掉上面每一行的 `python` 即可，
-不要假设 `python` 在 PATH 里。
+使用 Python 3.11 或更高版本。新检出不附带本机虚拟环境；若已创建 Windows 虚拟环境，可用
+`.venv\Scripts\python.exe` 替换上面的 `python`。下面的 PowerShell 示例假定该解释器已经可用。
 
 ### 打开任务交接工作台
 
@@ -70,11 +70,11 @@ Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow
 | 想知道 | 去看 |
 |---|---|
 | 现在成立什么、还差什么 | [PROJECT_CURRENT.md](PROJECT_CURRENT.md) |
-| 能力族与验证状态 | `migration/capability-family-register.csv` |
-| 验收子句逐条结论 | `migration/task-acceptance.csv` |
-| 端点面实测 | `migration/route-surface.csv` |
-| 阻断与延期 | `config/blocker-register.json`、`migration/deferral-register.json` |
-| 逐轮实测与独立复审入口 | `docs/CODEX-AUDIT-ENTRY.md` |
+| 能力族与验证状态 | [能力族登记](migration/capability-family-register.csv) |
+| 验收子句逐条结论 | [验收登记](migration/task-acceptance.csv) |
+| 端点面实测 | [路由登记](migration/route-surface.csv) |
+| 阻断与延期 | [阻断登记](config/blocker-register.json)、[延期登记](migration/deferral-register.json) |
+| 逐轮实测及收据绑定 | [独立复审](docs/CODEX-AUDIT-ENTRY.md)、[机器审计状态](docs/AUDIT-STATE.json) |
 
 这些表由 `scripts/` 下的 `build_…` 生成器现算，数字一律现算，不手抄。
 
@@ -95,7 +95,6 @@ Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow
 | `backend/` | 融合组合根：统一信封 + 兼容面委托 | 现行代码 |
 | `packages/` | 跨域公共合同与能力内核（`contracts` / `capabilities` 等） | 现行代码 |
 | `domains/` | 两个域的现行实现：`work/`（WORK 工作循环）与 `design/`（DESIGN 设计智能，含随包资源） | 现行代码 |
-| `design-lab/` | 设计域配置、合同与安装所需资源 | 现行配置 |
 | `integrations/` | 外部工具与宿主 Adapter 的连接面 | 现行代码 |
 | `apps/` | AIWORKLAB 工作台与前端构建产物 | 现行代码 |
 | `scripts/` | 生成器、验收门、探测、隔离安装、顶层防漂移检查 | 现行代码 |
@@ -103,14 +102,14 @@ Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow
 | `tests/` | 统一面套件 `tests/unified` 与迁移来的一般回归 `tests/legacy` | 现行测试 |
 | `migration/` | 验收、能力、路由登记和退役记录 | 登记 |
 | `research/` | 迁入的研究资料与 `RESEARCH-INPUTS.json` 合同 | 登记资料 |
-| `docs/` | 审计入口、当前状态、`history/` 历史与归档区 | 文档 |
+| `docs/` | 审计入口、机器审计状态及历次独立复审 | 文档 |
 | `vendor/` | 随包第三方件 | 惰性第三方 |
 | `workspace/` | 运行期工作区（被 Git 忽略，本机数据） | 运行产物 |
 | `AI-WORK-LAB_HANDOFF_20261029/` | 项目内验收与追溯基线 | 保留生成器读取的定义和对应证据 |
 
 ## 边界（如实，不夸大）
 
-- 本轮为本地执行：不上传、不部署、不发布；系统级出站隔离**未被证明**。
+- 产品运行与验证默认本地；远程操作须按 [执行边界和当批授权](INTEGRATION_POLICY.md) 核对，不由本 README 放行。系统级出站隔离**未被证明**。
 - 真实宿主写入、模型推理、真实私有数据迁移、真人专业验收签字仍是 `NOT_RUN`，
   按 `docs/CODEX-AUDIT-ENTRY.md` §5 与 `migration/deferral-register.json` 记录，不拿合成回执冒充。
 - 命令、日志、数据库与临时夹具只落 `.project-local/`（Git 不跟踪）。

@@ -14,7 +14,7 @@ AIWORKLAB / AI-WORK-LAB 是独立的融合项目。开发、运行、索引与�
 1. [PROJECT_CURRENT.md](PROJECT_CURRENT.md) — 根入口（顶层权威只有那一份）：现在成立什么、还差什么、下一步。
 2. [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md) — 执行边界与授权沿革（含 §6 的首次上传放行）。
 3. [docs/CODEX-AUDIT-ENTRY.md](docs/CODEX-AUDIT-ENTRY.md) — 独立复审入口、逐轮实测与**收回记录**。
-4. `docs/AUDIT-STATE.json` — 哪一个提交被审过、审出什么、上传事实（机器可读）。
+4. [docs/AUDIT-STATE.json](docs/AUDIT-STATE.json) — 已绑定的受测提交和历史审计、上传观察（机器可读）。不是当前分支或当前授权；将受测提交与本次 `git rev-parse HEAD` 对照。
 5. 与任务相关的**现行寄存器**（唯一维护位置见 §3），不要凭记忆报数字。
 6. 验收与追溯生成器使用本仓 `AI-WORK-LAB_HANDOFF_20261029/` 中保留的基线定义。历史查证从上述审计入口进入。
 
@@ -26,10 +26,10 @@ AIWORKLAB / AI-WORK-LAB 是独立的融合项目。开发、运行、索引与�
 ```bash
 git rev-parse HEAD              # 当前真实 SHA 自己读，别抄文档里的数字
 git status --porcelain=v1       # 保护已有改动；发现别人的未提交内容先弄清再动
-.venv/Scripts/python.exe -B -X utf8 scripts/check_project_current.py --check
+python -B -X utf8 scripts/check_project_current.py --check
 ```
 
-`.venv/Scripts/python.exe` 是本仓可用解释器；不要假设 `python` 在 PATH 里。
+使用当前环境中的 Python 3.11+。新检出不包含虚拟环境；本机 Windows 已创建虚拟环境时，可显式改用 `.venv/Scripts/python.exe`，不假设 `python` 在 PATH。
 
 ## 3. 更新责任：一个内容只有一个维护位置
 
