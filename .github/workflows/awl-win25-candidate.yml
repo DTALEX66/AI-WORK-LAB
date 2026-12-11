@@ -1,0 +1,545 @@
+name: AWL Windows Server 2025 candidate check
+run-name: AWL Windows candidate (draft only)
+
+on:
+  push:
+    branches: ['dot/repo-normalization-20261211']
+    paths: ['.github/workflows/awl-win25-candidate.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    if: "${{ github.event.deleted == false }}"
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: awl
+    env:
+      AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
+      AWL_PRODUCT: 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
+      AWL_TREE: '5fa5b7f601fff852b5f671424f9f61f7de3d970e'
+      AWL_BUNDLE: '1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d'
+      PYTHONUTF8: '1'
+      PYTHONNOUSERSITE: '1'
+    steps:
+      - name: Check out product commit, not workflow revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: "${{ env.AWL_PRODUCT }}"
+          path: awl
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify candidate boundary and isolate paths
+        run: |
+          if ($env:AWL_PRODUCT -notmatch '^[a-f0-9]{40}$' -or $env:AWL_TREE -notmatch '^[a-f0-9]{40}$') { throw 'Product and tree pins are required' }
+          if ((git rev-parse HEAD) -cne $env:AWL_PRODUCT -or (git rev-parse 'HEAD^{tree}') -cne $env:AWL_TREE) { throw 'Wrong product checkout' }
+          if ((git rev-parse 'HEAD^') -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Workflow must be direct child of the pinned product commit' }
+          $changed = @(git diff --name-only $env:AWL_PRODUCT $env:GITHUB_SHA)
+          if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
+          $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
+          $actual = @(git diff --name-only $env:AWL_BASE $env:AWL_PRODUCT)
+          if ($actual.Count -ne 5 -or (Compare-Object $expected $actual)) { throw 'Unexpected product files' }
+          if ((Get-FileHash 'apps/workbench/build/main.js' -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:AWL_BUNDLE) { throw 'Workbench bundle not the expected candidate' }
+          if (git status --porcelain=v1 --untracked-files=normal) { throw 'Checkout not clean' }
+          $t = Join-Path $env:RUNNER_TEMP 'awl'
+          New-Item -ItemType Directory -Path $t -ErrorAction Stop | Out-Null
+          "AWL_TEMP=$t" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "WORKFLOW_SHA=$env:GITHUB_SHA PRODUCT_SHA=$env:AWL_PRODUCT PRODUCT_TREE=$env:AWL_TREE IMAGE=$env:ImageOS/$env:ImageVersion"
+
+      - name: Select Windows x64 build Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+
+      - name: Stage pinned public inputs and isolated build prerequisites
+        id: prepare
+        run: |
+          @'
+          {
+            "portable": {
+              "cpython": {
+                "file": "python-3.13.17-embed-amd64.zip",
+                "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+                "source": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+                "digest_authority": "official sigstore bundle messageDigest bytes, not complete signature/trust-chain verification"
+              },
+              "wheels": [
+                [
+                  "attrs-26.1.0-py3-none-any.whl",
+                  "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+                  "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl"
+                ],
+                [
+                  "jsonschema-4.26.0-py3-none-any.whl",
+                  "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+                  "https://files.pythonhosted.org/packages/69/90/f63fb5873511e014207a475e2bb4e8b2e570d655b00ac19a9a0ca0a385ee/jsonschema-4.26.0-py3-none-any.whl"
+                ],
+                [
+                  "jsonschema_specifications-2025.9.1-py3-none-any.whl",
+                  "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+                  "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl"
+                ],
+                [
+                  "pillow-13.0.0-cp313-cp313-win_amd64.whl",
+                  "9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42",
+                  "https://files.pythonhosted.org/packages/d7/ed/1b16fb66a37e1b9e41370b93b2c614c7da761a5b2a41dc333f7af4639962/pillow-13.0.0-cp313-cp313-win_amd64.whl"
+                ],
+                [
+                  "pyyaml-6.0.3-cp313-cp313-win_amd64.whl",
+                  "79005a0d97d5ddabfeeea4cf676af11e647e41d81c9a7722a193022accdb6b7c",
+                  "https://files.pythonhosted.org/packages/97/c9/39d5b874e8b28845e4ec2202b5da735d0199dbe5b8fb85f91398814a9a46/pyyaml-6.0.3-cp313-cp313-win_amd64.whl"
+                ],
+                [
+                  "referencing-0.37.0-py3-none-any.whl",
+                  "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+                  "https://files.pythonhosted.org/packages/2c/58/ca301544e1fa93ed4f80d724bf5b194f6e4b945841c5bfd555878eea9fcb/referencing-0.37.0-py3-none-any.whl"
+                ],
+                [
+                  "rpds_py-2026.6.3-cp313-cp313-win_amd64.whl",
+                  "9250a9a0a6fd4648b3f868da8d91a4c52b5811a62df58e753d50ae4454a36f80",
+                  "https://files.pythonhosted.org/packages/7b/ed/a03b09668e74e5dabbf2e211f6468e1820c0552f7b0500082da31841bf7b/rpds_py-2026.6.3-cp313-cp313-win_amd64.whl"
+                ],
+                [
+                  "typing_extensions-4.16.0-py3-none-any.whl",
+                  "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+                  "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
+                ]
+              ],
+              "source_head": "ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c",
+              "candidate_tracked_patch_sha256": "dbad5eacf73d4d980c8eb0267d41b9b2535dc69a66f3d0b49fe4a3de8f70ee1d",
+              "official_workbench_bundle_sha256": "1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d",
+              "wheel_built_in_job": true
+            },
+            "build_and_test_wheels": [
+              [
+                "setuptools-84.2.1-py3-none-any.whl",
+                "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+                "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl"
+              ],
+              [
+                "iniconfig-2.3.0-py3-none-any.whl",
+                "f631c04d2c48c52b84d0d0549c99ff3859c98df65b3101406327ecc7d53fbf12",
+                "https://files.pythonhosted.org/packages/cb/b1/3846dd7f199d53cb17f49cba7e651e9ce294d8497c8c150530ed11865bb8/iniconfig-2.3.0-py3-none-any.whl"
+              ],
+              [
+                "packaging-26.2-py3-none-any.whl",
+                "5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e",
+                "https://files.pythonhosted.org/packages/df/b2/87e62e8c3e2f4b32e5fe99e0b86d576da1312593b39f47d8ceef365e95ed/packaging-26.2-py3-none-any.whl"
+              ],
+              [
+                "pluggy-1.6.0-py3-none-any.whl",
+                "e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746",
+                "https://files.pythonhosted.org/packages/54/20/4d324d65cc6d9205fabedc306948156824eb9f0ee1633355a8f7ec5c66bf/pluggy-1.6.0-py3-none-any.whl"
+              ],
+              [
+                "pygments-2.20.0-py3-none-any.whl",
+                "81a9e26dd42fd28a23a2d169d86d7ac03b46e2f8b59ed4698fb4785f946d0176",
+                "https://files.pythonhosted.org/packages/f4/7e/a72dd26f3b0f4f2bf1dd8923c85f7ceb43172af56d63c7383eb62b332364/pygments-2.20.0-py3-none-any.whl"
+              ],
+              [
+                "pytest-9.1.1-py3-none-any.whl",
+                "37a86b45efb9a47a61a36449063e8e18d0cab3161329fc099eb21783169c4f0c",
+                "https://files.pythonhosted.org/packages/24/25/1de2678b631f5a49215c6c96fff41ba892b0a34df68d6d80292b1b48aa7f/pytest-9.1.1-py3-none-any.whl"
+              ],
+              [
+                "colorama-0.4.6-py2.py3-none-any.whl",
+                "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+                "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl"
+              ]
+            ]
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'locked.json') -Encoding utf8NoBOM
+          @'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import urllib.parse
+          import urllib.request
+
+          root = pathlib.Path(os.environ["AWL_TEMP"])
+          cfg = json.loads((root / "locked.json").read_bytes())
+          allowed = {"www.python.org", "files.pythonhosted.org"}
+
+          def guard(url):
+              u = urllib.parse.urlsplit(url)
+              if u.scheme != "https" or u.hostname not in allowed or u.username or u.password or u.port:
+                  raise ValueError("Unexpected origin for pinned public asset")
+              return url
+
+          class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, request, fp, code, msg, headers, newurl):
+                  return super().redirect_request(request, fp, code, msg, headers, guard(newurl))
+
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), RestrictedRedirect())
+
+          def fetch(url, name, digest, folder):
+              if not pathlib.PurePosixPath(name).name == name or "\\" in name or ":" in name:
+                  raise ValueError("Unexpected pinned filename")
+              if urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1] != name:
+                  raise ValueError("Pinned URL and basename disagree")
+              with opener.open(guard(url), timeout=60) as resp:
+                  guard(resp.geturl())
+                  data = resp.read(64 * 1024 * 1024 + 1)
+              if len(data) > 64 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != digest:
+                  raise RuntimeError(f"Size or SHA-256 verification failed: {name}")
+              (folder / name).write_bytes(data)
+
+          runtime = cfg["portable"]
+          fetch(runtime["cpython"]["source"], runtime["cpython"]["file"], runtime["cpython"]["sha256"], root)
+          for foldername, objects in [("wheelhouse", runtime["wheels"]), ("dev-wheels", cfg["build_and_test_wheels"])]:
+              folder = root / foldername
+              folder.mkdir()
+              for name, digest, url in objects:
+                  fetch(url, name, digest, folder)
+          print("Verified official embedded Python and all public wheel bytes by SHA-256")
+          '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'fetch.py') -Encoding utf8NoBOM
+          python -B -X utf8 -VV
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot select build interpreter' }
+          python -B -X utf8 (Join-Path $env:AWL_TEMP 'fetch.py')
+          if ($LASTEXITCODE -ne 0) { throw "Locked dependency preflight failed: $LASTEXITCODE" }
+          python -B -X utf8 -m venv (Join-Path $env:AWL_TEMP 'venv')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create isolated build interpreter' }
+          $py = Join-Path $env:AWL_TEMP 'venv/Scripts/python.exe'
+          $wheels = @(Get-ChildItem -LiteralPath (Join-Path $env:AWL_TEMP 'wheelhouse') -Filter '*.whl' -File | ForEach-Object FullName)
+          $dev = @(Get-ChildItem -LiteralPath (Join-Path $env:AWL_TEMP 'dev-wheels') -Filter '*.whl' -File | ForEach-Object FullName)
+          if ($wheels.Count -ne 8 -or $dev.Count -ne 7) { throw 'Pinned build wheel inventory differs' }
+          & $py -B -m pip --isolated --disable-pip-version-check install --no-index --no-deps --no-cache-dir @wheels @dev
+          if ($LASTEXITCODE -ne 0) { throw "Locked build dependency install failed: $LASTEXITCODE" }
+          & $py -B -m pip --isolated --disable-pip-version-check check
+          if ($LASTEXITCODE -ne 0) { throw "Build dependency graph inconsistent: $LASTEXITCODE" }
+
+      - name: Build official offline wheel
+        id: wheel
+        run: |
+          $py = Join-Path $env:AWL_TEMP 'venv/Scripts/python.exe'
+          $runDir = '.project-local/build/ci-win25-awl'
+          if (Test-Path $runDir) { throw 'Unexpected existing install run directory' }
+          & $py -B -X utf8 scripts/build_offline_install.py --run-id ci-win25-awl *> (Join-Path $env:AWL_TEMP 'build.log')
+          if ($LASTEXITCODE -ne 0) { throw "Official offline build failed: exit $LASTEXITCODE" }
+          $w = @(Get-ChildItem -LiteralPath "$runDir/dist" -Filter '*.whl' -File)
+          if ($w.Count -ne 1) { throw 'Expected one official product wheel' }
+          $wheelSha = (Get-FileHash -LiteralPath $w[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "AWL_WHEEL=$($w[0].FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "AWL_WHEEL_SHA=$wheelSha" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "PRODUCT_WHEEL_SHA=$wheelSha"
+
+      - name: Run the full official isolated verification without skip flags
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $py = Join-Path $env:AWL_TEMP 'venv/Scripts/python.exe'
+          $report = Join-Path $env:AWL_TEMP 'official.json'
+          & $py -B -X utf8 scripts/verify_isolated_install.py --run-dir .project-local/build/ci-win25-awl --workdir (Join-Path $env:AWL_TEMP 'verify') --report $report *> (Join-Path $env:AWL_TEMP 'verify.log')
+          $verifyExit = $LASTEXITCODE
+          if (Test-Path -LiteralPath $report) {
+            $v = Get-Content -Raw -LiteralPath $report | ConvertFrom-Json
+            Write-Output ("INSTALL_CHECKS=" + (ConvertTo-Json -Compress -InputObject @($v.checks | ForEach-Object { "$($_.id):$($_.verdict)" })))
+            Write-Output "OFFICIAL_INSTALL_SCOPE=$($v.overall)"
+            if ($v.overall -ne 'PASS' -or $v.checks.Count -ne 16 -or @($v.checks | Where-Object verdict -ne 'PASS').Count -ne 0) { throw 'Official installed scope not 16/16 PASS' }
+          }
+          if ($verifyExit -ne 0 -or -not (Test-Path -LiteralPath $report)) { throw "Official verifier failed or did not produce receipt: $verifyExit" }
+          Write-Output 'Full source-suite qualification is not claimed even though the official verifier runs comparative suites.'
+
+      - name: Assemble and smoke-test the native portable from the same official wheel
+        if: "${{ !cancelled() && steps.wheel.outcome == 'success' }}"
+        run: |
+          @'
+          import hashlib
+          import io
+          import json
+          import os
+          import pathlib
+          import zipfile
+
+          root = pathlib.Path(os.environ["AWL_TEMP"])
+          wheel = pathlib.Path(os.environ["AWL_WHEEL"])
+          raw = wheel.read_bytes()
+          digest = hashlib.sha256(raw).hexdigest()
+          if digest != os.environ["AWL_WHEEL_SHA"]:
+              raise RuntimeError("Official product wheel moved")
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              js = z.read("design_lab/resources/workbench/build/main.js")
+              if hashlib.sha256(js).hexdigest() != os.environ["AWL_BUNDLE"]:
+                  raise RuntimeError("Official wheel did not package exact workbench bundle")
+          cfg = json.loads((root / "locked.json").read_bytes())["portable"]
+          if cfg["source_head"] != os.environ["AWL_PRODUCT"]:
+              raise RuntimeError("Assembly inputs not bound to tested product")
+          cfg["wheels"].insert(0, [wheel.name, digest, "native Windows official wheel from product " + cfg["source_head"]])
+          (root / "wheelhouse" / wheel.name).write_bytes(raw)
+          (root / "inputs.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="ascii")
+          '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'bind-wheel.py') -Encoding utf8NoBOM
+          @'
+          """Build a Windows x64 AWL directory offline from pinned local inputs. Python stdlib only."""
+          import argparse,base64,csv,hashlib,io,json,re,stat,struct,zipfile
+          from pathlib import Path,PurePosixPath
+          def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+          def require(ok,message):
+              if not ok:raise ValueError(message)
+          def pe_x64(data):
+              return data[:2]==b'MZ' and len(data)>64 and (lambda at:at+6<len(data) and data[at:at+6]==b'PE\0\0\x64\x86')(struct.unpack_from('<I',data,0x3c)[0])
+          def pull(archive,dest,*,wheel=False):
+              with zipfile.ZipFile(archive) as z:
+                  infos=[m for m in z.infolist() if not m.is_dir()]
+                  require(len(infos)<25000 and sum(m.file_size for m in infos)<150*1024*1024,'archive budget')
+                  names={m.filename:m for m in infos}
+                  require(len(names)==len(infos),'duplicate names')
+                  if wheel:
+                      records=[n for n in names if n.endswith('.dist-info/RECORD')]
+                      require(len(records)==1,'wheel RECORD expected')
+                      rows=list(csv.reader(io.StringIO(z.read(records[0]).decode('utf-8'))))
+                      by_name={n:(h,size) for n,h,size in rows}
+                      require(set(by_name)==set(names) and len(by_name)==len(rows),'wheel RECORD set mismatch')
+                  seen=set()
+                  for name,m in names.items():
+                      key=name.casefold()
+                      path=PurePosixPath(name)
+                      require(key not in seen and not path.is_absolute() and all(x not in ('..','.','') for x in name.split('/')) and '\\' not in name and ':' not in name and not stat.S_ISLNK(m.external_attr>>16),f'unsafe duplicate or path {name}')
+                      seen.add(key)
+                      if wheel:require(not path.parts[0].endswith('.data') and not name.endswith('.pth'),'unsupported wheel install scheme')
+                      data=z.read(m)
+                      if wheel and name!=records[0]:
+                          h,size=by_name[name];expected=base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')
+                          require(h=='sha256='+expected and size==str(len(data)),f'wheel RECORD mismatch {name}')
+                      if (path.suffix.lower() in ('.pyd','.dll','.exe')):require(pe_x64(data),f'not Windows x64 PE: {name}')
+                      target=dest.joinpath(*path.parts)
+                      require(not target.exists(),f'dest file collision {target.name}')
+                      target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+          def main():
+              ap=argparse.ArgumentParser()
+              ap.add_argument('--inputs',type=Path,required=True,help='folder containing inputs.json, official ZIP, and wheelhouse')
+              ap.add_argument('--output',type=Path,required=True,help='fresh directory; never overwrites workspace or application')
+              a=ap.parse_args(); source=a.inputs.resolve();out=a.output.resolve()
+              data=json.loads((source/'inputs.json').read_text())
+              require(not out.exists(),'output already exists')
+              runtime=out/'runtime';runtime.mkdir(parents=True)
+              archive=source/data['cpython']['file']
+              require(sha(archive)==data['cpython']['sha256'],'CPython digest differs')
+              pull(archive,runtime)
+              folders=[]
+              for name,digest,origin in data['wheels']:
+                  p=source/'wheelhouse'/name
+                  require(p.suffix=='.whl' and sha(p)==digest and name.endswith(('-py3-none-any.whl','-cp313-cp313-win_amd64.whl')),'wheel pin/platform differs')
+                  pull(p,runtime/'site-packages',wheel=True); folders.append(name)
+              pth=runtime/'python313._pth'
+              require(pth.read_text().splitlines()[:2]==['python313.zip','.'],'unexpected vendor search configuration')
+              pth.write_bytes(b'python313.zip\r\n.\r\nsite-packages\r\n')
+              lib=runtime/'site-packages'
+              for module in ('backend/__main__.py','PIL/Image.py','yaml/__init__.py','jsonschema/__init__.py','rpds/__init__.py'):
+                  require((lib/module).is_file(),f'runtime module file missing: {module}')
+              src=Path(__file__).with_name('launch.py')
+              (out/'launch.py').write_bytes(src.read_bytes())
+              (out/'Start AI-WORK-LAB.cmd').write_bytes(b'@echo off\r\nsetlocal\r\n"%~dp0runtime\\python.exe" -B "%~dp0launch.py" %*\r\nif errorlevel 1 (\r\n  echo AI-WORK-LAB could not start. Read the error above.\r\n  pause\r\n  exit /b 1\r\n)\r\n')
+              members={p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob('*')) if p.is_file()}
+              (out/'assembly-manifest.json').write_text(json.dumps({'target':'CPython 3.13.17 Windows amd64','state':'STATIC_ASSEMBLY_ONLY_WIN_START_NOT_RUN','inputs':data,'wheels':folders,'member_sha256':members},indent=2)+'\n')
+              print(json.dumps({'member_count':len(members),'wheel_count':len(folders),'output':str(out),'qualification':'ARCHIVE_AND_DEPENDENCY_FILES_PREFLIGHT_ONLY'}))
+          if __name__=='__main__':main()
+          '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'assemble.py') -Encoding utf8NoBOM
+          @'
+          """AWL packaging wrapper, not a product code patch. For Windows x64."""
+          import argparse, json, os, subprocess, sys
+          from pathlib import Path
+          def cli():
+              ap=argparse.ArgumentParser()
+              home=os.environ.get('LOCALAPPDATA')
+              ap.add_argument('--workspace',type=Path,default=Path(home)/'AI-WORK-LAB'/'Workspace' if home else None)
+              ap.add_argument('--no-browser',action='store_true')
+              ap.add_argument('--preflight',action='store_true')
+              args=ap.parse_args()
+              path=Path(__file__).resolve().parent
+              if args.preflight:
+                  import backend, PIL.Image, yaml, jsonschema, rpds
+                  imports=[backend,PIL.Image,yaml,jsonschema,rpds]
+                  assert all(Path(mod.__file__).resolve().is_relative_to(path/'runtime'/'site-packages') for mod in imports)
+                  import _ssl,_sqlite3
+                  import sqlite3
+                  from importlib.resources import files
+                  assert files('backend').joinpath('__main__.py').is_file()
+                  with sqlite3.connect(':memory:') as conn: assert conn.execute('select 1').fetchone()[0]==1
+                  print(json.dumps({'preflight':True,'python':sys.version,'sqlite':sqlite3.sqlite_version,'imports':{mod.__name__:str(mod.__file__) for mod in imports}}),flush=True)
+                  return 0
+              if args.workspace is None:ap.error('Pass --workspace when LOCALAPPDATA is unset')
+              workspace=args.workspace.resolve()
+              if workspace.is_relative_to(path) or path.is_relative_to(workspace):
+                  ap.error('Workspace must be separate from this portable application folder')
+              run=[sys.executable,'-B','-m','backend','--workspace',str(workspace)]
+              # Use the workspace's own marker/guard; init is idempotent and never overrides it.
+              state=subprocess.run([*run,'--init'],cwd=path,check=False)
+              if state.returncode:return state.returncode
+              with subprocess.Popen([*run,'--workbench'],cwd=path,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL,encoding='utf-8',errors='replace') as service:
+                  opened=False
+                  try:
+                      for line in service.stdout:
+                          print(line,end='',flush=True)
+                          if opened:continue
+                          try:info=json.loads(line)
+                          except ValueError:continue
+                          if info.get('status')!='LISTENING':continue
+                          port=info.get('port')
+                          if info.get('host')!='127.0.0.1' or not isinstance(port,int) or not 1<=port<=65535:
+                              service.terminate();return 2
+                          url=f'http://127.0.0.1:{port}/workbench#/dashboard'
+                          if info.get('workbench')!=url:service.terminate();return 2
+                          if not args.no_browser:
+                              try:os.startfile(url)
+                              except OSError:print('Open this local link in your browser:',url,flush=True)
+                          opened=True
+                      return service.wait()
+                  except KeyboardInterrupt:
+                      try:return service.wait(timeout=4)
+                      except subprocess.TimeoutExpired:service.terminate();return service.wait(timeout=4)
+          if __name__=='__main__':raise SystemExit(cli())
+          '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'launch.py') -Encoding utf8NoBOM
+          @'
+          """Native, offline Windows AWL portable qualification. Standalone test, not product code."""
+          import argparse, ctypes, hashlib, json, os, pathlib, platform, re, shutil, subprocess, sys, tempfile, time
+          from ctypes import wintypes
+          from urllib.request import ProxyHandler, Request, build_opener
+          P=pathlib.Path
+          def require(ok,message):
+              if not ok: raise RuntimeError(message)
+          def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          def stop_console(pid):
+              k=ctypes.WinDLL("kernel32",use_last_error=True)
+              k.AttachConsole.argtypes=[wintypes.DWORD];k.AttachConsole.restype=wintypes.BOOL
+              k.GetConsoleProcessList.argtypes=[ctypes.POINTER(wintypes.DWORD),wintypes.DWORD]
+              k.GetConsoleProcessList.restype=wintypes.DWORD
+              k.SetConsoleCtrlHandler.argtypes=[ctypes.c_void_p,wintypes.BOOL]
+              k.SetConsoleCtrlHandler.restype=wintypes.BOOL
+              k.GenerateConsoleCtrlEvent.argtypes=[wintypes.DWORD,wintypes.DWORD]
+              k.GenerateConsoleCtrlEvent.restype=wintypes.BOOL
+              require(k.AttachConsole(pid),f"AttachConsole: {ctypes.get_last_error()}")
+              try:
+                  ids=(wintypes.DWORD*16)()
+                  n=k.GetConsoleProcessList(ids,len(ids))
+                  require(n==2 and set(ids[:n])=={pid,os.getpid()},"refusing non-owned console")
+                  require(k.SetConsoleCtrlHandler(None,True),"could not shield helper")
+                  require(k.GenerateConsoleCtrlEvent(0,0),"native Ctrl+C failed")
+                  time.sleep(.35)
+              finally:k.FreeConsole()
+          def ready(p,log,work):
+              for _ in range(200):
+                  require(p.poll() is None,f"backend exited; logs: {log}")
+                  for line in log.read_text(encoding="utf-8",errors="replace").splitlines():
+                      if not line.startswith('{"status": "LISTENING"'):continue
+                      v=json.loads(line)
+                      require(v["host"]=="127.0.0.1" and P(v["workspace"]).resolve()==work,"listener identity")
+                      n=v["port"]
+                      require(isinstance(n,int) and 0<n<65536 and v["workbench"]==f"http://127.0.0.1:{n}/workbench#/dashboard","unexpected workbench URL")
+                      return v
+                  time.sleep(.1)
+              raise TimeoutError("workbench not ready")
+          def main():
+              ap=argparse.ArgumentParser()
+              ap.add_argument("portable",type=P)
+              ap.add_argument("--edge",type=P,required=True)
+              ap.add_argument("--manifest-sha",required=True)
+              a=ap.parse_args()
+              require(os.name=="nt" and sys.maxsize>2**32 and platform.machine().upper() in ("AMD64","X86_64"),"native Windows x64 required")
+              root=a.portable.resolve(strict=True)
+              exe=(root/"runtime/python.exe").resolve(strict=True)
+              require(P(sys.executable).resolve()==exe,"use this candidate's embedded interpreter")
+              edge=a.edge.resolve(strict=True)
+              require(edge.name.lower()=="msedge.exe","use installed Microsoft Edge")
+              manifest=root/"assembly-manifest.json"
+              require(digest(manifest)==a.manifest_sha,"wrong candidate manifest")
+              expected=json.loads(manifest.read_text(encoding="utf-8"))["member_sha256"]
+              def rehash():
+                  actual={p.relative_to(root).as_posix():digest(p) for p in root.rglob("*") if p.is_file() and p!=manifest}
+                  require(actual==expected and digest(manifest)==a.manifest_sha,"portable assets differ from manifest")
+              rehash()
+              temp=P(tempfile.mkdtemp(prefix="AWL Native 合成 ")).resolve()
+              require(not temp.is_relative_to(root) and not root.is_relative_to(temp),"workspace and app must be separated")
+              work=temp/"Synthetic Workspace 资料";work.mkdir()
+              clean=temp/"empty PATH";clean.mkdir()
+              env={k:v for k,v in os.environ.items() if not k.upper().startswith(("PYTHON","GIT_","NODE_")) and k.upper() not in {"PATH","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","NO_PROXY"}}
+              env["PATH"]=str(clean)
+              require(all(shutil.which(x,path=str(clean)) is None for x in ("git","node","npm","python","python3")),"developer tool visible")
+              print("Synthetic-only output:",temp,flush=True)
+              def check(args):
+                  return subprocess.run(args,cwd=temp,env=env,capture_output=True,encoding="utf-8",errors="replace",timeout=35,check=True)
+              preflight=json.loads(check([str(exe),"-B",str(root/"launch.py"),"--preflight"]).stdout)
+              require(preflight["preflight"] is True,"no native startup proof")
+              backend=[str(exe),"-B","-m","backend","--workspace",str(work)]
+              init=json.loads(check([*backend,"--init"]).stdout)
+              require(init["status"]=="WORKSPACE_INITIALIZED","fresh workspace init missing")
+              marker=work/init["marker"];marker_sha=digest(marker)
+              fetch=build_opener(ProxyHandler({}))
+              rows=[]
+              project_id=None
+              for cycle in range(2):
+                  log=temp/f"backend-{cycle}.log"
+                  with log.open("wb") as f:
+                      proc=subprocess.Popen([*backend,"--workbench"],cwd=temp,env=env,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_CONSOLE)
+                  try:
+                      info=ready(proc,log,work); url=f"http://127.0.0.1:{info['port']}"
+                      with fetch.open(url+"/workbench/main.js",timeout=10) as response:
+                          checksum=hashlib.sha256(response.read()).hexdigest()
+                      require(checksum==expected["runtime/site-packages/design_lab/resources/workbench/build/main.js"],"JS served is not the packaged asset")
+                      profile=temp/f"Edge Profile {cycle}"
+                      browser=check([str(edge),"--headless=new","--disable-background-networking","--disable-extensions","--disable-gpu","--disable-default-apps","--no-first-run","--no-default-browser-check","--no-proxy-server",f"--user-data-dir={profile}","--virtual-time-budget=8000","--dump-dom",info["workbench"]])
+                      require('data-local-session="auto"' in browser.stdout and re.search(r'id="connection"[^>]*>本机已连接<',browser.stdout),"native browser did not finish its real workbench handshake")
+                      # Separately exercise installed HTTP API; not represented as a browser write.
+                      with fetch.open(Request(url+"/api/local-session",headers={"Sec-Fetch-Site":"same-origin"}),timeout=8) as response:
+                          token=json.load(response)["token"]
+                      require(bool(re.fullmatch("[0-9a-f]{64}",token)),"ephemeral local token malformed")
+                      headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Origin":url,"Sec-Fetch-Site":"same-origin"}
+                      if cycle==0:
+                          body=json.dumps({"name":"Synthetic Native AWL project","source":"work","root_path":str(work),"data_origin":"test"}).encode()
+                          with fetch.open(Request(url+"/api/v1/projects",data=body,headers=headers,method="POST"),timeout=8) as response:
+                              value=json.load(response)
+                              require(response.status==201 and value["data_origin"]=="test","synthetic create refused")
+                              project_id=value["project_id"]
+                      with fetch.open(Request(url+"/api/v1/projects",headers=headers),timeout=8) as response:
+                          current=[v for v in json.load(response)["unified"] if v["project_id"]==project_id]
+                      require(len(current)==1 and current[0]["data_origin"]=="test","exact synthetic project not found")
+                      stop=subprocess.run([str(exe),"-B",str(P(__file__).resolve()),"--stop-console",str(proc.pid)],cwd=temp,env=env,creationflags=subprocess.DETACHED_PROCESS,capture_output=True,encoding="utf-8",errors="replace",timeout=12)
+                      require(stop.returncode==0,f"native graceful stop unproven: {stop.stderr}")
+                      require(proc.wait(timeout=14)==0,"native backend did not exit normally")
+                      rows.append({"cycle":cycle,"pid":proc.pid,"native_exit":0,"native_edge_handshake":True,"project_http_readback":True,"asset_sha256":checksum})
+                  finally:
+                      if proc.poll() is None:
+                          # Failure-only cleanup: the exact process handle created above.
+                          proc.terminate();proc.wait(timeout=10)
+              require(digest(marker)==marker_sha,"marker was overwritten")
+              rehash()
+              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"cycles":rows,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
+          if __name__=="__main__":
+              if len(sys.argv)==3 and sys.argv[1]=="--stop-console":
+                  require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]))
+              else:main()
+          '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'accept.py') -Encoding utf8NoBOM
+          $py = Join-Path $env:AWL_TEMP 'venv/Scripts/python.exe'
+          & $py -B (Join-Path $env:AWL_TEMP 'bind-wheel.py')
+          if ($LASTEXITCODE -ne 0) { throw 'Bind official wheel to portable assembly failed' }
+          $app = Join-Path $env:AWL_TEMP 'AI-WORK-LAB-Portable'
+          & $py -B (Join-Path $env:AWL_TEMP 'assemble.py') --inputs $env:AWL_TEMP --output $app
+          if ($LASTEXITCODE -ne 0) { throw "Native package assembly failed: $LASTEXITCODE" }
+          $manifest = Join-Path $app 'assembly-manifest.json'
+          $manifestSha = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
+          $embedded = Join-Path $app 'runtime/python.exe'
+          $edge = Join-Path "${env:ProgramFiles(x86)}" 'Microsoft/Edge/Application/msedge.exe'
+          if (-not (Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Runner lacks Microsoft Edge' }
+          $env:TEMP = Join-Path $env:AWL_TEMP 'native-output'
+          New-Item -ItemType Directory -Path $env:TEMP -ErrorAction Stop | Out-Null
+          $env:TMP = $env:TEMP
+          & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
+          if ($LASTEXITCODE -ne 0) { throw "Native embedded Python / Edge qualification did not pass: $LASTEXITCODE" }
+          $matches = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'native-evidence.json' -File -Recurse)
+          if ($matches.Count -ne 1) { throw 'Expected one native fixture receipt' }
+          $native = Get-Content -Raw -LiteralPath $matches[0].FullName | ConvertFrom-Json
+          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
+          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true"
+          Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback. Not Windows 11 clean machine, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
+
+      - name: Confirm source stayed pinned
+        if: "${{ !cancelled() }}"
+        run: |
+          if ((git rev-parse HEAD) -cne $env:AWL_PRODUCT) { throw 'Product checkout moved' }
+          if (git status --porcelain=v1 --untracked-files=no) { throw 'Tracked product files changed' }
