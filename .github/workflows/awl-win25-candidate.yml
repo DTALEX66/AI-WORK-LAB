@@ -19,6 +19,7 @@ jobs:
         shell: pwsh
         working-directory: awl
     env:
+      AWL_W4: 'ea572da0c1e4be228fe4737eaaa8e1e55bd49f6e'
       AWL_W31: 'b9e6256530db7cd61eb360a34b36193ca118f721'
       AWL_W3: 'c2dc03230bd113b1d920ba61bdc31da94583b6e6'
       AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
@@ -50,7 +51,7 @@ jobs:
           $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
           $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
           $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W4 -or (git rev-parse "$($env:AWL_W4)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
           $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
           if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
           $productDelta = @(git diff --name-only $diagnostic $shutdownProduct)
@@ -59,7 +60,9 @@ jobs:
           if ($priorChanged.Count -ne 1 -or $priorChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W3 delta' }
           $bindingChanged = @(git diff --name-only $env:AWL_W3 $env:AWL_W31)
           if ($bindingChanged.Count -ne 1 -or $bindingChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W3.1 delta' }
-          $changed = @(git diff --name-only $env:AWL_W31 $env:GITHUB_SHA)
+          $cmdChanged = @(git diff --name-only $env:AWL_W31 $env:AWL_W4)
+          if ($cmdChanged.Count -ne 1 -or $cmdChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W4 delta' }
+          $changed = @(git diff --name-only $env:AWL_W4 $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
           if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
@@ -503,6 +506,17 @@ jobs:
               (service,)=own-{root,wrapper}
               require(processes.get(service)==(wrapper,"python.exe"),"expected one backend Python grandchild")
               return wrapper, service
+          def exit_kind(value):
+              return ("ZERO" if value == 0 else "CTRL_C_EXIT"
+                      if value & 0xffffffff == 0xc000013a else "NONZERO")
+          def exit_probe(k, handle):
+              wait=k.WaitForSingleObject(handle,4000)
+              if wait == 258:
+                  return "STILL_ACTIVE"
+              status=wintypes.DWORD()
+              if wait != 0 or not k.GetExitCodeProcess(handle,ctypes.byref(status)):
+                  return "STATUS_UNKNOWN"
+              return exit_kind(status.value)
           def stop_console(pid, launcher=False):
               k=ctypes.WinDLL("kernel32",use_last_error=True)
               k.AttachConsole.argtypes=[wintypes.DWORD];k.AttachConsole.restype=wintypes.BOOL
@@ -519,14 +533,31 @@ jobs:
                   require(0<n<=len(ids),"refusing oversized console")
                   observed=set(ids[:n])
                   require(os.getpid() in observed,"helper not attached")
+                  handles=[]
                   if launcher:
-                      launcher_tree(process_snapshot(), observed-{os.getpid()}, pid)
+                      owned=launcher_tree(process_snapshot(), observed-{os.getpid()}, pid)
+                      k.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+                      k.OpenProcess.restype=wintypes.HANDLE
+                      k.WaitForSingleObject.argtypes=[wintypes.HANDLE,wintypes.DWORD]
+                      k.WaitForSingleObject.restype=wintypes.DWORD
+                      k.GetExitCodeProcess.argtypes=[wintypes.HANDLE,ctypes.POINTER(wintypes.DWORD)]
+                      k.GetExitCodeProcess.restype=wintypes.BOOL
+                      k.CloseHandle.argtypes=[wintypes.HANDLE];k.CloseHandle.restype=wintypes.BOOL
+                      for child in owned:
+                          h=k.OpenProcess(0x101000,False,child)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+                          require(h is not None,"unable to query owned child status")
+                          handles.append(h)
                   else:
                       require(n==2 and observed=={pid,os.getpid()},"refusing non-owned console")
                   require(k.SetConsoleCtrlHandler(None,True),"could not shield helper")
                   require(k.GenerateConsoleCtrlEvent(0,0),"native Ctrl+C failed")
-                  time.sleep(.35)
-              finally:k.FreeConsole()
+                  if launcher:
+                      print(json.dumps(dict(zip(("wrapper","backend"),(exit_probe(k,h) for h in handles)))),flush=True)
+                  else:
+                      time.sleep(.35)
+              finally:
+                  for handle in locals().get("handles",()):k.CloseHandle(handle)
+                  k.FreeConsole()
           def ready(p,log,work):
               for _ in range(200):
                   require(p.poll() is None,f"backend exited; logs: {log}")
@@ -602,13 +633,28 @@ jobs:
                       # No so the owned batch can finish and report the Python wrapper's status.
                       try: proc.stdin.write(b"N\r\n");proc.stdin.flush()
                       except BrokenPipeError:pass
+                      _PHASE="CMD_CHILD_RECEIPT"
+                      observed=json.loads(stop.stdout)
+                      options={"ZERO","CTRL_C_EXIT","NONZERO","STILL_ACTIVE","STATUS_UNKNOWN"}
+                      require(set(observed)=={"backend","wrapper"} and all(v in options for v in observed.values()),
+                              "invalid owned-console child exit receipt")
                       _PHASE="CMD_WAIT_EXIT"
-                      require(proc.wait(timeout=14)==0,"actual launcher did not exit with status zero")
+                      try:
+                          status=exit_kind(proc.wait(timeout=14))
+                      except subprocess.TimeoutExpired:
+                          status="TIMEOUT"
                       import socket
                       with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
                           sock.settimeout(2)
-                          require(sock.connect_ex(("127.0.0.1",info["port"]))==10061,"listener did not refuse connection after launcher exit")
-                      rows.append({"cycle":cycle,"exit":0,"project_http_readback":True,"marker_sha256":marker_sha})
+                          port=sock.connect_ex(("127.0.0.1",info["port"]))
+                      port_status="REFUSED" if port==10061 else "LISTENING" if port==0 else "OTHER"
+                      print(f"AWL_CMD_EXIT cycle={cycle} cmd={status} wrapper={observed['wrapper']} backend={observed['backend']} port={port_status}",flush=True)
+                      require(status=="ZERO","actual cmd.exe did not exit with status zero")
+                      require(observed["wrapper"]=="ZERO" and observed["backend"]=="ZERO","owned Python child did not exit normally")
+                      _PHASE="CMD_PORT_CLOSED"
+                      require(port_status=="REFUSED","listener did not refuse connection after launcher exit")
+                      rows.append({"cycle":cycle,"exit":0,"wrapper_exit":0,"backend_exit":0,"listener_refused":True,
+                                   "project_http_readback":True,"marker_sha256":marker_sha})
                   finally:
                       if proc.poll() is None:
                           # Failure-only cleanup of the exact child handle; Windows runner is ephemeral.
@@ -762,7 +808,9 @@ jobs:
           $env:TMP = $env:TEMP
           & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
           if ($LASTEXITCODE -ne 0) {
-            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|CMD_START|CMD_LISTENER|CMD_DATA|CMD_STOP|CMD_WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|CMD_START|CMD_LISTENER|CMD_DATA|CMD_STOP|CMD_CHILD_RECEIPT|CMD_WAIT_EXIT|CMD_PORT_CLOSED|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $status = '^AWL_CMD_EXIT cycle=[01] cmd=(ZERO|CTRL_C_EXIT|NONZERO|TIMEOUT) wrapper=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) backend=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) port=(REFUSED|LISTENING|OTHER)$'
+            @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $status }) | Select-Object -Last 2 | Write-Output
             $safe = @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $allowed })
             if ($safe.Count -eq 1) { Write-Output $safe[0] } else { Write-Output 'AWL_NATIVE_DIAG phase=PROCESS_START kind=NO_SINGLE_DIAGNOSTIC' }
             throw 'Native embedded Python / Edge qualification did not pass'
@@ -770,7 +818,7 @@ jobs:
           $matches = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'native-evidence.json' -File -Recurse)
           if ($matches.Count -ne 1) { throw 'Expected one native fixture receipt' }
           $native = Get-Content -Raw -LiteralPath $matches[0].FullName | ConvertFrom-Json
-          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or $native.cmd_cycles.Count -ne 2 -or ($native.cmd_cycles | Where-Object { !$_.project_http_readback -or $_.exit -ne 0 }) -or !$native.review_cli_help -or !$native.review_cli_pipe_refused -or $native.review_signature -cne 'NOT_PERFORMED' -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
+          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or $native.cmd_cycles.Count -ne 2 -or ($native.cmd_cycles | Where-Object { !$_.project_http_readback -or $_.exit -ne 0 -or $_.wrapper_exit -ne 0 -or $_.backend_exit -ne 0 -or $_.listener_refused -ne $true }) -or !$native.review_cli_help -or !$native.review_cli_pipe_refused -or $native.review_signature -cne 'NOT_PERFORMED' -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
           Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true NATIVE_CMD_CYCLES=$($native.cmd_cycles.Count) PACKAGED_REVIEW_CLI_PIPE_REFUSED=true HUMAN_REVIEW_NOT_PERFORMED=true"
           Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback, terminal gate noninteractive refusal (no signature), and actual CMD launch with --no-browser and a separate Unicode-path workspace. Not Windows 11 clean machine, default browser launch or GUI double-click, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
 
