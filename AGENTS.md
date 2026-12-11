@@ -13,7 +13,7 @@ AIWORKLAB / AI-WORK-LAB 是独立的融合项目。开发、运行、索引与�
 
 1. [PROJECT_CURRENT.md](PROJECT_CURRENT.md) — 根入口（顶层权威只有那一份）：现在成立什么、还差什么、下一步。
 2. [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md) — 执行边界与授权沿革（含 §6 的首次上传放行）。
-3. [docs/CODEX-AUDIT-ENTRY.md](docs/CODEX-AUDIT-ENTRY.md) — 独立复审入口、逐轮实测与**收回记录**。
+3. [新检出复验](CONTRIBUTING.md#新检出复验) — 当前环境要跑的检查；[历史审计记录](docs/CODEX-AUDIT-ENTRY.md) — 逐轮实测与**收回记录**，旧流程只用于追溯。
 4. [docs/AUDIT-STATE.json](docs/AUDIT-STATE.json) — 已绑定的受测提交和历史审计、上传观察（机器可读）。不是当前分支或当前授权；将受测提交与本次 `git rev-parse HEAD` 对照。
 5. 与任务相关的**现行寄存器**（唯一维护位置见 §3），不要凭记忆报数字。
 6. 验收与追溯生成器使用本仓 `AI-WORK-LAB_HANDOFF_20261029/` 中保留的基线定义。历史查证从上述审计入口进入。
@@ -68,7 +68,7 @@ python -B -X utf8 scripts/check_project_current.py --check
 |---|---|
 | 顶层入口 / 寄存器结构 | `scripts/check_project_current.py --check` + 对应 `build_*.py --check` |
 | 后端路由或内核 | 受影响的 `tests/unified/` 对应 `test_v*` 文件 + `scripts/boot_probe.py` |
-| 迁移脚本与台账 | `tests/unified/test_v07_migration.py` + `scripts/migrate_sources.py --plan`（`unmanaged` 必须为 0） |
+| 迁移脚本与台账 | `tests/unified/test_v07_migration.py` + `scripts/migrate_sources.py --plan`。未管理项按受控迁移演练核对；旧来源缺席时记录 `SOURCE_REPO_ABSENT`，不宣称完成迁移复验。 |
 | 交付级结论（新证据、改绑收据） | 全量 `tests/unified tests/legacy`，然后重新取收据并改绑登记表 |
 | 收据判据 / 闭环审计的探针 | `tests/unified/test_v30_closure_audit_probes.py`（三个探针都要跑出自建仓库上的"能红"那一侧），再 `scripts/audit_objective_closure.py` 复跑；改这段判据时注意它上面那个提前 return 会不会让新分支变成走不到的死代码 |
 | **任何一次删改测试** | `scripts/build_test_census.py --check` 必须 rc=0；确属有意减少才 `--allow` 重生成清单 |
