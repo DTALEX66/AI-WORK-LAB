@@ -38,7 +38,10 @@ jobs:
         run: |
           if ($env:AWL_PRODUCT -notmatch '^[a-f0-9]{40}$' -or $env:AWL_TREE -notmatch '^[a-f0-9]{40}$') { throw 'Product and tree pins are required' }
           if ((git rev-parse HEAD) -cne $env:AWL_PRODUCT -or (git rev-parse 'HEAD^{tree}') -cne $env:AWL_TREE) { throw 'Wrong product checkout' }
-          if ((git rev-parse 'HEAD^') -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Workflow must be direct child of the pinned product commit' }
+          $firstWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
+          if ((git rev-parse 'HEAD^') -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $firstWorkflow -or (git rev-parse "$firstWorkflow^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          $diagnosticDelta = @(git diff --name-only $firstWorkflow $env:GITHUB_SHA)
+          if ($diagnosticDelta.Count -ne 1 -or $diagnosticDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Diagnostic may only change its workflow file' }
           $changed = @(git diff --name-only $env:AWL_PRODUCT $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
@@ -402,6 +405,33 @@ jobs:
           from ctypes import wintypes
           from urllib.request import ProxyHandler, Request, build_opener
           P=pathlib.Path
+          from urllib.error import HTTPError, URLError
+          _PHASE = "IDENTITY"
+          _FIRST = None
+
+          def classify(exc, phase):
+              if isinstance(exc, (subprocess.TimeoutExpired, TimeoutError)):
+                  return "TIMEOUT"
+              if isinstance(exc, subprocess.CalledProcessError):
+                  if phase == "PREFLIGHT":
+                      s = (exc.stderr or "")[:8192].casefold()
+                      if "dll load failed" in s or "winerror 126" in s or "winerror 193" in s:
+                          return "PREFLIGHT_DLL"
+                      if "modulenotfounderror" in s or "no module named" in s:
+                          return "PREFLIGHT_MODULE"
+                      if "importerror" in s:
+                          return "PREFLIGHT_IMPORT"
+                      if "assertionerror" in s:
+                          return "PREFLIGHT_ASSERTION"
+                      return "PREFLIGHT_OTHER_STDERR" if s.strip() else "PREFLIGHT_EMPTY_STDERR"
+                  return "PROCESS_NONZERO"
+              if isinstance(exc, HTTPError): return "HTTP_STATUS"
+              if isinstance(exc, URLError): return "HTTP_TRANSPORT"
+              if isinstance(exc, json.JSONDecodeError): return "BAD_JSON"
+              if isinstance(exc, OSError): return "OS_ERROR"
+              if isinstance(exc, (AssertionError, RuntimeError)): return "CHECK_FAILED"
+              if isinstance(exc, (ValueError, TypeError, KeyError)): return "BAD_RESULT"
+              return "UNCLASSIFIED"
           def require(ok,message):
               if not ok: raise RuntimeError(message)
           def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -436,6 +466,7 @@ jobs:
                   time.sleep(.1)
               raise TimeoutError("workbench not ready")
           def main():
+              global _PHASE, _FIRST
               ap=argparse.ArgumentParser()
               ap.add_argument("portable",type=P)
               ap.add_argument("--edge",type=P,required=True)
@@ -453,7 +484,9 @@ jobs:
               def rehash():
                   actual={p.relative_to(root).as_posix():digest(p) for p in root.rglob("*") if p.is_file() and p!=manifest}
                   require(actual==expected and digest(manifest)==a.manifest_sha,"portable assets differ from manifest")
+              _PHASE="INITIAL_HASH"
               rehash()
+              _PHASE="WORKSPACE"
               temp=P(tempfile.mkdtemp(prefix="AWL Native 合成 ")).resolve()
               require(not temp.is_relative_to(root) and not root.is_relative_to(temp),"workspace and app must be separated")
               work=temp/"Synthetic Workspace 资料";work.mkdir()
@@ -464,9 +497,11 @@ jobs:
               print("Synthetic-only output:",temp,flush=True)
               def check(args):
                   return subprocess.run(args,cwd=temp,env=env,capture_output=True,encoding="utf-8",errors="replace",timeout=35,check=True)
+              _PHASE="PREFLIGHT"
               preflight=json.loads(check([str(exe),"-B",str(root/"launch.py"),"--preflight"]).stdout)
               require(preflight["preflight"] is True,"no native startup proof")
               backend=[str(exe),"-B","-m","backend","--workspace",str(work)]
+              _PHASE="INIT"
               init=json.loads(check([*backend,"--init"]).stdout)
               require(init["status"]=="WORKSPACE_INITIALIZED","fresh workspace init missing")
               marker=work/init["marker"];marker_sha=digest(marker)
@@ -474,22 +509,28 @@ jobs:
               rows=[]
               project_id=None
               for cycle in range(2):
+                  _PHASE="START"
                   log=temp/f"backend-{cycle}.log"
                   with log.open("wb") as f:
                       proc=subprocess.Popen([*backend,"--workbench"],cwd=temp,env=env,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_CONSOLE)
                   try:
+                      _PHASE="LISTENER"
                       info=ready(proc,log,work); url=f"http://127.0.0.1:{info['port']}"
+                      _PHASE="WORKBENCH_ASSET"
                       with fetch.open(url+"/workbench/main.js",timeout=10) as response:
                           checksum=hashlib.sha256(response.read()).hexdigest()
                       require(checksum==expected["runtime/site-packages/design_lab/resources/workbench/build/main.js"],"JS served is not the packaged asset")
+                      _PHASE="EDGE"
                       profile=temp/f"Edge Profile {cycle}"
                       browser=check([str(edge),"--headless=new","--disable-background-networking","--disable-extensions","--disable-gpu","--disable-default-apps","--no-first-run","--no-default-browser-check","--no-proxy-server",f"--user-data-dir={profile}","--virtual-time-budget=8000","--dump-dom",info["workbench"]])
                       require('data-local-session="auto"' in browser.stdout and re.search(r'id="connection"[^>]*>本机已连接<',browser.stdout),"native browser did not finish its real workbench handshake")
                       # Separately exercise installed HTTP API; not represented as a browser write.
+                      _PHASE="SESSION"
                       with fetch.open(Request(url+"/api/local-session",headers={"Sec-Fetch-Site":"same-origin"}),timeout=8) as response:
                           token=json.load(response)["token"]
                       require(bool(re.fullmatch("[0-9a-f]{64}",token)),"ephemeral local token malformed")
                       headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Origin":url,"Sec-Fetch-Site":"same-origin"}
+                      _PHASE="HTTP_DATA"
                       if cycle==0:
                           body=json.dumps({"name":"Synthetic Native AWL project","source":"work","root_path":str(work),"data_origin":"test"}).encode()
                           with fetch.open(Request(url+"/api/v1/projects",data=body,headers=headers,method="POST"),timeout=8) as response:
@@ -499,21 +540,35 @@ jobs:
                       with fetch.open(Request(url+"/api/v1/projects",headers=headers),timeout=8) as response:
                           current=[v for v in json.load(response)["unified"] if v["project_id"]==project_id]
                       require(len(current)==1 and current[0]["data_origin"]=="test","exact synthetic project not found")
+                      _PHASE="NATIVE_STOP"
                       stop=subprocess.run([str(exe),"-B",str(P(__file__).resolve()),"--stop-console",str(proc.pid)],cwd=temp,env=env,creationflags=subprocess.DETACHED_PROCESS,capture_output=True,encoding="utf-8",errors="replace",timeout=12)
                       require(stop.returncode==0,f"native graceful stop unproven: {stop.stderr}")
+                      _PHASE="WAIT_EXIT"
                       require(proc.wait(timeout=14)==0,"native backend did not exit normally")
                       rows.append({"cycle":cycle,"pid":proc.pid,"native_exit":0,"native_edge_handshake":True,"project_http_readback":True,"asset_sha256":checksum})
                   finally:
+                      prior = sys.exception()
+                      if prior is not None and _FIRST is None:
+                          _FIRST = (_PHASE, classify(prior, _PHASE))
                       if proc.poll() is None:
                           # Failure-only cleanup: the exact process handle created above.
+                          _PHASE="CLEANUP"
                           proc.terminate();proc.wait(timeout=10)
+              _PHASE="FINAL_HASH"
               require(digest(marker)==marker_sha,"marker was overwritten")
               rehash()
+              _PHASE="WRITE_RECEIPT"
               (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"cycles":rows,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
           if __name__=="__main__":
               if len(sys.argv)==3 and sys.argv[1]=="--stop-console":
                   require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]))
-              else:main()
+              else:
+                  try:
+                      main()
+                  except Exception as exc:
+                      phase, kind = _FIRST or (_PHASE, classify(exc, _PHASE))
+                      print(f"AWL_NATIVE_DIAG phase={phase} kind={kind}", flush=True)
+                      raise SystemExit(1) from None
           '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'accept.py') -Encoding utf8NoBOM
           $py = Join-Path $env:AWL_TEMP 'venv/Scripts/python.exe'
           & $py -B (Join-Path $env:AWL_TEMP 'bind-wheel.py')
@@ -530,7 +585,12 @@ jobs:
           New-Item -ItemType Directory -Path $env:TEMP -ErrorAction Stop | Out-Null
           $env:TMP = $env:TEMP
           & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
-          if ($LASTEXITCODE -ne 0) { throw "Native embedded Python / Edge qualification did not pass: $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) {
+            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $safe = @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $allowed })
+            if ($safe.Count -eq 1) { Write-Output $safe[0] } else { Write-Output 'AWL_NATIVE_DIAG phase=PROCESS_START kind=NO_SINGLE_DIAGNOSTIC' }
+            throw 'Native embedded Python / Edge qualification did not pass'
+          }
           $matches = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'native-evidence.json' -File -Recurse)
           if ($matches.Count -ne 1) { throw 'Expected one native fixture receipt' }
           $native = Get-Content -Raw -LiteralPath $matches[0].FullName | ConvertFrom-Json
