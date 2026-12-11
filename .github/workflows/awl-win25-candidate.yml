@@ -19,6 +19,7 @@ jobs:
         shell: pwsh
         working-directory: awl
     env:
+      AWL_W3: 'c2dc03230bd113b1d920ba61bdc31da94583b6e6'
       AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
       AWL_PRODUCT: '10443c20098c5542ffe2916b1761ea1ebd20010e'
       AWL_TREE: 'ab3a4443e76c5460cced6127b716433a18727015'
@@ -48,12 +49,14 @@ jobs:
           $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
           $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
           $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
           $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
           if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
           $productDelta = @(git diff --name-only $diagnostic $shutdownProduct)
           if ($productDelta.Count -ne 1 -or $productDelta[0] -cne 'backend/__main__.py') { throw 'Unexpected shutdown product delta' }
-          $changed = @(git diff --name-only $env:AWL_PRODUCT $env:GITHUB_SHA)
+          $priorChanged = @(git diff --name-only $env:AWL_PRODUCT $env:AWL_W3)
+          if ($priorChanged.Count -ne 1 -or $priorChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W3 delta' }
+          $changed = @(git diff --name-only $env:AWL_W3 $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
           if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
@@ -126,9 +129,9 @@ jobs:
                   "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
                 ]
               ],
-              "source_head": "57c7d22b3271817385c61c2680045dbeca6dbb33",
-              "candidate_tracked_patch_sha256": "dbad5eacf73d4d980c8eb0267d41b9b2535dc69a66f3d0b49fe4a3de8f70ee1d",
-              "official_workbench_bundle_sha256": "1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d",
+              "source_head": "10443c20098c5542ffe2916b1761ea1ebd20010e",
+              "candidate_tracked_patch_sha256": "e72b1d029f4ad9599da279f22702394a987b9b70a168b8387b91934451c0949b",
+              "official_workbench_bundle_sha256": "6fffc435b0d2578e63c0afd37ed765b0813c21e59b93937e64f0aaed69542dbe",
               "wheel_built_in_job": true
             },
             "build_and_test_wheels": [
@@ -270,6 +273,7 @@ jobs:
           import json
           import os
           import pathlib
+          import subprocess
           import zipfile
 
           root = pathlib.Path(os.environ["AWL_TEMP"])
@@ -280,11 +284,24 @@ jobs:
               raise RuntimeError("Official product wheel moved")
           with zipfile.ZipFile(io.BytesIO(raw)) as z:
               js = z.read("design_lab/resources/workbench/build/main.js")
-              if hashlib.sha256(js).hexdigest() != os.environ["AWL_BUNDLE"]:
+              js_digest = hashlib.sha256(js).hexdigest()
+              if js_digest != os.environ["AWL_BUNDLE"]:
                   raise RuntimeError("Official wheel did not package exact workbench bundle")
           cfg = json.loads((root / "locked.json").read_bytes())["portable"]
           if cfg["source_head"] != os.environ["AWL_PRODUCT"]:
               raise RuntimeError("Assembly inputs not bound to tested product")
+          if cfg["official_workbench_bundle_sha256"] != js_digest or js_digest != os.environ["AWL_BUNDLE"]:
+              raise RuntimeError("Assembly bundle identity does not match the verified official wheel")
+          # Hash a canonical tracked-product diff from the working directory, excluding only the test workflow.
+          patch = subprocess.check_output([
+              "git", "-c", "core.quotePath=true", "-c", "core.autocrlf=false", "diff",
+              "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv",
+              "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--diff-algorithm=myers",
+              os.environ["AWL_BASE"], os.environ["AWL_PRODUCT"], "--", ".",
+              ":(exclude).github/workflows/awl-win25-candidate.yml",
+          ])
+          if not patch or hashlib.sha256(patch).hexdigest() != cfg["candidate_tracked_patch_sha256"]:
+              raise RuntimeError("Assembly tracked-product diff identity differs")
           cfg["wheels"].insert(0, [wheel.name, digest, "native Windows official wheel from product " + cfg["source_head"]])
           (root / "wheelhouse" / wheel.name).write_bytes(raw)
           (root / "inputs.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="ascii")
