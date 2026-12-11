@@ -55,31 +55,35 @@ def main(argv: list[str] | None = None) -> int:
     except WorkspaceRefused as refused:
         print(json.dumps(refused.as_payload()), flush=True)
         return 2
-    print(json.dumps({"status": "LISTENING", "host": "127.0.0.1", "port": httpd.server_port,
-                      **({"workbench": f"http://127.0.0.1:{httpd.server_port}/workbench#/dashboard"}
-                         if args.workbench else {}),
-                      "workspace": str(Path(args.workspace).resolve()),
-                      "reconciled_attempts": len(context["reconciled"]),
-                      "unified_store": str(context["unified"].path)}), flush=True)
-    # Serving runs in a worker thread so this process can probe its own loopback
-    # port from a separate one and record what it saw: "the HTTP surface answers"
-    # becomes an observation with an exit code, not a constant in the catalog.
     serving = threading.Thread(target=httpd.serve_forever, daemon=True)
-    serving.start()
     stopping = threading.Event()
     try:
-        from backend.core import probes
-        probes.run_http_probe(context["api"],
-                              base_url="http://127.0.0.1:" + str(httpd.server_port),
-                              port=httpd.server_port, token=token)
-    except Exception as exc:  # noqa: BLE001 - a failed probe is recorded, never fatal
-        print(json.dumps({"status": "PROBE_FAILED", "reason": type(exc).__name__}), flush=True)
-    try:
-        stopping.wait()
+        print(json.dumps({"status": "LISTENING", "host": "127.0.0.1", "port": httpd.server_port,
+                          **({"workbench": f"http://127.0.0.1:{httpd.server_port}/workbench#/dashboard"}
+                             if args.workbench else {}),
+                          "workspace": str(Path(args.workspace).resolve()),
+                          "reconciled_attempts": len(context["reconciled"]),
+                          "unified_store": str(context["unified"].path)}), flush=True)
+        # Serving runs in a worker thread so this process can probe its own loopback
+        # port from a separate one and record what it saw: "the HTTP surface answers"
+        # becomes an observation with an exit code, not a constant in the catalog.
+        serving.start()
+        try:
+            from backend.core import probes
+            probes.run_http_probe(context["api"],
+                                  base_url="http://127.0.0.1:" + str(httpd.server_port),
+                                  port=httpd.server_port, token=token)
+        except Exception as exc:  # noqa: BLE001 - a failed probe is recorded, never fatal
+            print(json.dumps({"status": "PROBE_FAILED", "reason": type(exc).__name__}), flush=True)
+        # A bare Event.wait() can prevent Ctrl+C delivery on Windows Python 3.13.
+        while not stopping.wait(timeout=0.25):
+            pass
     except KeyboardInterrupt:
         pass
     finally:
-        httpd.shutdown()
+        if serving.ident is not None:
+            httpd.shutdown()
+        httpd.server_close()
         context["unified"].close()
         context["work"].close()
     return 0
