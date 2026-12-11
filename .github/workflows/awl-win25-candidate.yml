@@ -20,8 +20,8 @@ jobs:
         working-directory: awl
     env:
       AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
-      AWL_PRODUCT: 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-      AWL_TREE: '5fa5b7f601fff852b5f671424f9f61f7de3d970e'
+      AWL_PRODUCT: '57c7d22b3271817385c61c2680045dbeca6dbb33'
+      AWL_TREE: 'dd7a46bca19f56431187d13346a7d66660625c12'
       AWL_BUNDLE: '1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d'
       PYTHONUTF8: '1'
       PYTHONNOUSERSITE: '1'
@@ -38,15 +38,20 @@ jobs:
         run: |
           if ($env:AWL_PRODUCT -notmatch '^[a-f0-9]{40}$' -or $env:AWL_TREE -notmatch '^[a-f0-9]{40}$') { throw 'Product and tree pins are required' }
           if ((git rev-parse HEAD) -cne $env:AWL_PRODUCT -or (git rev-parse 'HEAD^{tree}') -cne $env:AWL_TREE) { throw 'Wrong product checkout' }
-          $firstWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
-          if ((git rev-parse 'HEAD^') -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $firstWorkflow -or (git rev-parse "$firstWorkflow^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
-          $diagnosticDelta = @(git diff --name-only $firstWorkflow $env:GITHUB_SHA)
-          if ($diagnosticDelta.Count -ne 1 -or $diagnosticDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Diagnostic may only change its workflow file' }
+          $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
+          $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
+          $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
+          if ((git rev-parse 'HEAD^') -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
+          if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
+          $productDelta = @(git diff --name-only $diagnostic $env:AWL_PRODUCT)
+          if ($productDelta.Count -ne 1 -or $productDelta[0] -cne 'backend/__main__.py') { throw 'Unexpected shutdown product delta' }
           $changed = @(git diff --name-only $env:AWL_PRODUCT $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
+          if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
-          $actual = @(git diff --name-only $env:AWL_BASE $env:AWL_PRODUCT)
-          if ($actual.Count -ne 5 -or (Compare-Object $expected $actual)) { throw 'Unexpected product files' }
+          $actual = @(git diff --name-only $env:AWL_BASE $previousProduct)
+          if ($actual.Count -ne 5 -or (Compare-Object $expected $actual)) { throw 'Unexpected previous product files' }
           if ((Get-FileHash 'apps/workbench/build/main.js' -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:AWL_BUNDLE) { throw 'Workbench bundle not the expected candidate' }
           if (git status --porcelain=v1 --untracked-files=normal) { throw 'Checkout not clean' }
           $t = Join-Path $env:RUNNER_TEMP 'awl'
@@ -114,7 +119,7 @@ jobs:
                   "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
                 ]
               ],
-              "source_head": "ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c",
+              "source_head": "57c7d22b3271817385c61c2680045dbeca6dbb33",
               "candidate_tracked_patch_sha256": "dbad5eacf73d4d980c8eb0267d41b9b2535dc69a66f3d0b49fe4a3de8f70ee1d",
               "official_workbench_bundle_sha256": "1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d",
               "wheel_built_in_job": true
