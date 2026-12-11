@@ -478,7 +478,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         `${stageLabels[row.from_stage] ?? row.from_stage} → ${stageLabels[row.to_stage] ?? row.to_stage} · ${row.reason}`))),
       el('dl', {}, ...Object.entries(state.objects).flatMap(([key, ref]) => [el('dt', {}, key), el('dd', {}, ref)])));
     if (history) history.open = modes[currentMode].disclosure === 'high';
-    const review = el('div', {}, el('p', {}, '用当前工作区的数据库与签字台账运行以下命令参数，签字后粘贴回执。'),
+    const review = el('div', {}, el('p', {}, '用当前工作区的数据库与签字台账运行以下命令。便携版用 runtime\\python.exe 替换 python，签字后粘贴回执。'),
       instructions, field('阶段签字回执编号', approval));
     const syncReview = () => {
       const selected = modes[mode.value];
@@ -487,7 +487,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         ? '需要阶段签字：' + selected.human_approval_points.map(value => stageLabels[value] ?? value).join('、')
         : '该模式无额外阶段签字要求。';
       modeHint.textContent = signoff + (selected.auto_quality_gate ? ' 导入成果后自动核验。' : ' 导入成果后手动核验。');
-      instructions.textContent = 'scripts/human_approval.py --store <数据库> --ledger <签字台账>'
+      instructions.textContent = 'python -m backend.human_approval --store <数据库> --ledger <签字台账>'
         + ` --design-project-id ${project.project_id} --target-stage ${stage.value}`;
       approval.value = '';
     };
@@ -821,8 +821,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
             requestAnimationFrame(() => { statement.focus(); statement.select(); });
           }));
       }
-      history.append(fold('登记专业验收', el('p', {}, '请在本机运行 scripts/human_approval.py，为此版本签字。'),
-        el('code', {}, result.result_id), ...scoreFields, field('签字回执编号', approval), action('登记通过', async () => {
+      history.append(fold('登记专业验收', el('p', {}, '请由评阅人在本机运行以下命令。便携版用 runtime\\python.exe 替换 python；数据库和签字台账都在当前工作区。'),
+        el('code', {}, `python -m backend.human_approval --store <数据库> --ledger <签字台账> --result-id ${result.result_id}`), ...scoreFields, field('签字回执编号', approval), action('登记通过', async () => {
           await api(path, { axis: 'professional', professional_verdict: 'PASS', approval_ref: needed(approval.value, '请填写回执编号。') });
           reload();
         })));
