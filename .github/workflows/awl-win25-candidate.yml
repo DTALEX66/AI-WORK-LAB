@@ -20,9 +20,9 @@ jobs:
         working-directory: awl
     env:
       AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
-      AWL_PRODUCT: '57c7d22b3271817385c61c2680045dbeca6dbb33'
-      AWL_TREE: 'dd7a46bca19f56431187d13346a7d66660625c12'
-      AWL_BUNDLE: '1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d'
+      AWL_PRODUCT: '10443c20098c5542ffe2916b1761ea1ebd20010e'
+      AWL_TREE: 'ab3a4443e76c5460cced6127b716433a18727015'
+      AWL_BUNDLE: '6fffc435b0d2578e63c0afd37ed765b0813c21e59b93937e64f0aaed69542dbe'
       PYTHONUTF8: '1'
       PYTHONNOUSERSITE: '1'
     steps:
@@ -38,13 +38,20 @@ jobs:
         run: |
           if ($env:AWL_PRODUCT -notmatch '^[a-f0-9]{40}$' -or $env:AWL_TREE -notmatch '^[a-f0-9]{40}$') { throw 'Product and tree pins are required' }
           if ((git rev-parse HEAD) -cne $env:AWL_PRODUCT -or (git rev-parse 'HEAD^{tree}') -cne $env:AWL_TREE) { throw 'Wrong product checkout' }
+          $lastWorkflow = 'e6720722143744a5282614ba6492dcc82b870c46'
+          $shutdownProduct = '57c7d22b3271817385c61c2680045dbeca6dbb33'
+          if ((git rev-parse 'HEAD^') -cne $lastWorkflow -or (git rev-parse "$lastWorkflow^") -cne $shutdownProduct) { throw 'Unexpected local review ancestry' }
+          $reviewFiles = @('PROJECT_CURRENT.md','apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/human_approval.py','config/rebuilt-artifacts.json')
+          $reviewActual = @(git diff --name-only $lastWorkflow $env:AWL_PRODUCT)
+          if ($reviewActual.Count -ne 5 -or (Compare-Object $reviewFiles $reviewActual)) { throw 'Unexpected packaged review delta' }
+          if ((Get-FileHash -LiteralPath 'backend/human_approval.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '4d618fdea5de9dccd481bbb9999d17fd9fef92a8969f47c021d3e3ab83e3c9e4') { throw 'Packaged review entry does not match' }
           $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
           $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
           $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse 'HEAD^') -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
           $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
           if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
-          $productDelta = @(git diff --name-only $diagnostic $env:AWL_PRODUCT)
+          $productDelta = @(git diff --name-only $diagnostic $shutdownProduct)
           if ($productDelta.Count -ne 1 -or $productDelta[0] -cne 'backend/__main__.py') { throw 'Unexpected shutdown product delta' }
           $changed = @(git diff --name-only $env:AWL_PRODUCT $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
@@ -338,7 +345,7 @@ jobs:
               require(pth.read_text().splitlines()[:2]==['python313.zip','.'],'unexpected vendor search configuration')
               pth.write_bytes(b'python313.zip\r\n.\r\nsite-packages\r\n')
               lib=runtime/'site-packages'
-              for module in ('backend/__main__.py','PIL/Image.py','yaml/__init__.py','jsonschema/__init__.py','rpds/__init__.py'):
+              for module in ('backend/__main__.py','backend/human_approval.py','PIL/Image.py','yaml/__init__.py','jsonschema/__init__.py','rpds/__init__.py'):
                   require((lib/module).is_file(),f'runtime module file missing: {module}')
               src=Path(__file__).with_name('launch.py')
               (out/'launch.py').write_bytes(src.read_bytes())
@@ -510,6 +517,29 @@ jobs:
               init=json.loads(check([*backend,"--init"]).stdout)
               require(init["status"]=="WORKSPACE_INITIALIZED","fresh workspace init missing")
               marker=work/init["marker"];marker_sha=digest(marker)
+              _PHASE="LOCAL_REVIEW_CLI"
+              entry=[str(exe),"-B","-m","backend.human_approval"]
+              help_text=check([*entry,"--help"]).stdout
+              require("--result-id" in help_text and "--design-project-id" in help_text,"review module help missing")
+              store=temp/"synthetic-review.sqlite3"
+              ledger=temp/"synthetic-review-ledger.json"
+              fixture=(
+                  "import sys; from pathlib import Path; from backend.core.unified_store import UnifiedStore\n"
+                  "db=UnifiedStore(Path(sys.argv[1]))\n"
+                  "p=db.register_project(source='design', display_name='Synthetic CLI fixture', data_origin='test')\n"
+                  "t=db.create_task(project_id=p['project_id'], kind='design', title='Synthetic review task', input_refs=[], acceptance={})\n"
+                  "a,_=db.create_attempt(t['task_id'], idempotency_key='review-fixture', execution_mode='MANUAL_COPY')\n"
+                  "r=db.record_result(task_id=t['task_id'], attempt_id=a['attempt_id'], pack_id=None, subject_fingerprint='', artifact_refs=[], content_sha256='a'*64, raw={'fixture': True}, data_origin='test', declared_result_id='native-review-fixture')\n"
+                  "db.record_verification(result_id=r['result_id'], axis='technical', outcome='PASS', subject_fingerprint=r['content_sha256'], evidence_refs=['probe:synthetic'], data_origin='test')\n"
+                  "db.close(); print(r['result_id'])\n"
+              )
+              result_id=check([str(exe),"-B","-c",fixture,str(store)]).stdout.strip()
+              require(bool(result_id) and store.is_file() and not ledger.exists(),"synthetic CLI subject missing")
+              # No fixture override, no human signature. Pipe cannot mint an approval.
+              refused=subprocess.run([*entry,"--store",str(store),"--ledger",str(ledger),"--result-id",result_id],
+                                     cwd=temp,env=env,input="",capture_output=True,encoding="utf-8",timeout=20)
+              require(refused.returncode==1 and "HUMAN_GATE_REQUIRES_TTY" in refused.stderr
+                      and "APPROVAL_MINTED" not in refused.stdout and not ledger.exists(),"piped review was not safely refused")
               fetch=build_opener(ProxyHandler({}))
               rows=[]
               project_id=None
@@ -563,7 +593,7 @@ jobs:
               require(digest(marker)==marker_sha,"marker was overwritten")
               rehash()
               _PHASE="WRITE_RECEIPT"
-              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"cycles":rows,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
+              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"review_cli_help":True,"review_cli_pipe_refused":True,"review_signature":"NOT_PERFORMED","cycles":rows,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
           if __name__=="__main__":
               if len(sys.argv)==3 and sys.argv[1]=="--stop-console":
                   require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]))
@@ -591,7 +621,7 @@ jobs:
           $env:TMP = $env:TEMP
           & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
           if ($LASTEXITCODE -ne 0) {
-            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
             $safe = @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $allowed })
             if ($safe.Count -eq 1) { Write-Output $safe[0] } else { Write-Output 'AWL_NATIVE_DIAG phase=PROCESS_START kind=NO_SINGLE_DIAGNOSTIC' }
             throw 'Native embedded Python / Edge qualification did not pass'
@@ -599,9 +629,9 @@ jobs:
           $matches = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'native-evidence.json' -File -Recurse)
           if ($matches.Count -ne 1) { throw 'Expected one native fixture receipt' }
           $native = Get-Content -Raw -LiteralPath $matches[0].FullName | ConvertFrom-Json
-          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
-          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true"
-          Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback. Not Windows 11 clean machine, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
+          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or !$native.review_cli_help -or !$native.review_cli_pipe_refused -or $native.review_signature -cne 'NOT_PERFORMED' -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
+          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true PACKAGED_REVIEW_CLI_PIPE_REFUSED=true HUMAN_REVIEW_NOT_PERFORMED=true"
+          Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback, and terminal gate noninteractive refusal (no signature). Not Windows 11 clean machine, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
 
       - name: Confirm source stayed pinned
         if: "${{ !cancelled() }}"
