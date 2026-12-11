@@ -19,6 +19,7 @@ jobs:
         shell: pwsh
         working-directory: awl
     env:
+      AWL_W31: 'b9e6256530db7cd61eb360a34b36193ca118f721'
       AWL_W3: 'c2dc03230bd113b1d920ba61bdc31da94583b6e6'
       AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
       AWL_PRODUCT: '10443c20098c5542ffe2916b1761ea1ebd20010e'
@@ -49,14 +50,16 @@ jobs:
           $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
           $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
           $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
+          if ((git rev-parse "$shutdownProduct^") -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_W31 -or (git rev-parse "$($env:AWL_W31)^") -cne $env:AWL_W3 -or (git rev-parse "$($env:AWL_W3)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
           $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
           if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
           $productDelta = @(git diff --name-only $diagnostic $shutdownProduct)
           if ($productDelta.Count -ne 1 -or $productDelta[0] -cne 'backend/__main__.py') { throw 'Unexpected shutdown product delta' }
           $priorChanged = @(git diff --name-only $env:AWL_PRODUCT $env:AWL_W3)
           if ($priorChanged.Count -ne 1 -or $priorChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W3 delta' }
-          $changed = @(git diff --name-only $env:AWL_W3 $env:GITHUB_SHA)
+          $bindingChanged = @(git diff --name-only $env:AWL_W3 $env:AWL_W31)
+          if ($bindingChanged.Count -ne 1 -or $bindingChanged[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected W3.1 delta' }
+          $changed = @(git diff --name-only $env:AWL_W31 $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
           if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
@@ -464,7 +467,43 @@ jobs:
           def require(ok,message):
               if not ok: raise RuntimeError(message)
           def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
-          def stop_console(pid):
+          def process_snapshot():
+              k=ctypes.WinDLL("kernel32",use_last_error=True)
+              class Entry(ctypes.Structure):
+                  _fields_=[
+                      ("size",wintypes.DWORD),("usage",wintypes.DWORD),("pid",wintypes.DWORD),
+                      ("heap",ctypes.c_size_t),("module",wintypes.DWORD),("threads",wintypes.DWORD),
+                      ("parent",wintypes.DWORD),("priority",wintypes.LONG),("flags",wintypes.DWORD),
+                      ("image",wintypes.WCHAR * 260),
+                  ]
+              k.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD]
+              k.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
+              for name in ("Process32FirstW","Process32NextW"):
+                  call=getattr(k,name)
+                  call.argtypes=[wintypes.HANDLE,ctypes.POINTER(Entry)];call.restype=wintypes.BOOL
+              k.CloseHandle.argtypes=[wintypes.HANDLE];k.CloseHandle.restype=wintypes.BOOL
+              snap=k.CreateToolhelp32Snapshot(2,0)
+              require(snap not in (None,ctypes.c_void_p(-1).value),"process snapshot unavailable")
+              try:
+                  entry=Entry();entry.size=ctypes.sizeof(entry)
+                  require(k.Process32FirstW(snap,ctypes.byref(entry)),"empty process snapshot")
+                  result={}
+                  while True:
+                      result[entry.pid]=(entry.parent,entry.image.casefold())
+                      if not k.Process32NextW(snap,ctypes.byref(entry)):
+                          require(ctypes.get_last_error()==18,"incomplete process snapshot")
+                          return result
+              finally:k.CloseHandle(snap)
+          def launcher_tree(processes, own, root):
+              require(processes.get(root,(None,None))[1]=="cmd.exe","launcher is not cmd.exe")
+              require(len(own)==3 and root in own,"unexpected launcher console membership")
+              wrappers={pid for pid in own if processes.get(pid)==(root,"python.exe")}
+              require(len(wrappers)==1,"expected one launcher Python child")
+              (wrapper,)=wrappers
+              (service,)=own-{root,wrapper}
+              require(processes.get(service)==(wrapper,"python.exe"),"expected one backend Python grandchild")
+              return wrapper, service
+          def stop_console(pid, launcher=False):
               k=ctypes.WinDLL("kernel32",use_last_error=True)
               k.AttachConsole.argtypes=[wintypes.DWORD];k.AttachConsole.restype=wintypes.BOOL
               k.GetConsoleProcessList.argtypes=[ctypes.POINTER(wintypes.DWORD),wintypes.DWORD]
@@ -477,7 +516,13 @@ jobs:
               try:
                   ids=(wintypes.DWORD*16)()
                   n=k.GetConsoleProcessList(ids,len(ids))
-                  require(n==2 and set(ids[:n])=={pid,os.getpid()},"refusing non-owned console")
+                  require(0<n<=len(ids),"refusing oversized console")
+                  observed=set(ids[:n])
+                  require(os.getpid() in observed,"helper not attached")
+                  if launcher:
+                      launcher_tree(process_snapshot(), observed-{os.getpid()}, pid)
+                  else:
+                      require(n==2 and observed=={pid,os.getpid()},"refusing non-owned console")
                   require(k.SetConsoleCtrlHandler(None,True),"could not shield helper")
                   require(k.GenerateConsoleCtrlEvent(0,0),"native Ctrl+C failed")
                   time.sleep(.35)
@@ -494,6 +539,84 @@ jobs:
                       return v
                   time.sleep(.1)
               raise TimeoutError("workbench not ready")
+          def launcher_command(cmd, batch, workspace):
+              # /S strips only the first and final quote following /C; keep inner path quotes.
+              for path in (cmd,batch,workspace):
+                  require(not any(c in str(path) for c in '"%!^&|<>()\r\n'),"unexpected command path metacharacter")
+              return f'"{cmd}" /d /v:off /s /c ""{batch}" --no-browser --workspace "{workspace}""'
+
+          def run_launcher_cycles(root, exe, temp, env):
+              global _PHASE
+              work=(temp/"CMD Workspace 测试 空格").resolve();work.mkdir()
+              require(not any(work.iterdir()),"launcher workspace was not empty")
+              cmd=(P(os.environ["SystemRoot"])/"System32/cmd.exe").resolve(strict=True)
+              batch=(root/"Start AI-WORK-LAB.cmd").resolve(strict=True)
+              outside=(temp/"Outside CWD 中文").resolve();outside.mkdir()
+              fetch=build_opener(ProxyHandler({}))
+              rows=[]
+              project_id=None
+              for cycle in range(2):
+                  _PHASE="CMD_START"
+                  log=temp/f"cmd-{cycle}.log"
+                  with log.open("wb") as f:
+                      proc=subprocess.Popen(launcher_command(cmd,batch,work),executable=str(cmd),
+                                            cwd=outside,env=env,stdin=subprocess.PIPE,stdout=f,
+                                            stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_CONSOLE)
+                  try:
+                      _PHASE="CMD_LISTENER"
+                      info=ready(proc,log,work)
+                      url=f"http://127.0.0.1:{info['port']}"
+                      store=P(info["unified_store"]).resolve()
+                      require(store.is_relative_to(work) and store.is_file(),"launcher did not use requested store path")
+                      launch_records=[json.loads(s) for s in log.read_text(encoding="utf-8",errors="replace").splitlines()
+                                      if s.startswith(('{"status": "WORKSPACE_INITIALIZED"', '{"status": "WORKSPACE_ALREADY_INITIALIZED"'))]
+                      expected_init="WORKSPACE_ALREADY_INITIALIZED" if cycle else "WORKSPACE_INITIALIZED"
+                      require(len(launch_records)==1 and launch_records[0]["status"]==expected_init
+                              and launch_records[0]["marker_written"] is (cycle==0),"launcher did not own init/re-init")
+                      require(P(launch_records[0]["workspace"]).resolve()==work,"launcher init chose wrong workspace")
+                      marker=(work/launch_records[0]["marker"]).resolve(strict=True)
+                      require(marker.is_relative_to(work),"marker is outside test workspace")
+                      marker_sha=digest(marker)
+                      if cycle:
+                          require(marker_sha==rows[0]["marker_sha256"],"launcher replaced prior workspace marker")
+                      _PHASE="CMD_DATA"
+                      with fetch.open(Request(url+"/api/local-session",headers={"Sec-Fetch-Site":"same-origin"}),timeout=8) as response:
+                          token=json.load(response)["token"]
+                      require(bool(re.fullmatch("[0-9a-f]{64}",token)),"ephemeral local session malformed")
+                      headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Origin":url,"Sec-Fetch-Site":"same-origin"}
+                      if cycle==0:
+                          body=json.dumps({"name":"Synthetic CMD flow","source":"work","root_path":str(work),"data_origin":"test"}).encode()
+                          with fetch.open(Request(url+"/api/v1/projects",data=body,headers=headers,method="POST"),timeout=8) as response:
+                              value=json.load(response)
+                              require(response.status==201 and value["data_origin"]=="test","launcher HTTP create refused")
+                              project_id=value["project_id"]
+                      with fetch.open(Request(url+"/api/v1/projects",headers=headers),timeout=8) as response:
+                          current=[v for v in json.load(response)["unified"] if v["project_id"]==project_id]
+                          require(len(current)==1 and current[0]["data_origin"]=="test","launcher cold readback mismatch")
+                      _PHASE="CMD_STOP"
+                      stop=subprocess.run([str(exe),"-B",str(P(__file__).resolve()),"--stop-launcher-console",str(proc.pid)],
+                                          cwd=outside,env=env,creationflags=subprocess.DETACHED_PROCESS,
+                                          capture_output=True,encoding="utf-8",timeout=12)
+                      require(stop.returncode==0,"launcher console signal unproven")
+                      # If CMD itself prompts about cancelling the batch after Ctrl+C, answer
+                      # No so the owned batch can finish and report the Python wrapper's status.
+                      try: proc.stdin.write(b"N\r\n");proc.stdin.flush()
+                      except BrokenPipeError:pass
+                      _PHASE="CMD_WAIT_EXIT"
+                      require(proc.wait(timeout=14)==0,"actual launcher did not exit with status zero")
+                      import socket
+                      with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
+                          sock.settimeout(2)
+                          require(sock.connect_ex(("127.0.0.1",info["port"]))==10061,"listener did not refuse connection after launcher exit")
+                      rows.append({"cycle":cycle,"exit":0,"project_http_readback":True,"marker_sha256":marker_sha})
+                  finally:
+                      if proc.poll() is None:
+                          # Failure-only cleanup of the exact child handle; Windows runner is ephemeral.
+                          proc.terminate();proc.wait(timeout=10)
+                      try:proc.stdin.close()
+                      except BrokenPipeError:pass
+              return rows
+
           def main():
               global _PHASE, _FIRST
               ap=argparse.ArgumentParser()
@@ -606,14 +729,15 @@ jobs:
                           # Failure-only cleanup: the exact process handle created above.
                           _PHASE="CLEANUP"
                           proc.terminate();proc.wait(timeout=10)
+              cmd_cycles=run_launcher_cycles(root,exe,temp,env)
               _PHASE="FINAL_HASH"
               require(digest(marker)==marker_sha,"marker was overwritten")
               rehash()
               _PHASE="WRITE_RECEIPT"
-              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"review_cli_help":True,"review_cli_pipe_refused":True,"review_signature":"NOT_PERFORMED","cycles":rows,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
+              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"review_cli_help":True,"review_cli_pipe_refused":True,"review_signature":"NOT_PERFORMED","cycles":rows,"cmd_cycles":cmd_cycles,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
           if __name__=="__main__":
-              if len(sys.argv)==3 and sys.argv[1]=="--stop-console":
-                  require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]))
+              if len(sys.argv)==3 and sys.argv[1] in ("--stop-console","--stop-launcher-console"):
+                  require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]),sys.argv[1]=="--stop-launcher-console")
               else:
                   try:
                       main()
@@ -638,7 +762,7 @@ jobs:
           $env:TMP = $env:TEMP
           & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
           if ($LASTEXITCODE -ne 0) {
-            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|CMD_START|CMD_LISTENER|CMD_DATA|CMD_STOP|CMD_WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
             $safe = @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $allowed })
             if ($safe.Count -eq 1) { Write-Output $safe[0] } else { Write-Output 'AWL_NATIVE_DIAG phase=PROCESS_START kind=NO_SINGLE_DIAGNOSTIC' }
             throw 'Native embedded Python / Edge qualification did not pass'
@@ -646,9 +770,9 @@ jobs:
           $matches = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'native-evidence.json' -File -Recurse)
           if ($matches.Count -ne 1) { throw 'Expected one native fixture receipt' }
           $native = Get-Content -Raw -LiteralPath $matches[0].FullName | ConvertFrom-Json
-          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or !$native.review_cli_help -or !$native.review_cli_pipe_refused -or $native.review_signature -cne 'NOT_PERFORMED' -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
-          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true PACKAGED_REVIEW_CLI_PIPE_REFUSED=true HUMAN_REVIEW_NOT_PERFORMED=true"
-          Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback, and terminal gate noninteractive refusal (no signature). Not Windows 11 clean machine, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
+          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or $native.cmd_cycles.Count -ne 2 -or ($native.cmd_cycles | Where-Object { !$_.project_http_readback -or $_.exit -ne 0 }) -or !$native.review_cli_help -or !$native.review_cli_pipe_refused -or $native.review_signature -cne 'NOT_PERFORMED' -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
+          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true NATIVE_CMD_CYCLES=$($native.cmd_cycles.Count) PACKAGED_REVIEW_CLI_PIPE_REFUSED=true HUMAN_REVIEW_NOT_PERFORMED=true"
+          Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback, terminal gate noninteractive refusal (no signature), and actual CMD launch with --no-browser and a separate Unicode-path workspace. Not Windows 11 clean machine, default browser launch or GUI double-click, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
 
       - name: Confirm source stayed pinned
         if: "${{ !cancelled() }}"
