@@ -1339,7 +1339,7 @@ function handoffQueue() {
           "div",
           {},
           project2 ? el("a", { href: recordLink(project2.project_id, task.task_id) }, task.title) : el("strong", {}, task.title),
-          el("small", {}, `${project2?.display_name ?? "项目未读回"} · ${taskKinds[task.kind]} · ${lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)
+          el("small", {}, `${project2?.display_name ?? "项目未读回"} · ${taskKinds[task.kind]} · ${task.lifecycle === "COMPLETED" ? "已记录完成 · 查看依据" : lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)
         ));
       })) : el("p", {}, "当前没有工作、维护或改进任务记录。"));
       const byProject = /* @__PURE__ */ new Map();
@@ -1530,7 +1530,19 @@ async function workHandoffControls(task) {
       downloadFile(new Blob([pack.handoff_text], { type: "text/markdown" }), `AIWORKLAB-${pack.pack_id}.md`);
     }, false)
   );
-  if (finished) return controls;
+  const verifyLatest = (label) => {
+    const latest = task.results.filter((result) => result.attempt_id === attempt.attempt_id).at(-1);
+    if (latest) controls.append(action(label, async () => {
+      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: "technical" });
+    }));
+  };
+  if (finished) {
+    if (task.lifecycle === "COMPLETED" && attempt.execution_state === "RESULT_RECEIVED") {
+      controls.append(el("p", {}, "最近一次核验的结果已保存，不代表现场持续正常。"));
+      verifyLatest("重新核验维护结果");
+    }
+    return controls;
+  }
   if (attempt.execution_state === "WAITING_HANDOFF" && pack.status === "WAITING_APPROVAL") {
     const grant = el("input", { maxlength: 200 });
     controls.append(field("已获授权编号", grant), action("登记维护授权", async () => {
@@ -1562,10 +1574,7 @@ async function workHandoffControls(task) {
       await api(endpoint + "/results", { result, data_origin: attempt.data_origin });
     }));
   } else if (attempt.execution_state === "RESULT_RECEIVED") {
-    const latest = task.results.filter((result) => result.attempt_id === attempt.attempt_id).at(-1);
-    if (latest) controls.append(action("运行维护技术核验", async () => {
-      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: "technical" });
-    }));
+    verifyLatest("运行维护技术核验");
   }
   return controls;
 }
@@ -1585,7 +1594,8 @@ async function importImage(project2, file) {
   return asset;
 }
 async function renderHandoffs(target) {
-  const params = new URLSearchParams(window.location.hash.split("?")[1]);
+  const routeHash = window.location.hash;
+  const params = new URLSearchParams(routeHash.split("?")[1]);
   const { unified } = await api("/v1/projects");
   if (!Array.isArray(unified)) {
     target.append(el("h2", {}, "任务交接"), ...shapeNoticeRows({ [SHAPE_MISSING]: ["unified"] }));
@@ -1612,6 +1622,7 @@ async function renderHandoffs(target) {
       `/v1/tasks/${encodeURIComponent(task2.task_id)}/completion`
     );
     const state = support.supported ? "当前完成依据已读回" : support.historical_fact ? "有历史通过记录，当前完成依据不足" : "当前完成依据不足";
+    const lifecycleState = task2.lifecycle === "COMPLETED" && support.supported !== true ? "当前完成依据不足" : lifecycleLabels[task2.lifecycle] ?? task2.lifecycle;
     const workControls = await workHandoffControls(task2);
     const { delivery, materials: materials2 } = task2.acceptance;
     const workBrief = delivery || materials2 ? section(
@@ -1650,7 +1661,7 @@ ${delivery || "未填写"}
         "div",
         {},
         el("h2", {}, task2.title),
-        el("p", {}, `${project22.display_name} · ${taskKinds[task2.kind]} · ${lifecycleLabels[task2.lifecycle] ?? task2.lifecycle} · ${originLabel(project22)}`)
+        el("p", {}, `${project22.display_name} · ${taskKinds[task2.kind]} · ${lifecycleState} · ${originLabel(project22)}`)
       ), back),
       section(
         "账本完成依据",
@@ -2073,22 +2084,85 @@ ${delivery || "未填写"}
       ));
     }
   }
+  const historyKey = "awlHandoffOriginal";
+  const entryState = () => {
+    const state = window.history.state;
+    return state && typeof state === "object" && !Array.isArray(state) ? state : {};
+  };
+  const stored = entryState()[historyKey];
+  const saveSelection = (value) => {
+    const state = { ...entryState() };
+    if (value) state[historyKey] = value;
+    else if (Object.hasOwn(state, historyKey)) delete state[historyKey];
+    else return;
+    window.history.replaceState(state, "");
+  };
+  const sameEntry = () => right.isConnected && window.location.hash === routeHash;
+  let requestVersion = 0;
+  let clearVisible;
+  let reopenOriginal;
   for (const [index, result] of task.results.entries()) {
     const asset = result.raw.returnedAsset;
     const history = section("返回版本 v" + (index + 1), el("p", {}, result.raw.summary));
     right.append(history);
     if (asset) {
-      const preview2 = el("div");
-      history.append(action("查看原件 · " + (result.raw.filename || asset.id), async () => {
-        const read = await api(`/v1/results/${result.result_id}?view=original`);
-        if (read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
-          throw new Error("当前原件与收到的版本不符。");
-        const src = "data:" + read.asset.media_type + ";base64," + read.content_base64;
-        preview2.replaceChildren(
-          el("img", { src, alt: result.raw.summary, class: "handoff-preview" }),
-          el("a", { href: src, download: result.raw.filename || "原件" }, "保存原件")
-        );
-      }), preview2);
+      const identity = {
+        projectId: project2.project_id,
+        taskId: task.task_id,
+        resultId: result.result_id,
+        assetId: asset.id,
+        versionId: asset.version_id,
+        sha256: asset.sha256
+      };
+      const preview2 = el("div", { class: "handoff-original", "aria-live": "polite" });
+      const open = el("button", {
+        type: "button",
+        class: "handoff-action",
+        "aria-expanded": "false",
+        onclick: () => {
+          void showOriginal();
+        }
+      }, "查看原件 · " + (result.raw.filename || asset.id));
+      const close = el("button", { type: "button", class: "ghost-btn", onclick: () => {
+        requestVersion += 1;
+        if (sameEntry()) saveSelection();
+        clearVisible?.();
+        clearVisible = void 0;
+        open.focus();
+      } }, "关闭原件");
+      async function showOriginal(restoring = false) {
+        if (!sameEntry()) return;
+        const request = ++requestVersion;
+        clearVisible?.();
+        if (!restoring) saveSelection();
+        clearVisible = () => {
+          preview2.replaceChildren();
+          open.setAttribute("aria-expanded", "false");
+        };
+        open.setAttribute("aria-expanded", "true");
+        preview2.replaceChildren(close, el("p", {}, "正在读取原件…"));
+        try {
+          const read = await api(`/v1/results/${encodeURIComponent(identity.resultId)}?view=original`);
+          if (request !== requestVersion || !sameEntry()) return;
+          if (read.asset.id !== identity.assetId || read.asset.version_id !== identity.versionId || read.asset.sha256 !== identity.sha256) {
+            saveSelection();
+            throw new Error("当前原件与收到的版本不符。");
+          }
+          const src = "data:" + read.asset.media_type + ";base64," + read.content_base64;
+          preview2.replaceChildren(
+            close,
+            el("img", { src, alt: result.raw.summary, class: "handoff-preview" }),
+            el("a", { href: src, download: result.raw.filename || "原件" }, "保存原件")
+          );
+          saveSelection(identity);
+        } catch (error) {
+          if (request === requestVersion && sameEntry()) preview2.replaceChildren(close, el("p", {}, errMsg(error)));
+        }
+      }
+      history.append(open, preview2);
+      if (stored && typeof stored === "object" && Object.entries(identity).every(([key, value]) => stored[key] === value)) {
+        reopenOriginal = () => showOriginal(true);
+      }
     }
     for (const review of result.verifications) {
       const label = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? review.checks?.automatic_technical ? "自动技术核验" : "技术核验" : "专业验收") + " · " + review.outcome;
@@ -2166,6 +2240,9 @@ ${delivery || "未填写"}
       ));
     }
   }
+  if (reopenOriginal) window.setTimeout(() => {
+    void reopenOriginal?.();
+  }, 0);
 }
 const PROJECT_DETAIL_RE = /^#\/projects\/([^/?#]+)$/;
 const PROJECT_ID_RE = /^[0-9a-f]{32}$/;

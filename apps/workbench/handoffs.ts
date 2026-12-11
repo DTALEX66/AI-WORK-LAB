@@ -142,7 +142,7 @@ export function handoffQueue(): HTMLElement {
         const project = projectById.get(task.project_id);
         return el('li', { class: 'list-item' }, el('div', {},
           project ? el('a', { href: recordLink(project.project_id, task.task_id) }, task.title) : el('strong', {}, task.title),
-          el('small', {}, `${project?.display_name ?? '项目未读回'} · ${taskKinds[task.kind]} · ${lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)));
+          el('small', {}, `${project?.display_name ?? '项目未读回'} · ${taskKinds[task.kind]} · ${task.lifecycle === 'COMPLETED' ? '已记录完成 · 查看依据' : lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)));
       })) : el('p', {}, '当前没有工作、维护或改进任务记录。'));
       const byProject = new Map<string, TaskRow[]>();
       for (const task of ledger.tasks) {
@@ -293,7 +293,19 @@ async function workHandoffControls(task: Task): Promise<HTMLElement | null> {
     action('下载维护任务包', async () => {
       downloadFile(new Blob([pack.handoff_text], { type: 'text/markdown' }), `AIWORKLAB-${pack.pack_id}.md`);
     }, false));
-  if (finished) return controls;
+  const verifyLatest = (label: string) => {
+    const latest = task.results.filter(result => result.attempt_id === attempt.attempt_id).at(-1);
+    if (latest) controls.append(action(label, async () => {
+      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: 'technical' });
+    }));
+  };
+  if (finished) {
+    if (task.lifecycle === 'COMPLETED' && attempt.execution_state === 'RESULT_RECEIVED') {
+      controls.append(el('p', {}, '最近一次核验的结果已保存，不代表现场持续正常。'));
+      verifyLatest('重新核验维护结果');
+    }
+    return controls;
+  }
   if (attempt.execution_state === 'WAITING_HANDOFF' && pack.status === 'WAITING_APPROVAL') {
     const grant = el('input', { maxlength: 200 });
     controls.append(field('已获授权编号', grant), action('登记维护授权', async () => {
@@ -321,10 +333,7 @@ async function workHandoffControls(task: Task): Promise<HTMLElement | null> {
       await api(endpoint + '/results', { result, data_origin: attempt.data_origin });
     }));
   } else if (attempt.execution_state === 'RESULT_RECEIVED') {
-    const latest = task.results.filter(result => result.attempt_id === attempt.attempt_id).at(-1);
-    if (latest) controls.append(action('运行维护技术核验', async () => {
-      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: 'technical' });
-    }));
+    verifyLatest('运行维护技术核验');
   }
   return controls;
 }
@@ -344,7 +353,8 @@ async function importImage(project: Project, file: File): Promise<AssetRecord> {
 }
 
 export async function renderHandoffs(target: HTMLElement): Promise<void> {
-  const params = new URLSearchParams(window.location.hash.split('?')[1]);
+  const routeHash = window.location.hash;
+  const params = new URLSearchParams(routeHash.split('?')[1]);
   const { unified } = await api<{ unified: Project[] }>('/v1/projects');
   if (!Array.isArray(unified)) {
     target.append(el('h2', {}, '任务交接'), ...shapeNoticeRows({ [SHAPE_MISSING]: ['unified'] }));
@@ -371,6 +381,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       `/v1/tasks/${encodeURIComponent(task.task_id)}/completion`);
     const state = support.supported ? '当前完成依据已读回' : support.historical_fact
       ? '有历史通过记录，当前完成依据不足' : '当前完成依据不足';
+    const lifecycleState = task.lifecycle === 'COMPLETED' && support.supported !== true
+      ? '当前完成依据不足' : lifecycleLabels[task.lifecycle] ?? task.lifecycle;
     const workControls = await workHandoffControls(task);
     const { delivery, materials } = task.acceptance;
     const workBrief = delivery || materials ? section('任务要求',
@@ -389,7 +401,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
           : el('p', {}, '暂无核验记录。'));
     });
     target.append(el('div', { class: 'page-head' }, el('div', {}, el('h2', {}, task.title),
-      el('p', {}, `${project.display_name} · ${taskKinds[task.kind]} · ${lifecycleLabels[task.lifecycle] ?? task.lifecycle} · ${originLabel(project)}`)), back),
+      el('p', {}, `${project.display_name} · ${taskKinds[task.kind]} · ${lifecycleState} · ${originLabel(project)}`)), back),
     section('账本完成依据', el('p', {}, state),
       ...(support.problems.length ? [el('ul', {}, ...support.problems.map(problem => el('li', {}, problem)))] : [])),
     ...(workBrief ? [workBrief] : []),
@@ -694,20 +706,74 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     }
   }
 
+  type OriginalSelection = {
+    projectId: string; taskId: string; resultId: string; assetId: string; versionId: string; sha256: string;
+  };
+  const historyKey = 'awlHandoffOriginal';
+  const entryState = (): Record<string, unknown> => {
+    const state: unknown = window.history.state;
+    return state && typeof state === 'object' && !Array.isArray(state) ? state as Record<string, unknown> : {};
+  };
+  const stored = entryState()[historyKey];
+  const saveSelection = (value?: OriginalSelection): void => {
+    const state = { ...entryState() };
+    if (value) state[historyKey] = value;
+    else if (Object.hasOwn(state, historyKey)) delete state[historyKey];
+    else return;
+    window.history.replaceState(state, '');
+  };
+  const sameEntry = () => right.isConnected && window.location.hash === routeHash;
+  let requestVersion = 0;
+  let clearVisible: (() => void) | undefined;
+  let reopenOriginal: (() => Promise<void>) | undefined;
   for (const [index, result] of task.results.entries()) {
     const asset = result.raw.returnedAsset;
     const history = section('返回版本 v' + (index + 1), el('p', {}, result.raw.summary));
     right.append(history);
     if (asset) {
-      const preview = el('div');
-      history.append(action('查看原件 · ' + (result.raw.filename || asset.id), async () => {
-        const read = await api<AssetContentResponse>(`/v1/results/${result.result_id}?view=original`);
-        if (read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
-          throw new Error('当前原件与收到的版本不符。');
-        const src = 'data:' + read.asset.media_type + ';base64,' + read.content_base64;
-        preview.replaceChildren(el('img', { src, alt: result.raw.summary, class: 'handoff-preview' }),
-          el('a', { href: src, download: result.raw.filename || '原件' }, '保存原件'));
-      }), preview);
+      const identity: OriginalSelection = {
+        projectId: project.project_id, taskId: task.task_id, resultId: result.result_id,
+        assetId: asset.id, versionId: asset.version_id, sha256: asset.sha256,
+      };
+      const preview = el('div', { class: 'handoff-original', 'aria-live': 'polite' });
+      const open = el('button', { type: 'button', class: 'handoff-action', 'aria-expanded': 'false',
+        onclick: () => { void showOriginal(); } }, '查看原件 · ' + (result.raw.filename || asset.id));
+      const close = el('button', { type: 'button', class: 'ghost-btn', onclick: () => {
+        requestVersion += 1;
+        if (sameEntry()) saveSelection();
+        clearVisible?.();
+        clearVisible = undefined;
+        open.focus();
+      } }, '关闭原件');
+      async function showOriginal(restoring = false): Promise<void> {
+        if (!sameEntry()) return;
+        const request = ++requestVersion;
+        clearVisible?.();
+        if (!restoring) saveSelection();
+        clearVisible = () => { preview.replaceChildren(); open.setAttribute('aria-expanded', 'false'); };
+        open.setAttribute('aria-expanded', 'true');
+        preview.replaceChildren(close, el('p', {}, '正在读取原件…'));
+        try {
+          const read = await api<AssetContentResponse>(`/v1/results/${encodeURIComponent(identity.resultId)}?view=original`);
+          if (request !== requestVersion || !sameEntry()) return;
+          if (read.asset.id !== identity.assetId || read.asset.version_id !== identity.versionId
+              || read.asset.sha256 !== identity.sha256) {
+            saveSelection();
+            throw new Error('当前原件与收到的版本不符。');
+          }
+          const src = 'data:' + read.asset.media_type + ';base64,' + read.content_base64;
+          preview.replaceChildren(close, el('img', { src, alt: result.raw.summary, class: 'handoff-preview' }),
+            el('a', { href: src, download: result.raw.filename || '原件' }, '保存原件'));
+          saveSelection(identity);
+        } catch (error) {
+          if (request === requestVersion && sameEntry()) preview.replaceChildren(close, el('p', {}, errMsg(error)));
+        }
+      }
+      history.append(open, preview);
+      if (stored && typeof stored === 'object'
+          && Object.entries(identity).every(([key, value]) => (stored as Record<string, unknown>)[key] === value)) {
+        reopenOriginal = () => showOriginal(true);
+      }
     }
     for (const review of result.verifications) {
       const label = review.checks?.revision_requested ? '已退回修改' :
@@ -762,4 +828,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         })));
     }
   }
+  // The shell renders off-DOM and commits in its promise continuation.
+  // Reopen after that commit so the same-entry guard sees the live panel.
+  if (reopenOriginal) window.setTimeout(() => { void reopenOriginal?.(); }, 0);
 }

@@ -963,6 +963,7 @@ class KnowledgeLibrary:
                                         f'query must be at most {MAX_QUERY} characters, '
                                         f'got {len(query)}')
         terms = _TERM.findall(query or '')[:8]
+        required_terms = set(terms)
         with closing(self._connect()) as conn:
             documents, _unreadable = _readings(conn)
             superseded_by, recommended = _statuses(conn)
@@ -1008,7 +1009,7 @@ class KnowledgeLibrary:
                         if _contains(_field_text(document, field), term):
                             fields.append(field)
                             hits.add(term)
-                if len(hits) != len(terms):
+                if hits != required_terms:
                     continue
                 relevance = (8 * ('title' in fields) + 4 * ('summary' in fields)
                              + 2 * ('domain_tags' in fields or 'task_tags' in fields)

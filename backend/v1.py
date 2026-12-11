@@ -1254,8 +1254,14 @@ class V1API:
         attempt = self.unified.get_attempt(result["attempt_id"])
         task = self.unified.get_task(result["task_id"])
         if axis == "technical":
-            verification = self._record_technical(result, attempt, task)
-            outcome = verification["outcome"]
+            fields = self._technical_fields(result, attempt, task)
+            outcome = fields["outcome"]
+            if task["kind"] == "work" and attempt["pack_plan_id"]:
+                pack = self.work.read_record(attempt["pack_plan_id"]) if outcome == "PASS" else None
+                if outcome != "PASS" or (pack or {}).get("status") == "SUCCEEDED":
+                    verification, state = self.unified.record_work_recheck(**fields)
+                    return handler.send_json(201, {**verification, "task_lifecycle_after": state})
+            verification = self.unified.record_verification(**fields)
             # a PASS closes the work record with the verdict's own evidence; a FAIL
             # leaves it open — the retry path is a new attempt with a new pack
             if outcome == "PASS" and attempt["pack_plan_id"]:
@@ -1359,8 +1365,12 @@ class V1API:
         return handler.send_json(201, {**verification, "task_lifecycle_after": state})
 
     def _record_technical(self, result, attempt, task, *, automatic=False):
-        outcome, detail, evidence, checks, validity = self._technical_verification(result, attempt, task)
         return self.unified.record_verification(
+            **self._technical_fields(result, attempt, task, automatic=automatic))
+
+    def _technical_fields(self, result, attempt, task, *, automatic=False):
+        outcome, detail, evidence, checks, validity = self._technical_verification(result, attempt, task)
+        return dict(
             result_id=result["result_id"], axis="technical", outcome=outcome,
             subject_fingerprint=result["content_sha256"],
             command_ref="backend.v1 technical rules + migrated verify_repair_record",
