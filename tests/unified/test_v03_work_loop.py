@@ -1048,3 +1048,93 @@ def test_entry_design_evidence_refusal_falsification():
     assert "checkout-root-resolved-elsewhere" in _evidence_refusal_problems(
         clean, status=409, ledger_rel=kwargs["ledger_rel"], ledger_present=False,
         resolved_root="Y", expected_root="X")
+
+
+def test_owner_registered_verifier_stays_pinned_and_manual(server, tmp_path):
+    """Real guarded loopback endpoints, actual files/SQLite; never execute selected script."""
+    import hashlib
+
+    root = tmp_path / "first"
+    other = tmp_path / "second"
+    root.mkdir()
+    other.mkdir()
+    marker = root / "SHOULD-NOT-EXIST"
+    script_a = root / "check.py"
+    script_b = root / "new_check.py"
+    script_a.write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n", encoding="utf-8")
+    script_b.write_text("# second check, recorded only\n", encoding="utf-8")
+    (other / script_a.name).write_bytes(script_a.read_bytes())
+    seed_issue(server.work.store, name=COLLECTOR)
+
+    def project_for(path):
+        status, out = server.client.post("/api/v1/projects", {
+            "source": "work", "name": path.name, "root_path": str(path), "data_origin": "test"})
+        assert status == 201, out
+        return out["project_id"]
+
+    def pack_for(project):
+        status, task = server.client.post("/api/v1/tasks", {
+            "project_id": project, "kind": "work", "title": "Synthetic verification setting",
+            "input_refs": [{"kind": "work_project", "project_id": project}],
+            "acceptance": {"professional_required": False}})
+        assert status == 201, task
+        status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts", {"idempotency_key": "start"})
+        assert status == 201, attempt
+        attempt_id = attempt["attempt_id"]
+        status, out = server.client.post(f"/api/v1/attempts/{attempt_id}/pack", {"manual": True})
+        assert status == 201, out
+        return out, f"/api/v1/attempts/{attempt_id}?view=manual-pack"
+
+    project, another = project_for(root), project_for(other)
+    endpoint = f"/api/v1/projects/{project}/work-verifier"
+    other_endpoint = f"/api/v1/projects/{another}/work-verifier"
+    assert server.client.get(endpoint, token=None)[0] == 401
+    assert server.client.get(endpoint) == (200, {"state": "UNSET", "entry": None})
+    original, _ = pack_for(project)
+    assert original["pack"]["status"] == "BLOCKED"
+    digest = hashlib.sha256(script_a.read_bytes()).hexdigest()
+    probe = {"path": script_a.name, "expected_sha256": None}
+    assert server.client.post(endpoint, probe, token=None)[0] == 401
+    status, data = server.client.post(endpoint, probe)
+    assert (status, data) == (200, {"state": "PREVIEW", "entry": {"path": script_a.name, "sha256": digest}})
+    assert server.client.get(endpoint) == (200, {"state": "UNSET", "entry": None})
+    payload = {"path": script_a.name, "expected_sha256": "0" * 64}
+    status, data = server.client.post(endpoint, payload)
+    assert (status, data["error"]) == (409, "WORK_VERIFIER_CHANGED")
+    for bad in (str(script_a), "../check.py", "not-a-file.py"):
+        assert server.client.post(endpoint, {"path": bad, "expected_sha256": None})[0] == 400
+    status, data = server.client.post(endpoint, dict(payload, expected_sha256=digest))
+    assert status == 200 and data["state"] == "REGISTERED"
+    assert server.client.get(other_endpoint) == (200, {"state": "UNSET", "entry": None})
+    unrelated, _ = pack_for(another)
+    assert unrelated["pack"]["status"] == "BLOCKED"
+    chosen, readback_url = pack_for(project)
+    pack = chosen["pack"]
+    assert pack["status"] == "WAITING_APPROVAL"
+    assert pack["packId"] != original["pack"]["packId"]
+    assert pack["plan"]["approval"]["status"] == "PENDING"
+    assert not pack["handoff"]["sent"] and not pack["handoff"]["dispatched"]
+    assert script_a.name in chosen["handoff_text"] and digest in chosen["handoff_text"]
+    assert Draft202012Validator(json.loads(PACK_SCHEMA_PATH.read_text(encoding="utf-8"))).is_valid(pack)
+    script_a.write_text("# edited after registration\n", encoding="utf-8")
+    assert server.client.get(endpoint)[1]["stale_reason"] == "VERIFIER_CONTENT_CHANGED"
+    stale, _ = pack_for(project)
+    assert stale["pack"]["status"] == "BLOCKED"
+    assert stale["pack"]["packId"] not in {pack["packId"], original["pack"]["packId"]}
+    from backend.core.workpacks import WorkPacks
+    reopened = WorkPacks(server.local_root / "work-store.sqlite3", grants_path=None)
+    try:
+        assert reopened.verifier(project_id=project, project_root=str(root))["state"] == "STALE"
+        assert reopened.manual_pack_readback(pack["packId"])["handoff_text"] == chosen["handoff_text"]
+    finally:
+        reopened.close()
+    assert server.client.get(readback_url)[1]["handoff_text"] == chosen["handoff_text"]
+    second_digest = hashlib.sha256(script_b.read_bytes()).hexdigest()
+    assert server.client.post(endpoint, {"path": script_b.name, "expected_sha256": second_digest})[1]["state"] == "REGISTERED"
+    updated, _ = pack_for(project)
+    assert updated["pack"]["packId"] != pack["packId"]
+    assert script_b.name in updated["handoff_text"] and second_digest in updated["handoff_text"]
+    assert server.client.post(endpoint, {"path": None, "expected_sha256": None}) == (200, {"state": "UNSET", "entry": None})
+    after_clear, _ = pack_for(project)
+    assert after_clear["pack"]["packId"] == original["pack"]["packId"]
+    assert not marker.exists()

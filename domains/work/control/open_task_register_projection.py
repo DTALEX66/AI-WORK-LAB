@@ -208,10 +208,11 @@ def _marker_record(*, task_id: str, status: str, state: str, reason: str,
     }
 
 
-def unreadable_marker(reason: str, *, evidence_ref: str | None = None) -> dict[str, Any]:
+def unreadable_marker(reason: str) -> dict[str, Any]:
+    """Expose the stable register label, not the path used for local I/O."""
     return _marker_record(task_id=UNREADABLE_MARKER_TASK_ID, status=STATE_UNREADABLE,
                           state=STATE_UNREADABLE, reason=reason,
-                          evidence_ref=evidence_ref or REGISTER_RELATIVE_PATH.as_posix())
+                          evidence_ref=REGISTER_RELATIVE_PATH.as_posix())
 
 
 def id_conflict_marker(task_id: str, reason: str) -> dict[str, Any]:
@@ -312,8 +313,8 @@ def load_register_task_records(root: Path,
         text = path.read_text(encoding="utf-8")
     except OSError as error:
         reason = f"登记表不可读:{error.strerror or type(error).__name__}"
-        return [unreadable_marker(reason, evidence_ref=path.as_posix())], STATE_UNREADABLE, reason
+        return [unreadable_marker(reason)], STATE_UNREADABLE, reason
     except UnicodeDecodeError:
         reason = "登记表不是 UTF-8 文本"
-        return [unreadable_marker(reason, evidence_ref=path.as_posix())], STATE_UNREADABLE, reason
+        return [unreadable_marker(reason)], STATE_UNREADABLE, reason
     return parse_register(text, authority_root=authority_root)

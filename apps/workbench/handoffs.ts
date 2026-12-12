@@ -234,6 +234,7 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
       projectPick.append(option(project.project_id, project.display_name));
       projectPick.value = project.project_id;
       status.textContent = '工作项目已登记。';
+      if (verifierSettings.open) void loadVerifier();
       newProject.open = false;
     } catch (error) {
       status.textContent = errMsg(error);
@@ -244,8 +245,99 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
   } }, '登记工作项目');
   const newProject = fold('登记本机工作项目', field('工作项目名称', projectName), field('本机项目目录', projectRoot), register);
   newProject.open = !available.length;
+  type Verifier = {state: string; entry: {path: string; sha256: string} | null; stale_reason?: string};
+  const staleGuidance: Readonly<Record<string, string>> = {
+    PROJECT_ROOT_UNAVAILABLE: '原项目目录找不到。把目录放回原位置，或登记移动后的目录为新项目。旧任务包保持不变。',
+    PROJECT_ROOT_CHANGED: '登记路径现在指向不同的项目目录。请恢复原目录，或把新目录登记为新项目。旧任务包保持不变。',
+    VERIFIER_FILE_UNAVAILABLE: '检查脚本找不到或无法读取。恢复原脚本，或填写项目内另一个脚本的路径，再预览并确认。',
+    VERIFIER_CONTENT_CHANGED: '脚本内容已变更。要采用新版本，请先预览并核对新的 SHA-256，再确认登记。旧任务包仍保留原版本。',
+    VERIFIER_SETTING_INVALID: '这条登记无法读取。可以清除后重新预览并确认；旧任务包不受影响。',
+  };
+  const verifierPath = el('input', {maxlength: 255, placeholder: '例如 checks/verify.py'});
+  const verifierStatus = el('p', {role: 'status', 'aria-live': 'polite'});
+  let preview: {project: string; path: string; sha256: string} | null = null;
+  const endpoint = (pid: string) => '/v1/projects/' + encodeURIComponent(pid) + '/work-verifier';
+  const save = el('button', {type: 'button', disabled: true}, '确认登记');
+  const clear = el('button', {type: 'button', disabled: true}, '清除登记');
+  const check = el('button', {type: 'button', disabled: true}, '预览检查入口');
+  const newRoot = el('button', {type: 'button', hidden: true}, '打开新项目登记');
+  newRoot.addEventListener('click', () => {
+    newProject.open = true;
+    projectRoot.focus();
+  });
+  let generation = 0;
+  async function loadVerifier() {
+    const gen = ++generation;
+    const pid = projectPick.value;
+    preview = null;
+    save.disabled = true;
+    clear.disabled = true;
+    check.disabled = true;
+    verifierPath.disabled = true;
+    newRoot.hidden = true;
+    verifierPath.value = '';
+    verifierStatus.textContent = pid ? '正在读取项目登记…' : '请先选择工作项目。';
+    if (!pid) return;
+    try {
+      const v = await api<Verifier>(endpoint(pid));
+      if (gen !== generation) return;
+      verifierPath.value = v.entry?.path ?? '';
+      clear.disabled = v.state === 'UNSET';
+      const reason = v.stale_reason ?? '';
+      const rootUnavailable = v.state === 'STALE' && (reason === 'PROJECT_ROOT_UNAVAILABLE' || reason === 'PROJECT_ROOT_CHANGED');
+      check.disabled = rootUnavailable;
+      verifierPath.disabled = rootUnavailable;
+      newRoot.hidden = !rootUnavailable;
+      verifierStatus.textContent = v.state === 'REGISTERED' ? '已登记，只供人工运行。SHA-256 ' + v.entry?.sha256
+        : v.state === 'STALE' ? (staleGuidance[reason] ?? '这条登记已失效。请核对项目目录和脚本后重新登记。') : '尚未登记。';
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  }
+  const verifierSettings = fold('工作项目的检查入口',
+    el('p', {}, '选择一个项目并登记其目录内无需参数的 Python 检查脚本。工作台只核对文件摘要，不运行脚本；登记只用于新生成的任务包。'),
+    field('项目内相对路径', verifierPath), el('div', {}, check, save, clear, newRoot), verifierStatus);
+  projectPick.addEventListener('change', () => { void loadVerifier(); });
+  verifierSettings.addEventListener('toggle', () => { if (verifierSettings.open) void loadVerifier(); });
+  verifierPath.addEventListener('input', () => { ++generation; preview = null; save.disabled = true; });
+  check.addEventListener('click', async () => {
+    const gen = ++generation;
+    const project = projectPick.value;
+    const path = verifierPath.value.trim();
+    preview = null;
+    save.disabled = true;
+    if (!project || !path) { verifierStatus.textContent = '请先选择工作项目并填写相对路径。'; return; }
+    try {
+      const v = await api<Verifier>(endpoint(project), {path, expected_sha256: null});
+      if (gen !== generation || !v.entry) return;
+      preview = {project, ...v.entry};
+      save.disabled = false;
+      verifierStatus.textContent = '尚未登记。请核对 ' + v.entry.path + ' · SHA-256 ' + v.entry.sha256;
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  });
+  save.addEventListener('click', async () => {
+    const chosen = preview;
+    if (!chosen || chosen.project !== projectPick.value || chosen.path !== verifierPath.value.trim()) return;
+    const gen = ++generation;
+    preview = null;
+    save.disabled = true;
+    try {
+      await api<Verifier>(endpoint(chosen.project), {path: chosen.path, expected_sha256: chosen.sha256});
+      if (gen === generation) await loadVerifier();
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  });
+  clear.addEventListener('click', async () => {
+    const project = projectPick.value;
+    if (!project) return;
+    const gen = ++generation;
+    preview = null;
+    save.disabled = true;
+    clear.disabled = true;
+    try {
+      await api<Verifier>(endpoint(project), {path: null, expected_sha256: null});
+      if (gen === generation) await loadVerifier();
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  });
   return el('div', { class: 'handoff-page' }, el('div', { class: 'page-head' },
-    el('h2', {}, '新建维护任务'), el('a', { href: '#/dashboard' }, '返回总览')), newProject, form);
+    el('h2', {}, '新建维护任务'), el('a', { href: '#/dashboard' }, '返回总览')), newProject, form, verifierSettings);
 }
 
 async function workHandoffControls(task: Task): Promise<HTMLElement | null> {

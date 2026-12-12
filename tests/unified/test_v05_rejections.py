@@ -740,6 +740,15 @@ def test_contracts_control_plane_reads_the_published_request_contract(server):
     assert set(control_service.OPERATIONS) == set(published)
     plane = work_surfaces.control_plane(server.api)
     assert plane._schema == schema, "the descriptor is served from the file this test just read"
+    # The ordinary read descriptor is portable; the separate diagnostics and
+    # operations keep their real filesystem roots. No client CWD is involved.
+    assert descriptor["project_root"] == "."
+    assert plane.project_root == server.api.repo_root.resolve()
+    assert plane.project_root.is_absolute()
+    assert server.client.get("/api/work/control/descriptor", token=None)[0] == 401
+    diag_status, diagnostics = server.client.get("/api/environment")
+    assert diag_status == 200
+    assert diagnostics["project_root"] == server.workspace.as_posix()
     assert schema["properties"]["schema_version"]["const"] == "worklab/control-operation/v1"
     assert schema["title"] == "Control Surface Operation Request"
     assert schema["additionalProperties"] is False
@@ -795,6 +804,24 @@ def test_contracts_control_request_documents_accepted_and_refused_with_named_cod
     status, body = server.client.post("/api/work/control/operations", _control_request())
     assert status == 400 and body.get("error") == "INVALID_PROJECT_FIELDS", (status, body)
     assert "reason_code" not in body, body
+
+    # A compatibility URL is not a supported operation. Verify that the live
+    # discovery response reports the same outcome without changing either guard.
+    discovery = "/api/work/surface-map"
+    denied, _ = server.client.get(discovery, token=None)
+    assert denied == 401
+    found, surface_map = server.client.get(discovery)
+    assert found == 200
+    assert surface_map["control_write_entry"] == "POST /api/work/control/operations"
+    assert surface_map["control_write_availability"] == {
+        "status": "UNAVAILABLE",
+        "reason_code": "UNIFIED_CONTROL_REQUEST_NOT_WIRED",
+        "configuration_comparison": "NOT_AVAILABLE_ON_UNIFIED_API",
+    }
+    apply = _control_request(operation="config.apply")
+    assert server.client.post("/api/work/control/operations", apply, token=None)[0] == 401
+    status, refusal = server.client.post("/api/work/control/operations", apply)
+    assert (status, refusal["error"]) == (400, "INVALID_PROJECT_FIELDS")
 
 
 def test_contracts_control_result_envelope_matches_published_result_contract(server):
@@ -1067,6 +1094,25 @@ def test_contracts_snapshot_v3_version_is_compared_not_rederived(server):
     assert served["schemaVersion"] == sv.SNAPSHOT_SCHEMA_VERSION
     verdict = sv.validate_snapshot(served)
     assert verdict["valid"] is True, verdict["errors"][:5]
+
+    relative = otp.REGISTER_RELATIVE_PATH.as_posix()
+    def unavailable_register(doc):
+        return next(row["register"] for row in doc["taskRecords"]
+                    if row["taskId"] == otp.UNREADABLE_MARKER_TASK_ID)
+    missing = unavailable_register(served)
+    assert missing["state"] == otp.STATE_UNREADABLE and missing["evidenceRef"] == relative
+    assert missing["reason"].startswith("登记表不可读:")
+    register = server.workspace / otp.REGISTER_RELATIVE_PATH
+    register.parent.mkdir(parents=True)
+    register.write_bytes(b"\xff")
+    code, malformed = server.client.get("/api/work/observer/snapshot")
+    assert code == 200 and sv.validate_snapshot(malformed)["valid"]
+    invalid = unavailable_register(malformed)
+    assert invalid["state"] == otp.STATE_UNREADABLE
+    assert invalid["reason"] == "登记表不是 UTF-8 文本"
+    assert invalid["evidenceRef"] == relative
+    assert otp.register_task_record(cells=["X", "P1", "OPEN", "test"], line=7,
+                                    column_count=4)["register"]["evidenceRef"] == relative + "#L7"
 
     reissued = _copy.deepcopy(served)
     reissued["schemaVersion"] = "workflow/snapshot/v2"
@@ -1589,6 +1635,17 @@ def test_evidence_range_blank_digest_pin_is_not_an_absent_pin(server):
     status, pinned = server.client.get(base + "&expectedDigest=" + hashlib.sha256(payload).hexdigest())
     assert status == 200 and pinned["status"] == "OK", pinned
     assert pinned["identity"]["verified"] is True, pinned["identity"]
+
+    # A register provenance label is not a filesystem handle; guarded I/O still
+    # requires the explicit allowed handle and the correct artifact digest.
+    from domains.work.control.open_task_register_projection import REGISTER_RELATIVE_PATH
+    marker_label = quote(REGISTER_RELATIVE_PATH.as_posix())
+    status, wrong_handle = server.client.get("/api/work/observer/evidence-range?handle=" + marker_label)
+    assert status == 200 and wrong_handle["reason_code"] == "ABSOLUTE_PATH_REQUIRED"
+    endpoint = base + "&offset=3&limit=7&expectedDigest=" + hashlib.sha256(payload).hexdigest()
+    status, sliced = server.client.get(endpoint)
+    assert status == 200 and sliced["status"] == "OK" and sliced["identity"]["verified"] is True
+    assert sliced["handle"] == str(target) and sliced["content"].encode("utf-8") == payload[3:10]
 
     for label, query in (("空 limit", "&limit="), ("空 offset", "&offset="), ("词 limit", "&limit=abc")):
         status, body = server.client.get(base + query)

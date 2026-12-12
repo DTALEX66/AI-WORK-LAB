@@ -38,10 +38,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 import json
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 # The migrated DESIGN-LAB package sits one directory deeper than the repository
 # root, so it is reachable only through this explicit path (the same bootstrap
@@ -165,6 +166,8 @@ def _routes():
         Route("GET", "/api/v1/health", "_v1_health", exact=True),
         Route("GET", "/api/v1/projects", "_v1_list_projects", exact=True),
         Route("POST", "/api/v1/projects", "_v1_create_project", exact=True),
+        Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/work-verifier", "_v1_work_verifier"),
+        Route("POST", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/work-verifier", "_v1_save_work_verifier"),
         Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/design-state", "_v1_design_state"),
         Route("POST", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/design-state", "_v1_update_design_state"),
         Route("GET", "/api/v1/capabilities", "_v1_capabilities", exact=True),
@@ -446,6 +449,35 @@ class V1API:
             "design_runtime": design_projects,
         })
 
+    def _v1_work_verifier(self, handler, match):
+        handler.guard()
+        project = self.unified.get_project(match[1])
+        if project is None or project["source"] != "work":
+            _reject(404, "WORK_PROJECT_NOT_FOUND")
+        return handler.send_json(200, self.work.verifier(
+            project_id=project["project_id"], project_root=project["root_path"]))
+
+    def _v1_save_work_verifier(self, handler, match):
+        handler.guard()
+        project = self.unified.get_project(match[1])
+        if project is None or project["source"] != "work":
+            _reject(404, "WORK_PROJECT_NOT_FOUND")
+        value = handler.body(fields={"path", "expected_sha256"}, limit=4096)
+        path, expected = value["path"], value["expected_sha256"]
+        if path is not None and not isinstance(path, str):
+            _reject(400, "WORK_VERIFIER_PATH_INVALID")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            _reject(400, "WORK_VERIFIER_DIGEST_INVALID")
+        try:
+            state = self.work.save_verifier(
+                project_id=project["project_id"], project_root=project["root_path"],
+                project_name=project["display_name"], path=path, expected_sha256=expected)
+        except ValueError as exc:
+            if str(exc) == "WORK_VERIFIER_CHANGED":
+                _reject(409, str(exc))
+            _reject(400, str(exc) if str(exc).startswith("WORK_VERIFIER_") else "WORK_VERIFIER_INVALID")
+        return handler.send_json(200, state)
+
     def _v1_design_state(self, handler, match):
         handler.guard()
         project = self.unified.get_project(match[1])
@@ -565,6 +597,24 @@ class V1API:
                                                     data_origin=declared)
         return handler.send_json(201, project)
 
+    def _catalog_probe_summary(self, probe: dict | None) -> dict | None:
+        # Catalog/tool/connection cards describe evidence identity, not an
+        # instruction to open a filesystem path. The explicit guarded ledger
+        # view retains the original record for local diagnosis; never mutate it.
+        if probe is None:
+            return None
+        subject = probe.get("subject")
+        if (not isinstance(subject, str) or subject.startswith("/api/")
+                or not (subject.startswith("/") or PureWindowsPath(subject).is_absolute())):
+            return probe
+        labels = {
+            str(self.workspace_root): "local:workspace",
+            str(self.unified.path): "local:unified-store",
+            str(getattr(self.work.store, "path", "")): "local:work-store",
+            str(getattr(self.design_service, "db_path", "")): "local:design-store",
+        }
+        return {**probe, "subject": labels.get(subject, "local:other-probe-subject")}
+
     def _v1_capabilities(self, handler, match):
         handler.guard()
         version = self.candidate()
@@ -580,7 +630,8 @@ class V1API:
                                                  and Path(self.work.store.path).exists(),
                                  unified_store_ok=self.unified.path.exists())
         return handler.send_json(200, {
-            "capabilities": catalog,
+            "capabilities": [{**row, "probe": self._catalog_probe_summary(row["probe"])}
+                             for row in catalog],
             "count": len(catalog),
             "candidate_version": version["digest"],
             "qualification_rule": "can_invoke is derived from a probe record bound to this "
@@ -653,7 +704,7 @@ class V1API:
                 "bound_capability": spec["capability_id"],
                 "operation": spec["operation"],
                 "evidence": None if record is None else {
-                    **derived["probe"],
+                    **self._catalog_probe_summary(derived["probe"]),
                     "expires_at": record.get("expires_at"),
                     "outcome": record.get("outcome"),
                     "connection": record.get("connection"),

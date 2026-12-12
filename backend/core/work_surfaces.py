@@ -312,7 +312,10 @@ def control_descriptor(api, handler):
     descriptor = plane.descriptor()
     descriptor["served_by"] = "backend.core.work_surfaces (unified kernel)"
     descriptor["evidence_ceiling"] = plane.evidence_ceiling
-    descriptor["project_root"] = str(plane.project_root)
+    # The read descriptor identifies the plane's own root, not its machine location.
+    # This label is relative to that root, never to the client's working directory.
+    # Operations still resolve from plane.project_root on the server.
+    descriptor["project_root"] = "."
     return handler.send_json(200, descriptor)
 
 
@@ -393,7 +396,14 @@ def surface_map(api, handler):
         "schema": "ai-work-lab/work-surface-map/v1",
         "compatibility_map": COMPATIBILITY_MAP,
         "observer_writes": "refused with a recorded 405; see GET /api/work/observer/refusals",
+        # The mapped address is not a qualification claim: the unified HTTP
+        # transport does not currently accept the Control operation contract.
         "control_write_entry": "POST /api/work/control/operations",
+        "control_write_availability": {
+            "status": "UNAVAILABLE",
+            "reason_code": "UNIFIED_CONTROL_REQUEST_NOT_WIRED",
+            "configuration_comparison": "NOT_AVAILABLE_ON_UNIFIED_API",
+        },
         "single_state_owner": "domains/work/workflow_core/canonical_store via backend.core.workpacks",
         "sidecar_importable": availability is True,
         "import_blocker": None if availability is True else availability,

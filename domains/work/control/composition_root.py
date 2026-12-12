@@ -290,7 +290,7 @@ def _build_register_task_rows(*, root: Path | None = None) -> list[dict[str, Any
         rows, state, reason = load_register_task_records(search_root)
     except Exception as error:  # noqa: BLE001 - a register read fault is a reported gap, never a dead read
         reason = f"projection-unavailable:{type(error).__name__}"
-        rows, state = [unreadable_marker(reason, evidence_ref=path.as_posix())], "UNREADABLE"
+        rows, state = [unreadable_marker(reason)], "UNREADABLE"
     _register_cache[key] = {"signature": signature, "rows": rows, "state": state, "reason": reason,
                             "path": path.as_posix()}
     return rows

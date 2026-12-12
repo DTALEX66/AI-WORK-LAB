@@ -62,7 +62,7 @@ capability_implemented_verified = 18
 capability_partial = 12
 crlf_tracked_files = 102
 lf_tracked_files = 534
-route_endpoints = 166
+route_endpoints = 168
 spdx_claimed_files = 242
 spdx_malformed_lines = 0
 suite_test_files = 41
@@ -121,7 +121,7 @@ AIWORKLAB 已在两个来源仓移走后通过启动探针。应用、工作台�
 | 文档 / 登记 | 已核：登记互相勾稽，7 台生成器 `--check` 全 rc=0 |
 | 代码 | 已核：静态与反例断言在套件内 |
 | 构建 | 已核：Python 侧可导入安装（离线隔离安装 PASS，见 `config/isolated-install-verdict.json`）；`apps/workbench` bundle 离线可重建，且"committed 字节 == 现构建字节"由 `scripts/check_workbench_bundle_drift.py` 现算、`tests/unified/test_v36_workbench_bundle_rebuild.py` 断言（该行曾写"不可重建"，是 §15.50 之后没跟着改的旧状态，见 §五 1 ②） |
-| 运行 | 已核：166 端点逐路由实测（`migration/route-surface.csv`），loopback HTTP |
+| 运行 | 已核：168 端点逐路由实测（`migration/route-surface.csv`），loopback HTTP |
 | 外部 Agent / 宿主真实往返 | 未做：`NOT_RUN`，不拿合成回执冒充 |
 | 迁移恢复 | 已核（合成夹具与副本）：崩溃注入下旧字节不被半写；真实私有数据迁移仍 `NOT_RUN` |
 | 安装态 | 已核：wheel 安装后读回通过，含随包发布的领域包校验器可载入 |
