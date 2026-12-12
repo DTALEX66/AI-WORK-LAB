@@ -3,7 +3,7 @@ run-name: AWL Windows candidate (draft only)
 
 on:
   push:
-    branches: ['dot/repo-normalization-20261211']
+    branches: ['dot/awl-win25-9f4b5ae-20261212']
     paths: ['.github/workflows/awl-win25-candidate.yml']
 
 permissions:
@@ -19,10 +19,11 @@ jobs:
         shell: pwsh
         working-directory: awl
     env:
-      AWL_BASE: '0c4b11ddd3bd9689bacc4fadf1cede2ae799e0ff'
-      AWL_PRODUCT: '57c7d22b3271817385c61c2680045dbeca6dbb33'
-      AWL_TREE: 'dd7a46bca19f56431187d13346a7d66660625c12'
-      AWL_BUNDLE: '1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d'
+      SOURCE_DATE_EPOCH: '1796947200'
+      AWL_BASE: '10443c20098c5542ffe2916b1761ea1ebd20010e'
+      AWL_PRODUCT: 'b5fdf582afaaf1a2d1c8ff25df9355605ecc0f15'
+      AWL_TREE: '7811544e46ed2a90aa837750a36cc9faed23ec46'
+      AWL_BUNDLE: 'beca5626059617c7823771d10b8732454f3ed603b53464ea2dfef5debde5b995'
       PYTHONUTF8: '1'
       PYTHONNOUSERSITE: '1'
     steps:
@@ -36,22 +37,21 @@ jobs:
 
       - name: Verify candidate boundary and isolate paths
         run: |
-          if ($env:AWL_PRODUCT -notmatch '^[a-f0-9]{40}$' -or $env:AWL_TREE -notmatch '^[a-f0-9]{40}$') { throw 'Product and tree pins are required' }
+          if ($env:AWL_PRODUCT -cnotmatch '^[a-f0-9]{40}$' -or $env:AWL_TREE -cnotmatch '^[a-f0-9]{40}$' -or $env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Exact commit and tree pins are required' }
+          if ($env:GITHUB_REPOSITORY -ine 'DTALEX66/AI-WORK-LAB' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne 'refs/heads/dot/awl-win25-9f4b5ae-20261212') { throw 'Wrong repository, event or branch' }
+          $event = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json
+          if ($event.created -ne $false -or $event.deleted -ne $false -or $event.forced -ne $false -or $event.before -cne $env:AWL_PRODUCT -or $event.after -cne $env:GITHUB_SHA) { throw 'Expected the second push only: product commit -> workflow-only commit' }
           if ((git rev-parse HEAD) -cne $env:AWL_PRODUCT -or (git rev-parse 'HEAD^{tree}') -cne $env:AWL_TREE) { throw 'Wrong product checkout' }
-          $diagnostic = '4a53a3e3e165f6e983130fca2573ced836297628'
-          $previousWorkflow = '922502ef4ce27ed30e83c9c3795d9d58b0902233'
-          $previousProduct = 'ac030dab8ca24afbfd0f39f3ad63e3c5fe29766c'
-          if ((git rev-parse 'HEAD^') -cne $diagnostic -or (git rev-parse "$diagnostic^") -cne $previousWorkflow -or (git rev-parse "$previousWorkflow^") -cne $previousProduct -or (git rev-parse "$previousProduct^") -cne $env:AWL_BASE -or (git rev-parse "$($env:GITHUB_SHA)^") -cne $env:AWL_PRODUCT) { throw 'Unexpected diagnostic ancestry' }
-          $oldWorkflowDelta = @(git diff --name-only $previousProduct $diagnostic)
-          if ($oldWorkflowDelta.Count -ne 1 -or $oldWorkflowDelta[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected previous diagnostic delta' }
-          $productDelta = @(git diff --name-only $diagnostic $env:AWL_PRODUCT)
-          if ($productDelta.Count -ne 1 -or $productDelta[0] -cne 'backend/__main__.py') { throw 'Unexpected shutdown product delta' }
-          $changed = @(git diff --name-only $env:AWL_PRODUCT $env:GITHUB_SHA)
+          $productParents = @(git rev-parse "$($env:AWL_PRODUCT)^@")
+          $workflowParents = @(git rev-parse "$($env:GITHUB_SHA)^@")
+          if ($productParents.Count -ne 1 -or $productParents[0] -cne $env:AWL_BASE -or $workflowParents.Count -ne 1 -or $workflowParents[0] -cne $env:AWL_PRODUCT) { throw 'Unexpected base -> product -> workflow ancestry' }
+          $expected = @('PROJECT_CURRENT.md','README.md','apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/work_surfaces.py','backend/core/workpacks.py','backend/v1.py','config/rebuilt-artifacts.json','domains/work/control/composition_root.py','domains/work/control/open_task_register_projection.py','domains/work/workflow_core/repair_pack_projection.py','migration/route-surface.csv','scripts/probe_full_surface.py','tests/node-census.json','tests/unified/test_v03_work_loop.py','tests/unified/test_v05_rejections.py','tests/unified/test_v18_tools_connections.py')
+          $actual = @(git diff --name-only --no-renames $env:AWL_BASE $env:AWL_PRODUCT)
+          if ($actual.Count -ne 17 -or (Compare-Object -CaseSensitive $expected $actual)) { throw 'Unexpected 9f product files' }
+          $changed = @(git diff --name-only --no-renames $env:AWL_PRODUCT $env:GITHUB_SHA)
           if ($changed.Count -ne 1 -or $changed[0] -cne '.github/workflows/awl-win25-candidate.yml') { throw 'Unexpected workflow delta' }
-          if ((Get-FileHash 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
-          $expected = @('apps/workbench/build/main.js','apps/workbench/handoffs.ts','backend/core/unified_store.py','backend/v1.py','domains/design/design_lab/knowledge_library.py')
-          $actual = @(git diff --name-only $env:AWL_BASE $previousProduct)
-          if ($actual.Count -ne 5 -or (Compare-Object $expected $actual)) { throw 'Unexpected previous product files' }
+          if ((Get-FileHash -LiteralPath 'backend/human_approval.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '4d618fdea5de9dccd481bbb9999d17fd9fef92a8969f47c021d3e3ab83e3c9e4') { throw 'Packaged review entry does not match' }
+          if ((Get-FileHash -LiteralPath 'backend/__main__.py' -Algorithm SHA256).Hash.ToLowerInvariant() -cne '9f9f46db76034d6f6e1418fcd5a9c88dc55575f0d43271d101dc58ba1169cbf5') { throw 'Shutdown fix not the expected candidate' }
           if ((Get-FileHash 'apps/workbench/build/main.js' -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:AWL_BUNDLE) { throw 'Workbench bundle not the expected candidate' }
           if (git status --porcelain=v1 --untracked-files=normal) { throw 'Checkout not clean' }
           $t = Join-Path $env:RUNNER_TEMP 'awl'
@@ -119,9 +119,9 @@ jobs:
                   "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
                 ]
               ],
-              "source_head": "57c7d22b3271817385c61c2680045dbeca6dbb33",
-              "candidate_tracked_patch_sha256": "dbad5eacf73d4d980c8eb0267d41b9b2535dc69a66f3d0b49fe4a3de8f70ee1d",
-              "official_workbench_bundle_sha256": "1e1fc39feedc57f605cf575db31deb44f3b05410e9024e41eff445989b31e57d",
+              "source_head": "b5fdf582afaaf1a2d1c8ff25df9355605ecc0f15",
+              "candidate_tracked_patch_sha256": "c1be26e5ad70bf42b273431244ffb5a6b3d66a9c43e5192475336b428cf8e0fa",
+              "official_workbench_bundle_sha256": "beca5626059617c7823771d10b8732454f3ed603b53464ea2dfef5debde5b995",
               "wheel_built_in_job": true
             },
             "build_and_test_wheels": [
@@ -263,6 +263,7 @@ jobs:
           import json
           import os
           import pathlib
+          import subprocess
           import zipfile
 
           root = pathlib.Path(os.environ["AWL_TEMP"])
@@ -273,12 +274,25 @@ jobs:
               raise RuntimeError("Official product wheel moved")
           with zipfile.ZipFile(io.BytesIO(raw)) as z:
               js = z.read("design_lab/resources/workbench/build/main.js")
-              if hashlib.sha256(js).hexdigest() != os.environ["AWL_BUNDLE"]:
+              js_digest = hashlib.sha256(js).hexdigest()
+              if js_digest != os.environ["AWL_BUNDLE"]:
                   raise RuntimeError("Official wheel did not package exact workbench bundle")
           cfg = json.loads((root / "locked.json").read_bytes())["portable"]
           if cfg["source_head"] != os.environ["AWL_PRODUCT"]:
               raise RuntimeError("Assembly inputs not bound to tested product")
-          cfg["wheels"].insert(0, [wheel.name, digest, "native Windows official wheel from product " + cfg["source_head"]])
+          if cfg["official_workbench_bundle_sha256"] != js_digest or js_digest != os.environ["AWL_BUNDLE"]:
+              raise RuntimeError("Assembly bundle identity does not match the verified official wheel")
+          # Hash a canonical tracked-product diff from the working directory, excluding only the test workflow.
+          patch = subprocess.check_output([
+              "git", "-c", "core.quotePath=true", "-c", "core.autocrlf=false", "diff",
+              "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv",
+              "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--diff-algorithm=myers",
+              os.environ["AWL_BASE"], os.environ["AWL_PRODUCT"], "--", ".",
+              ":(exclude).github/workflows/awl-win25-candidate.yml",
+          ])
+          if not patch or hashlib.sha256(patch).hexdigest() != cfg["candidate_tracked_patch_sha256"]:
+              raise RuntimeError("Assembly tracked-product diff identity differs")
+          cfg["wheels"].insert(0, [wheel.name, digest, "official source wheel from product " + cfg["source_head"]])
           (root / "wheelhouse" / wheel.name).write_bytes(raw)
           (root / "inputs.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="ascii")
           '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'bind-wheel.py') -Encoding utf8NoBOM
@@ -291,7 +305,10 @@ jobs:
               if not ok:raise ValueError(message)
           def pe_x64(data):
               return data[:2]==b'MZ' and len(data)>64 and (lambda at:at+6<len(data) and data[at:at+6]==b'PE\0\0\x64\x86')(struct.unpack_from('<I',data,0x3c)[0])
-          def pull(archive,dest,*,wheel=False):
+          def pull(archive,dest,*,wheel=False,product_metadata=False):
+              normalized={}
+              metadata={"METADATA","WHEEL","entry_points.txt","top_level.txt"}
+              require(not product_metadata or wheel,"product metadata requires a verified wheel")
               with zipfile.ZipFile(archive) as z:
                   infos=[m for m in z.infolist() if not m.is_dir()]
                   require(len(infos)<25000 and sum(m.file_size for m in infos)<150*1024*1024,'archive budget')
@@ -303,6 +320,8 @@ jobs:
                       rows=list(csv.reader(io.StringIO(z.read(records[0]).decode('utf-8'))))
                       by_name={n:(h,size) for n,h,size in rows}
                       require(set(by_name)==set(names) and len(by_name)==len(rows),'wheel RECORD set mismatch')
+                      if product_metadata:
+                          require(by_name[records[0]]==('',''),'product RECORD must not claim its own digest')
                   seen=set()
                   for name,m in names.items():
                       key=name.casefold()
@@ -314,10 +333,34 @@ jobs:
                       if wheel and name!=records[0]:
                           h,size=by_name[name];expected=base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')
                           require(h=='sha256='+expected and size==str(len(data)),f'wheel RECORD mismatch {name}')
+                      if product_metadata:
+                          if name==records[0]:continue
+                          parent=str(PurePosixPath(records[0]).parent)
+                          if str(path.parent)==parent and path.name in metadata:
+                              decoded=data.decode('utf-8')
+                              require('\r' not in decoded.replace('\r\n',''),'unexpected product metadata line endings')
+                              data=decoded.replace('\r\n','\n').encode('utf-8')
+                          normalized[name]=(hashlib.sha256(data).digest(),len(data))
                       if (path.suffix.lower() in ('.pyd','.dll','.exe')):require(pe_x64(data),f'not Windows x64 PE: {name}')
                       target=dest.joinpath(*path.parts)
                       require(not target.exists(),f'dest file collision {target.name}')
                       target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+              if product_metadata:
+                  record=records[0]
+                  require(set(normalized)|{record}==set(names),"canonical member set mismatch")
+                  text=io.StringIO(newline="")
+                  writer=csv.writer(text,lineterminator="\n")
+                  for name in sorted(names):
+                      if name==record:writer.writerow((name,"",""));continue
+                      digest,size=normalized[name]
+                      writer.writerow((name,"sha256="+base64.urlsafe_b64encode(digest).decode("ascii").rstrip("="),str(size)))
+                  record_bytes=text.getvalue().encode("utf-8")
+                  target=dest.joinpath(*PurePosixPath(record).parts)
+                  require(not target.exists(),"canonical RECORD would overwrite a file")
+                  target.write_bytes(record_bytes)
+                  normalized[record]=(hashlib.sha256(record_bytes).digest(),len(record_bytes))
+                  index={name:normalized[name][0].hex() for name in sorted(normalized)}
+                  return hashlib.sha256(json.dumps(index,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()
           def main():
               ap=argparse.ArgumentParser()
               ap.add_argument('--inputs',type=Path,required=True,help='folder containing inputs.json, official ZIP, and wheelhouse')
@@ -330,21 +373,27 @@ jobs:
               require(sha(archive)==data['cpython']['sha256'],'CPython digest differs')
               pull(archive,runtime)
               folders=[]
-              for name,digest,origin in data['wheels']:
+              for index,(name,digest,origin) in enumerate(data['wheels']):
                   p=source/'wheelhouse'/name
                   require(p.suffix=='.whl' and sha(p)==digest and name.endswith(('-py3-none-any.whl','-cp313-cp313-win_amd64.whl')),'wheel pin/platform differs')
-                  pull(p,runtime/'site-packages',wheel=True); folders.append(name)
+                  require((index==0)==name.startswith('ai_work_lab-'),'product wheel boundary mismatch')
+                  payload=pull(p,runtime/'site-packages',wheel=True,product_metadata=index==0)
+                  if index==0:product={"file":name,"canonical_member_tree_sha256":payload,"metadata_encoding":"UTF8_LF","record":"REBUILT_FROM_VERIFIED_PAYLOAD"}
+                  folders.append(name)
               pth=runtime/'python313._pth'
               require(pth.read_text().splitlines()[:2]==['python313.zip','.'],'unexpected vendor search configuration')
               pth.write_bytes(b'python313.zip\r\n.\r\nsite-packages\r\n')
               lib=runtime/'site-packages'
-              for module in ('backend/__main__.py','PIL/Image.py','yaml/__init__.py','jsonschema/__init__.py','rpds/__init__.py'):
+              for module in ('backend/__main__.py','backend/human_approval.py','PIL/Image.py','yaml/__init__.py','jsonschema/__init__.py','rpds/__init__.py'):
                   require((lib/module).is_file(),f'runtime module file missing: {module}')
               src=Path(__file__).with_name('launch.py')
-              (out/'launch.py').write_bytes(src.read_bytes())
+              (out/'launch.py').write_bytes((src.read_text(encoding='utf-8-sig').rstrip('\n')+'\n').encode('utf-8'))
               (out/'Start AI-WORK-LAB.cmd').write_bytes(b'@echo off\r\nsetlocal\r\n"%~dp0runtime\\python.exe" -B "%~dp0launch.py" %*\r\nif errorlevel 1 (\r\n  echo AI-WORK-LAB could not start. Read the error above.\r\n  pause\r\n  exit /b 1\r\n)\r\n')
-              members={p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob('*')) if p.is_file()}
-              (out/'assembly-manifest.json').write_text(json.dumps({'target':'CPython 3.13.17 Windows amd64','state':'STATIC_ASSEMBLY_ONLY_WIN_START_NOT_RUN','inputs':data,'wheels':folders,'member_sha256':members},indent=2)+'\n')
+              members={p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob('*'),key=lambda p:p.relative_to(out).as_posix()) if p.is_file()}
+              # Raw product wheel SHA remains in the official build receipt. The
+              # portable manifest binds the verified expanded payload, not the raw wheel wrapper.
+              portable_inputs=dict(data,wheels=data["wheels"][1:],product_wheel=product)
+              (out/'assembly-manifest.json').write_bytes((json.dumps({'target':'CPython 3.13.17 Windows amd64','state':'STATIC_ASSEMBLY_ONLY_WIN_START_NOT_RUN','inputs':portable_inputs,'wheels':folders,'member_sha256':members},indent=2)+'\n').encode('utf-8'))
               print(json.dumps({'member_count':len(members),'wheel_count':len(folders),'output':str(out),'qualification':'ARCHIVE_AND_DEPENDENCY_FILES_PREFLIGHT_ONLY'}))
           if __name__=='__main__':main()
           '@ | Set-Content -LiteralPath (Join-Path $env:AWL_TEMP 'assemble.py') -Encoding utf8NoBOM
@@ -440,7 +489,120 @@ jobs:
           def require(ok,message):
               if not ok: raise RuntimeError(message)
           def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
-          def stop_console(pid):
+          def process_snapshot():
+              k=ctypes.WinDLL("kernel32",use_last_error=True)
+              class Entry(ctypes.Structure):
+                  _fields_=[
+                      ("size",wintypes.DWORD),("usage",wintypes.DWORD),("pid",wintypes.DWORD),
+                      ("heap",ctypes.c_size_t),("module",wintypes.DWORD),("threads",wintypes.DWORD),
+                      ("parent",wintypes.DWORD),("priority",wintypes.LONG),("flags",wintypes.DWORD),
+                      ("image",wintypes.WCHAR * 260),
+                  ]
+              k.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD]
+              k.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
+              for name in ("Process32FirstW","Process32NextW"):
+                  call=getattr(k,name)
+                  call.argtypes=[wintypes.HANDLE,ctypes.POINTER(Entry)];call.restype=wintypes.BOOL
+              k.CloseHandle.argtypes=[wintypes.HANDLE];k.CloseHandle.restype=wintypes.BOOL
+              snap=k.CreateToolhelp32Snapshot(2,0)
+              require(snap not in (None,ctypes.c_void_p(-1).value),"process snapshot unavailable")
+              try:
+                  entry=Entry();entry.size=ctypes.sizeof(entry)
+                  require(k.Process32FirstW(snap,ctypes.byref(entry)),"empty process snapshot")
+                  result={}
+                  while True:
+                      result[entry.pid]=(entry.parent,entry.image.casefold())
+                      if not k.Process32NextW(snap,ctypes.byref(entry)):
+                          require(ctypes.get_last_error()==18,"incomplete process snapshot")
+                          return result
+              finally:k.CloseHandle(snap)
+          def launcher_tree(processes, own, root):
+              require(processes.get(root,(None,None))[1]=="cmd.exe","launcher is not cmd.exe")
+              require(len(own)==3 and root in own,"unexpected launcher console membership")
+              wrappers={pid for pid in own if processes.get(pid)==(root,"python.exe")}
+              require(len(wrappers)==1,"expected one launcher Python child")
+              (wrapper,)=wrappers
+              (service,)=own-{root,wrapper}
+              require(processes.get(service)==(wrapper,"python.exe"),"expected one backend Python grandchild")
+              return wrapper, service
+          def exit_kind(value):
+              return ("ZERO" if value == 0 else "CTRL_C_EXIT"
+                      if value & 0xffffffff == 0xc000013a else "NONZERO")
+          def exit_probe(k, handle):
+              wait=k.WaitForSingleObject(handle,4000)
+              if wait == 258:
+                  return "STILL_ACTIVE"
+              status=wintypes.DWORD()
+              if wait != 0 or not k.GetExitCodeProcess(handle,ctypes.byref(status)):
+                  return "STATUS_UNKNOWN"
+              return exit_kind(status.value)
+          SEED_OPEN_ISSUE = """
+          import sys
+          from pathlib import Path
+          from backend.core.workpacks import WorkPacks
+
+          workspace = Path(sys.argv[1]).resolve(strict=True)
+          # Use the installed store API and the same fixture as the process-restart
+          # test. No grant, approval, provider, or raw SQL is involved.
+          work = WorkPacks(workspace / ".project-local" / "ai-work-lab" / "work-store.sqlite3", grants_path=None)
+          try:
+              work.store.upsert_collector_health({
+                  "name": "native-acceptance-fixture", "consecutiveFailures": 2,
+                  "totalRuns": 3, "lastRunAt": "2026-10-30T08:00:00Z",
+              })
+          finally:
+              work.close()
+          """
+
+          def manual_fixture(fetch, url, headers, project, work, saved=None):
+              """Exercise only the installed HTTP API; the canary is never invoked by the test."""
+              def http(path, code=200, body=None, authorized=True):
+                  args = dict(headers=headers if authorized else {}, method="POST" if body is not None else "GET")
+                  if body is not None:
+                      args["data"] = json.dumps(body).encode("utf-8")
+                  try:
+                      response = fetch.open(Request(url+path, **args), timeout=8)
+                  except HTTPError as exc:
+                      response = exc
+                  with response:
+                      require(response.code == code, f"unexpected status for {path}: {response.code}")
+                      return json.load(response)
+              script=work/"acceptance-verifier.py"
+              sentinel=script.with_name("ACCEPTANCE-VERIFIER-RAN")
+              endpoint=f"/api/v1/projects/{project}/work-verifier"
+              require(not sentinel.exists(), "verifier executed")
+              if saved is None:
+                  require(not script.exists(), "workspace fixture was not fresh")
+                  script.write_bytes(b'from pathlib import Path\nPath(__file__).with_name("ACCEPTANCE-VERIFIER-RAN").touch()\n')
+              bound={"path":script.name,"sha256":digest(script)}
+              registered={"state":"REGISTERED","entry":bound}
+              http(endpoint,401,authorized=False)
+              if saved is None:
+                  unset={"state":"UNSET","entry":None}
+                  require(http(endpoint)==unset,"verifier was already set")
+                  require(http(endpoint,body={"path":script.name,"expected_sha256":None})=={"state":"PREVIEW","entry":bound},"preview digest differs")
+                  require(http(endpoint)==unset,"preview modified configuration")
+                  wrong="0"*64
+                  require(http(endpoint,409,{"path":script.name,"expected_sha256":wrong})["error"]=="WORK_VERIFIER_CHANGED","wrong digest was not refused")
+                  require(http(endpoint,body={"path":script.name,"expected_sha256":bound["sha256"]})==registered,"registration not confirmed")
+                  task=http("/api/v1/tasks",201,{"project_id":project,"kind":"work","title":"Synthetic native verifier","input_refs":[{"kind":"work_project","project_id":project}],"acceptance":{"professional_required":False}})
+                  attempt=http(f"/api/v1/tasks/{task['task_id']}/attempts",201,{"idempotency_key":"native-verifier"})
+                  path=f"/api/v1/attempts/{attempt['attempt_id']}"
+                  made=http(path+"/pack",201,{"manual":True})
+                  pack=made["pack"]
+                  text=made["handoff_text"].encode("utf-8")
+                  require(pack["status"]=="WAITING_APPROVAL" and pack["plan"]["approval"]["status"]=="PENDING","handoff was not pending")
+                  require(pack["handoff"]["sent"] is False and pack["handoff"]["dispatched"] is False,"handoff was sent or dispatched")
+                  require(script.name.encode() in text and bound["sha256"].encode() in text,"handoff not bound to fixture")
+                  saved={"pack_id":pack["packId"],"attempt_path":path,"verifier_sha256":bound["sha256"],"handoff_bytes":text}
+              require(http(endpoint)==registered and bound["sha256"]==saved["verifier_sha256"],"registered verifier or fixture changed")
+              reopened=http(saved["attempt_path"]+"?view=manual-pack")
+              require(reopened["pack_id"]==saved["pack_id"] and reopened["status"]=="WAITING_APPROVAL","pending pack identity or status changed")
+              require(reopened["handoff_text"].encode("utf-8")==saved["handoff_bytes"],"handoff bytes changed")
+              require(not sentinel.exists(),"verifier executed")
+              return saved
+
+          def stop_console(pid, launcher=False):
               k=ctypes.WinDLL("kernel32",use_last_error=True)
               k.AttachConsole.argtypes=[wintypes.DWORD];k.AttachConsole.restype=wintypes.BOOL
               k.GetConsoleProcessList.argtypes=[ctypes.POINTER(wintypes.DWORD),wintypes.DWORD]
@@ -453,11 +615,34 @@ jobs:
               try:
                   ids=(wintypes.DWORD*16)()
                   n=k.GetConsoleProcessList(ids,len(ids))
-                  require(n==2 and set(ids[:n])=={pid,os.getpid()},"refusing non-owned console")
+                  require(0<n<=len(ids),"refusing oversized console")
+                  observed=set(ids[:n])
+                  require(os.getpid() in observed,"helper not attached")
+                  handles=[]
+                  if launcher:
+                      owned=launcher_tree(process_snapshot(), observed-{os.getpid()}, pid)
+                      k.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+                      k.OpenProcess.restype=wintypes.HANDLE
+                      k.WaitForSingleObject.argtypes=[wintypes.HANDLE,wintypes.DWORD]
+                      k.WaitForSingleObject.restype=wintypes.DWORD
+                      k.GetExitCodeProcess.argtypes=[wintypes.HANDLE,ctypes.POINTER(wintypes.DWORD)]
+                      k.GetExitCodeProcess.restype=wintypes.BOOL
+                      k.CloseHandle.argtypes=[wintypes.HANDLE];k.CloseHandle.restype=wintypes.BOOL
+                      for child in owned:
+                          h=k.OpenProcess(0x101000,False,child)  # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+                          require(h is not None,"unable to query owned child status")
+                          handles.append(h)
+                  else:
+                      require(n==2 and observed=={pid,os.getpid()},"refusing non-owned console")
                   require(k.SetConsoleCtrlHandler(None,True),"could not shield helper")
                   require(k.GenerateConsoleCtrlEvent(0,0),"native Ctrl+C failed")
-                  time.sleep(.35)
-              finally:k.FreeConsole()
+                  if launcher:
+                      print(json.dumps(dict(zip(("wrapper","backend"),(exit_probe(k,h) for h in handles)))),flush=True)
+                  else:
+                      time.sleep(.35)
+              finally:
+                  for handle in locals().get("handles",()):k.CloseHandle(handle)
+                  k.FreeConsole()
           def ready(p,log,work):
               for _ in range(200):
                   require(p.poll() is None,f"backend exited; logs: {log}")
@@ -470,6 +655,208 @@ jobs:
                       return v
                   time.sleep(.1)
               raise TimeoutError("workbench not ready")
+          def launcher_command(cmd, batch, workspace=None):
+              # /S strips only the first and final quote following /C; keep inner path quotes.
+              for path in (cmd,batch,workspace):
+                  require(not any(c in str(path) for c in '"%!^&|<>()\r\n'),"unexpected command path metacharacter")
+              args='' if workspace is None else f' --no-browser --workspace "{workspace}"'
+              return f'"{cmd}" /d /v:off /s /c ""{batch}"{args}"'
+
+          def probe_loopback_port(port, deadline=8.0):
+              import errno
+              import socket
+              from threading import Thread
+              evidence=[]
+              def connect():
+                  try:
+                      with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+                          probe.setblocking(True)
+                          probe.connect(("127.0.0.1",port))
+                  except OSError as exc:
+                      code=getattr(exc,"winerror",None) or exc.errno or 0
+                      refused=(10061 if os.name=="nt" else errno.ECONNREFUSED)
+                      evidence.append(("REFUSED" if code==refused else "OTHER",code))
+                  else:
+                      evidence.append(("LISTENING",0))
+              thread=Thread(target=connect,daemon=True)
+              thread.start()
+              thread.join(deadline)
+              return evidence[0] if evidence and not thread.is_alive() else ("TIMEOUT",0)
+
+          def qualify_port_probe():
+              import socket
+              with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as control:
+                  control.bind(("127.0.0.1",0))
+                  port=control.getsockname()[1]
+                  require(probe_loopback_port(port)[0]=="REFUSED","bound idle control did not give native connection refusal")
+                  control.listen(1)
+                  require(probe_loopback_port(port)==("LISTENING",0),"live control was not detected as listening")
+
+          def own_workbench_windows():
+              title="AIWORKLAB · 个人工作台"
+              browsers={"msedge.exe","chrome.exe","firefox.exe","brave.exe"}
+              user=ctypes.WinDLL("user32",use_last_error=True)
+              callback_t=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+              user.EnumWindows.argtypes=[callback_t,wintypes.LPARAM]
+              user.EnumWindows.restype=wintypes.BOOL
+              user.IsWindowVisible.argtypes=[wintypes.HWND]
+              user.IsWindowVisible.restype=wintypes.BOOL
+              user.GetWindowTextW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
+              user.GetWindowTextW.restype=ctypes.c_int
+              user.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+              user.GetWindowThreadProcessId.restype=wintypes.DWORD
+              processes=process_snapshot()
+              owned=set()
+              @callback_t
+              def visit(hwnd,_):
+                  if not user.IsWindowVisible(hwnd):return True
+                  pid=wintypes.DWORD()
+                  if not user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid)):return True
+                  if processes.get(pid.value,(None,""))[1].casefold() not in browsers:return True
+                  buf=ctypes.create_unicode_buffer(300)
+                  if user.GetWindowTextW(hwnd,buf,len(buf)) and (buf.value==title or buf.value.startswith(title+" ")):
+                      owned.add((int(hwnd),pid.value))
+                  return True
+              return owned if user.EnumWindows(visit,0) else None
+
+          def observe_default_browser(log,baseline):
+              if baseline is None:return "NOT_OBSERVED"
+              for _ in range(32):
+                  if any(x.startswith("Open this local link in your browser:") for x in log.read_text(encoding="utf-8",errors="replace").splitlines()):
+                      return "SHELL_REJECTED"
+                  observed=own_workbench_windows()
+                  if observed is None:return "NOT_OBSERVED"
+                  if observed-baseline:return "WORKBENCH_WINDOW_OBSERVED"
+                  time.sleep(.5)
+              return "NOT_OBSERVED"
+
+          def run_launcher_cycles(root, exe, temp, env, *, default=False):
+              global _PHASE
+              env=env.copy()
+              if default:
+                  local=(temp/"Synthetic LOCALAPPDATA 默认").resolve()
+                  local.mkdir()
+                  env["LOCALAPPDATA"]=str(local)
+                  work=local/"AI-WORK-LAB"/"Workspace"
+                  require(not work.exists(),"default workspace existed before launch")
+                  baseline=own_workbench_windows()
+              else:
+                  work=(temp/"CMD Workspace 测试 空格").resolve();work.mkdir()
+                  require(not any(work.iterdir()),"launcher workspace was not empty")
+              cmd=(P(os.environ["SystemRoot"])/"System32/cmd.exe").resolve(strict=True)
+              batch=(root/"Start AI-WORK-LAB.cmd").resolve(strict=True)
+              outside=(temp/"Outside CWD 中文").resolve();outside.mkdir(exist_ok=True)
+              fetch=build_opener(ProxyHandler({}))
+              rows=[]
+              project_id=None
+              _PHASE="CMD_PORT_CONTROL"
+              qualify_port_probe()
+              for cycle in range(1 if default else 2):
+                  _PHASE="CMD_START"
+                  log=temp/("cmd-default.log" if default else f"cmd-{cycle}.log")
+                  with log.open("wb") as f:
+                      proc=subprocess.Popen(launcher_command(cmd,batch,None if default else work),executable=str(cmd),
+                                            cwd=outside,env=env,stdin=subprocess.PIPE,stdout=f,
+                                            stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NEW_CONSOLE)
+                  try:
+                      _PHASE="CMD_LISTENER"
+                      info=ready(proc,log,work)
+                      url=f"http://127.0.0.1:{info['port']}"
+                      store=P(info["unified_store"]).resolve()
+                      require(store.is_relative_to(work) and store.is_file(),"launcher did not use requested store path")
+                      launch_records=[json.loads(s) for s in log.read_text(encoding="utf-8",errors="replace").splitlines()
+                                      if s.startswith(('{"status": "WORKSPACE_INITIALIZED"', '{"status": "WORKSPACE_ALREADY_INITIALIZED"'))]
+                      expected_init="WORKSPACE_ALREADY_INITIALIZED" if cycle else "WORKSPACE_INITIALIZED"
+                      require(len(launch_records)==1 and launch_records[0]["status"]==expected_init
+                              and launch_records[0]["marker_written"] is (cycle==0),"launcher did not own init/re-init")
+                      require(P(launch_records[0]["workspace"]).resolve()==work,"launcher init chose wrong workspace")
+                      marker=(work/launch_records[0]["marker"]).resolve(strict=True)
+                      require(marker.is_relative_to(work),"marker is outside test workspace")
+                      marker_sha=digest(marker)
+                      if cycle:
+                          require(marker_sha==rows[0]["marker_sha256"],"launcher replaced prior workspace marker")
+                      _PHASE="CMD_DATA"
+                      browser_result=observe_default_browser(log,baseline) if default else "DISABLED_BY_FLAG"
+                      with fetch.open(Request(url+"/api/local-session",headers={"Sec-Fetch-Site":"same-origin"}),timeout=8) as response:
+                          token=json.load(response)["token"]
+                      require(bool(re.fullmatch("[0-9a-f]{64}",token)),"ephemeral local session malformed")
+                      headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Origin":url,"Sec-Fetch-Site":"same-origin"}
+                      if cycle==0:
+                          body=json.dumps({"name":"Synthetic CMD flow","source":"work","root_path":str(work),"data_origin":"test"}).encode()
+                          with fetch.open(Request(url+"/api/v1/projects",data=body,headers=headers,method="POST"),timeout=8) as response:
+                              value=json.load(response)
+                              require(response.status==201 and value["data_origin"]=="test","launcher HTTP create refused")
+                              project_id=value["project_id"]
+                      with fetch.open(Request(url+"/api/v1/projects",headers=headers),timeout=8) as response:
+                          current=[v for v in json.load(response)["unified"] if v["project_id"]==project_id]
+                          require(len(current)==1 and current[0]["data_origin"]=="test","launcher cold readback mismatch")
+                      _PHASE="CMD_STOP"
+                      stop=subprocess.run([str(exe),"-B",str(P(__file__).resolve()),"--stop-launcher-console",str(proc.pid)],
+                                          cwd=outside,env=env,creationflags=subprocess.DETACHED_PROCESS,
+                                          capture_output=True,encoding="utf-8",timeout=12)
+                      require(stop.returncode==0,"launcher console signal unproven")
+                      # If CMD itself prompts about cancelling the batch after Ctrl+C, answer
+                      # No so the owned batch can finish and report the Python wrapper's status.
+                      try: proc.stdin.write(b"N\r\n");proc.stdin.flush()
+                      except BrokenPipeError:pass
+                      _PHASE="CMD_CHILD_RECEIPT"
+                      observed=json.loads(stop.stdout)
+                      options={"ZERO","CTRL_C_EXIT","NONZERO","STILL_ACTIVE","STATUS_UNKNOWN"}
+                      require(set(observed)=={"backend","wrapper"} and all(v in options for v in observed.values()),
+                              "invalid owned-console child exit receipt")
+                      _PHASE="CMD_WAIT_EXIT"
+                      try:
+                          status=exit_kind(proc.wait(timeout=14))
+                      except subprocess.TimeoutExpired:
+                          status="TIMEOUT"
+                      port_status,port_code=probe_loopback_port(info["port"])
+                      print(f"AWL_CMD_EXIT cycle={cycle} cmd={status} wrapper={observed['wrapper']} backend={observed['backend']} port={port_status} code={port_code}",flush=True)
+                      require(status=="ZERO","actual cmd.exe did not exit with status zero")
+                      require(observed["wrapper"]=="ZERO" and observed["backend"]=="ZERO","owned Python child did not exit normally")
+                      _PHASE="CMD_PORT_CLOSED"
+                      require(port_status=="REFUSED","listener did not refuse connection after launcher exit")
+                      rows.append({"cycle":cycle,"exit":0,"wrapper_exit":0,"backend_exit":0,"listener_refused":True,
+                                   "project_http_readback":True,"marker_sha256":marker_sha,"browser_result":browser_result})
+                  finally:
+                      if proc.poll() is None:
+                          # Failure-only cleanup of the exact child handle; Windows runner is ephemeral.
+                          proc.terminate();proc.wait(timeout=10)
+                      try:proc.stdin.close()
+                      except BrokenPipeError:pass
+              return rows
+
+          def qualify_archive(root, expected, manifest_sha):
+              import stat
+              from zipfile import ZipFile, ZIP_STORED, ZipInfo
+              names={**expected,"assembly-manifest.json":manifest_sha}
+              require(len(names)<25000 and len({name.casefold() for name in names})==len(names),"invalid archive member set")
+              dst=root.parent/"AI-WORK-LAB-candidate-win-x64.zip"
+              require(not dst.exists(),"refusing to overwrite existing candidate archive")
+              with ZipFile(dst,"x",compression=ZIP_STORED) as archive:
+                  for name in sorted(names):
+                      parts=name.split("/")
+                      require((parts[0]=="runtime" and len(parts)>1) or name in {"assembly-manifest.json","launch.py","Start AI-WORK-LAB.cmd"},"unexpected top-level archive member")
+                      require(all(part and part not in {".",".."} for part in parts) and "\\" not in name and ":" not in name,"unsafe candidate member")
+                      source=root.joinpath(*parts)
+                      require(source.is_file() and not source.is_symlink() and source.resolve().is_relative_to(root),"candidate member outside app")
+                      content=source.read_bytes()
+                      require(hashlib.sha256(content).hexdigest()==names[name],"application member changed during packing")
+                      info=ZipInfo(name,date_time=(1980,1,1,0,0,0))
+                      info.compress_type=ZIP_STORED
+                      info.create_system=3
+                      info.external_attr=(stat.S_IFREG|0o644)<<16
+                      archive.writestr(info,content)
+              with ZipFile(dst) as archive:
+                  paths=archive.namelist()
+                  require(len(paths)==len(names) and set(paths)==set(names),"candidate archive member set drift")
+                  for name in paths:
+                      with archive.open(name) as member:
+                          require(hashlib.file_digest(member,"sha256").hexdigest()==names[name],"candidate archive member drift")
+              with dst.open("rb") as payload:
+                  sha=hashlib.file_digest(payload,"sha256").hexdigest()
+              tree_sha=hashlib.sha256(json.dumps(expected,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()
+              return {"sha256":sha,"tree_sha256":tree_sha,"members":len(names),"bytes":dst.stat().st_size}
+
           def main():
               global _PHASE, _FIRST
               ap=argparse.ArgumentParser()
@@ -510,9 +897,35 @@ jobs:
               init=json.loads(check([*backend,"--init"]).stdout)
               require(init["status"]=="WORKSPACE_INITIALIZED","fresh workspace init missing")
               marker=work/init["marker"];marker_sha=digest(marker)
+              _PHASE="FIXTURE"
+              check([str(exe),"-B","-c",SEED_OPEN_ISSUE,str(work)])
+              _PHASE="LOCAL_REVIEW_CLI"
+              entry=[str(exe),"-B","-m","backend.human_approval"]
+              help_text=check([*entry,"--help"]).stdout
+              require("--result-id" in help_text and "--design-project-id" in help_text,"review module help missing")
+              store=temp/"synthetic-review.sqlite3"
+              ledger=temp/"synthetic-review-ledger.json"
+              fixture=(
+                  "import sys; from pathlib import Path; from backend.core.unified_store import UnifiedStore\n"
+                  "db=UnifiedStore(Path(sys.argv[1]))\n"
+                  "p=db.register_project(source='design', display_name='Synthetic CLI fixture', data_origin='test')\n"
+                  "t=db.create_task(project_id=p['project_id'], kind='design', title='Synthetic review task', input_refs=[], acceptance={})\n"
+                  "a,_=db.create_attempt(t['task_id'], idempotency_key='review-fixture', execution_mode='MANUAL_COPY')\n"
+                  "r=db.record_result(task_id=t['task_id'], attempt_id=a['attempt_id'], pack_id=None, subject_fingerprint='', artifact_refs=[], content_sha256='a'*64, raw={'fixture': True}, data_origin='test', declared_result_id='native-review-fixture')\n"
+                  "db.record_verification(result_id=r['result_id'], axis='technical', outcome='PASS', subject_fingerprint=r['content_sha256'], evidence_refs=['probe:synthetic'], data_origin='test')\n"
+                  "db.close(); print(r['result_id'])\n"
+              )
+              result_id=check([str(exe),"-B","-c",fixture,str(store)]).stdout.strip()
+              require(bool(result_id) and store.is_file() and not ledger.exists(),"synthetic CLI subject missing")
+              # No fixture override, no human signature. Pipe cannot mint an approval.
+              refused=subprocess.run([*entry,"--store",str(store),"--ledger",str(ledger),"--result-id",result_id],
+                                     cwd=temp,env=env,input="",capture_output=True,encoding="utf-8",timeout=20)
+              require(refused.returncode==1 and "HUMAN_GATE_REQUIRES_TTY" in refused.stderr
+                      and "APPROVAL_MINTED" not in refused.stdout and not ledger.exists(),"piped review was not safely refused")
               fetch=build_opener(ProxyHandler({}))
               rows=[]
               project_id=None
+              saved=None
               for cycle in range(2):
                   _PHASE="START"
                   log=temp/f"backend-{cycle}.log"
@@ -545,6 +958,8 @@ jobs:
                       with fetch.open(Request(url+"/api/v1/projects",headers=headers),timeout=8) as response:
                           current=[v for v in json.load(response)["unified"] if v["project_id"]==project_id]
                       require(len(current)==1 and current[0]["data_origin"]=="test","exact synthetic project not found")
+                      _PHASE="MANUAL_HANDOFF"
+                      saved=manual_fixture(fetch,url,headers,project_id,work,saved)
                       _PHASE="NATIVE_STOP"
                       stop=subprocess.run([str(exe),"-B",str(P(__file__).resolve()),"--stop-console",str(proc.pid)],cwd=temp,env=env,creationflags=subprocess.DETACHED_PROCESS,capture_output=True,encoding="utf-8",errors="replace",timeout=12)
                       require(stop.returncode==0,f"native graceful stop unproven: {stop.stderr}")
@@ -559,14 +974,20 @@ jobs:
                           # Failure-only cleanup: the exact process handle created above.
                           _PHASE="CLEANUP"
                           proc.terminate();proc.wait(timeout=10)
+              require(rows[0]["pid"]!=rows[1]["pid"],"cycles did not record distinct processes")
+              require(not (work/"ACCEPTANCE-VERIFIER-RAN").exists(),"verifier executed at shutdown")
+              cmd_cycles=run_launcher_cycles(root,exe,temp,env)
+              default_cycle,=run_launcher_cycles(root,exe,temp,env,default=True)
               _PHASE="FINAL_HASH"
               require(digest(marker)==marker_sha,"marker was overwritten")
               rehash()
+              _PHASE="QUALIFICATION_ARCHIVE"
+              archive=qualify_archive(root,expected,a.manifest_sha)
               _PHASE="WRITE_RECEIPT"
-              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"cycles":rows,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["default browser double-click","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
+              (temp/"native-evidence.json").write_text(json.dumps({"manifest_sha256":a.manifest_sha,"native_preflight":preflight,"review_cli_help":True,"review_cli_pipe_refused":True,"review_signature":"NOT_PERFORMED","cycles":rows,"manual_handoff":{"pack_id":saved["pack_id"],"verifier_sha256":saved["verifier_sha256"],"handoff_sha256":hashlib.sha256(saved["handoff_bytes"]).hexdigest(),"cold_byte_readback":True,"verifier_not_executed":True},"cmd_cycles":cmd_cycles,"default_cycle":default_cycle,"qualification_archive":archive,"workspace":str(work),"airgap":"external native runner prerequisite; not asserted here","not_covered":["Explorer double-click","default browser exact address","UI export","third-party providers"]},ensure_ascii=False,indent=2),encoding="utf-8")
           if __name__=="__main__":
-              if len(sys.argv)==3 and sys.argv[1]=="--stop-console":
-                  require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]))
+              if len(sys.argv)==3 and sys.argv[1] in ("--stop-console","--stop-launcher-console"):
+                  require(os.name=="nt","Windows console only");stop_console(int(sys.argv[2]),sys.argv[1]=="--stop-launcher-console")
               else:
                   try:
                       main()
@@ -591,7 +1012,9 @@ jobs:
           $env:TMP = $env:TEMP
           & $embedded -B (Join-Path $env:AWL_TEMP 'accept.py') $app --edge $edge --manifest-sha $manifestSha *> (Join-Path $env:AWL_TEMP 'portable.log')
           if ($LASTEXITCODE -ne 0) {
-            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|NATIVE_STOP|WAIT_EXIT|FINAL_HASH|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $allowed = '^AWL_NATIVE_DIAG phase=(IDENTITY|INITIAL_HASH|WORKSPACE|PREFLIGHT|INIT|FIXTURE|LOCAL_REVIEW_CLI|START|LISTENER|WORKBENCH_ASSET|EDGE|SESSION|HTTP_DATA|MANUAL_HANDOFF|NATIVE_STOP|WAIT_EXIT|CMD_START|CMD_LISTENER|CMD_DATA|CMD_STOP|CMD_CHILD_RECEIPT|CMD_WAIT_EXIT|CMD_PORT_CONTROL|CMD_PORT_CLOSED|FINAL_HASH|QUALIFICATION_ARCHIVE|WRITE_RECEIPT|CLEANUP) kind=(TIMEOUT|PREFLIGHT_DLL|PREFLIGHT_MODULE|PREFLIGHT_IMPORT|PREFLIGHT_ASSERTION|PREFLIGHT_OTHER_STDERR|PREFLIGHT_EMPTY_STDERR|PROCESS_NONZERO|HTTP_STATUS|HTTP_TRANSPORT|BAD_JSON|OS_ERROR|CHECK_FAILED|BAD_RESULT|UNCLASSIFIED)$'
+            $status = '^AWL_CMD_EXIT cycle=[01] cmd=(ZERO|CTRL_C_EXIT|NONZERO|TIMEOUT) wrapper=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) backend=(ZERO|CTRL_C_EXIT|NONZERO|STILL_ACTIVE|STATUS_UNKNOWN) port=(REFUSED|LISTENING|OTHER|TIMEOUT) code=[0-9]{1,6}$'
+            @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $status }) | Select-Object -Last 2 | Write-Output
             $safe = @(Get-Content -LiteralPath (Join-Path $env:AWL_TEMP 'portable.log') -ErrorAction SilentlyContinue | Where-Object { $_ -cmatch $allowed })
             if ($safe.Count -eq 1) { Write-Output $safe[0] } else { Write-Output 'AWL_NATIVE_DIAG phase=PROCESS_START kind=NO_SINGLE_DIAGNOSTIC' }
             throw 'Native embedded Python / Edge qualification did not pass'
@@ -599,9 +1022,17 @@ jobs:
           $matches = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'native-evidence.json' -File -Recurse)
           if ($matches.Count -ne 1) { throw 'Expected one native fixture receipt' }
           $native = Get-Content -Raw -LiteralPath $matches[0].FullName | ConvertFrom-Json
-          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
-          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true"
-          Write-Output 'Windows Server 2025 x64 with synthetic workspace only: embedded runtime, Edge handshake, HTTP cold readback. Not Windows 11 clean machine, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
+          if ($native.manifest_sha256 -cne $manifestSha -or $native.cycles.Count -ne 2 -or $native.cmd_cycles.Count -ne 2 -or ($native.cmd_cycles | Where-Object { !$_.project_http_readback -or $_.exit -ne 0 -or $_.wrapper_exit -ne 0 -or $_.backend_exit -ne 0 -or $_.listener_refused -ne $true }) -or !$native.review_cli_help -or !$native.review_cli_pipe_refused -or $native.review_signature -cne 'NOT_PERFORMED' -or ($native.cycles | Where-Object { !$_.native_edge_handshake -or !$_.project_http_readback -or $_.native_exit -ne 0 })) { throw 'Native fixture receipt does not attest both cycles' }
+          if (!$native.manual_handoff.cold_byte_readback -or !$native.manual_handoff.verifier_not_executed -or !$native.manual_handoff.pack_id -or $native.manual_handoff.handoff_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $native.manual_handoff.verifier_sha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Native fixture receipt lacks verified manual handoff' }
+          Write-Output "HANDOFF_SHA=$($native.manual_handoff.handoff_sha256) COLD_BYTE_READBACK=true VERIFIER_NOT_EXECUTED=true"
+          Write-Output "PORTABLE_MANIFEST_SHA=$manifestSha NATIVE_EDGE_CYCLES=$($native.cycles.Count) NATIVE_PROCESS_EXIT_ZERO=true NATIVE_CMD_CYCLES=$($native.cmd_cycles.Count) PACKAGED_REVIEW_CLI_PIPE_REFUSED=true HUMAN_REVIEW_NOT_PERFORMED=true"
+          $default = $native.default_cycle
+          if (!$default.project_http_readback -or $default.exit -ne 0 -or $default.wrapper_exit -ne 0 -or $default.backend_exit -ne 0 -or !$default.listener_refused -or $default.browser_result -cnotin @('WORKBENCH_WINDOW_OBSERVED','SHELL_REJECTED','NOT_OBSERVED')) { throw 'Invalid no-argument launcher receipt' }
+          $archive = $native.qualification_archive
+          if ($archive.sha256 -cnotmatch '^[a-f0-9]{64}$' -or $archive.tree_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $archive.members -lt 100 -or $archive.bytes -le 0) { throw 'Invalid clean archive receipt' }
+          Write-Output "QUALIFICATION_ARCHIVE_SHA=$($archive.sha256) TREE_SHA=$($archive.tree_sha256) BYTES=$($archive.bytes) MEMBERS=$($archive.members) PUBLISHED=false"
+          Write-Output "NATIVE_DEFAULT_WORKSPACE_INITIALIZED=true NATIVE_DEFAULT_PROCESS_EXIT_ZERO=true NATIVE_DEFAULT_PORT_REFUSED=true NATIVE_DEFAULT_BROWSER=$($default.browser_result)"
+          Write-Output 'Windows Server 2025 x64 with synthetic workspace only. Default browser evidence, if observed, is a new browser window with the workbench title, not an exact address or GUI double-click. This is not Windows 11, installed shortcut, UI write/export, installer/uninstall, OS network isolation, or provider acceptance.'
 
       - name: Confirm source stayed pinned
         if: "${{ !cancelled() }}"
