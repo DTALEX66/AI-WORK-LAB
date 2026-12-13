@@ -12,6 +12,7 @@ URLs), the same protocol the DESIGN-LAB launcher uses.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -59,10 +60,18 @@ def build_workspace(workspace_root: Path) -> dict:
     verdict = workspace_guard(workspace_root, TARGET_ROOT)
     if verdict is not None:
         raise WorkspaceRefused(verdict["reason"], verdict["workspace"], verdict["detail"])
-    local_root = workspace_root / ".project-local" / "ai-work-lab"
+    # Match --init's lexical absolute path, without resolving away a final link.
+    # A link followed by ".." can change what the path means; refuse that alias
+    # instead of silently selecting a different workspace.
+    selected = workspace_root.expanduser()
+    fixed_root = Path(os.path.abspath(selected))
     try:
-        local_root.mkdir(parents=True, exist_ok=True)
+        if ".." in selected.parts and selected.resolve() != fixed_root.resolve():
+            raise PathPolicyError("relative workspace path crosses a link before a parent component")
+        workspace_root = fixed_root
+        local_root = workspace_root / ".project-local" / "ai-work-lab"
         service = ProjectService(str(workspace_root))
+        local_root.mkdir(parents=True, exist_ok=True)
         reconciled = service.reconcile_interrupted_attempts()
     except PathPolicyError as exc:
         # Anything the migrated policy still refuses -- an escaping ambient PROJECT_LOCAL_ROOT, a

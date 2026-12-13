@@ -89,11 +89,13 @@ def _slug(value: str, limit: int) -> str:
     return "".join(c if c.isalnum() or c in "._-" else "-" for c in value)[:limit]
 
 
-def _pack_id(project_id: str, adapter: str, fingerprints: list[str], verifier_identity: Any = None) -> str:
+def _pack_id(project_id: str, adapter: str, fingerprints: list[str], verifier_identity: Any = None, *, rework_scope: str = "") -> str:
     """Content-addressed so re-running the same facts yields the same pack id (and a re-delivery dedupes)."""
     facts = {"project": project_id, "adapter": adapter, "issues": sorted(fingerprints)}
     if verifier_identity is not None:
         facts["project_verifier"] = verifier_identity
+    if rework_scope:
+        facts["manual_rework_scope"] = rework_scope
     blob = json.dumps(facts, sort_keys=True, ensure_ascii=False)
     digest = hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
     return f"rp-{_slug(project_id, 40)}-{_slug(adapter, 20)}-{digest}"
@@ -228,7 +230,7 @@ def _adapter_refusal(adapter: str, registry: Mapping[str, Any]) -> str | None:
 def build_repair_pack(*, adapter: str | None, project_id: str, bound_rows: list[dict[str, Any]],
                       projects: list[dict[str, Any]], registry: Mapping[str, Any] | None,
                       generated_at: str, root_probe: Any = Path,
-                      manual: bool = False) -> tuple[dict[str, Any] | None, str]:
+                      manual: bool = False, rework_scope: str = "") -> tuple[dict[str, Any] | None, str]:
     """(pack, reason) for exactly one (project, executor) pair.
 
     One pack per pair, not one pack per call: an earlier shape picked `project_ids[0]` and quietly left the
@@ -240,6 +242,8 @@ def build_repair_pack(*, adapter: str | None, project_id: str, bound_rows: list[
     and therefore may not repeat any adapter claim -- `adapter`/display/support are null, `declaredOperations`
     is empty, and `operation` is `copy-handoff` rather than the adapter-native `invoke`.
     """
+    if rework_scope and not manual:
+        return None, "rework-requires-manual-handoff"
     if manual:
         target_kind = "MANUAL_COPY"
         executor_label = MANUAL_EXECUTOR_LABEL
@@ -278,7 +282,8 @@ def build_repair_pack(*, adapter: str | None, project_id: str, bound_rows: list[
     evidence_refs = [str(row.get("evidenceRef") or "") for row in bound_rows]
     # The pack id is content-addressed over the executor LABEL. A manual pack and an adapter pack for the
     # same issues are different materials, so they may not share an id.
-    pack_id = _pack_id(project_id, executor_label, fingerprints, verification if registered else None)
+    pack_id = _pack_id(project_id, executor_label, fingerprints, verification if registered else None,
+                       rework_scope=rework_scope)
     blocked = not verification["known"]
     plan = _plan_body(pack_id=pack_id, project_id=project_id, project_root=root_value,
                       executor_label=executor_label, operation=TARGET_OPERATIONS[target_kind],

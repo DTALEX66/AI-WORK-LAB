@@ -8,6 +8,9 @@ import io
 import os
 import re
 import sqlite3
+from pathlib import PurePosixPath, PureWindowsPath
+
+from .runtime.paths import PathPolicyError
 
 from .runtime import asset_store as assets, job_store as jobs
 from .runtime.attempt_contract import request_hash
@@ -45,7 +48,7 @@ class ImageAssets:
         if not re.fullmatch(r'[0-9a-f]{32}', project_id) or self.service.get_project(project_id) is None:
             raise ImageAssetError(404, 'PROJECT_NOT_FOUND')
 
-    def _read(self, project_id, asset_id=None, version_id=None):
+    def _read(self, project_id, asset_id=None, version_id=None, *, revision=None):
         self.require_project(project_id)
         self.paths.database_path(self.service.database)
         with closing(sqlite3.connect(self.service.database.as_uri() + '?mode=ro', uri=True)) as conn:
@@ -58,7 +61,8 @@ class ImageAssets:
                 # content() -- which requires exactly one row -- answered 404 for an asset
                 # that exists. Same current-version rule native_assets and jury_store use.
                 "AND v.version_id=COALESCE(?, (SELECT b.version_id FROM asset_version b "
-                "WHERE b.asset_id=v.asset_id AND b.state='ACTIVE' ORDER BY b.version_no DESC LIMIT 1)) "
+                "WHERE b.asset_id=v.asset_id AND b.state='ACTIVE' "
+                "AND (? IS NULL OR b.version_no=?) ORDER BY b.version_no DESC LIMIT 1)) "
                 # A version may register several artifacts, and the join would emit one row
                 # per artifact -- which breaks the same one-row promise twice over: the
                 # library repeats the asset, and content() reports 404 for an asset that is
@@ -67,11 +71,41 @@ class ImageAssets:
                 "WHERE g.version_id=v.version_id ORDER BY "
                 "CASE g.role WHEN 'deliverable' THEN 0 ELSE 1 END, g.path LIMIT 1) "
                 "AND (? IS NULL OR a.asset_id=?) ORDER BY a.created_at,a.asset_id",
-                (project_id, version_id, asset_id, asset_id)).fetchall()
+                (project_id, version_id, revision, revision, asset_id, asset_id)).fetchall()
+
+    def _restored_publication(self, project_id, row, root):
+        # Older stores recorded absolute paths. For a closed copy, only rebuild
+        # an immutable publication path proven by both the artifact and journal.
+        # Never open the recorded old directory and never rewrite the receipt.
+        text = row[2].replace('\\', '/')
+        old = PurePosixPath(text)
+        if text.startswith('//') or '..' in old.parts or not (
+                old.is_absolute() or PureWindowsPath(text).is_absolute()):
+            raise ImageAssetError(409, 'ARTIFACT_PATH_MISMATCH')
+        self.paths.database_path(self.service.database)
+        with closing(sqlite3.connect(self.service.database.as_uri() + '?mode=ro', uri=True)) as conn:
+            publications = conn.execute(
+                "SELECT publication_id,store_root,final_path,sha256 FROM asset_publication "
+                "WHERE version_id=? AND asset_id=? AND state='COMMITTED'",
+                (row[1], row[0])).fetchall()
+        if len(publications) != 1:
+            raise ImageAssetError(409, 'ARTIFACT_PATH_MISMATCH')
+        publication_id, store_root, final_path, sha256 = publications[0]
+        former = PurePosixPath(store_root.replace('\\', '/'))
+        if (not re.fullmatch(r'[0-9a-f]{32}', publication_id)
+                or sha256 != row[3] or final_path != row[2]
+                or former.parts[-3:] != ('projects', project_id, 'assets')
+                or old != former / 'versions' / publication_id / old.name
+                or old.name not in {'reference.png', 'reference.jpg'}):
+            raise ImageAssetError(409, 'ARTIFACT_PATH_MISMATCH')
+        return self.paths.checked_path(root / 'assets' / 'versions' / publication_id / old.name)
 
     def _verified(self, project_id, row):
-        path = self.paths.checked_path(row[2])
         root = self.paths.category_dir('projects', project_id)
+        try:
+            path = self.paths.checked_path(row[2])
+        except PathPolicyError:
+            path = self._restored_publication(project_id, row, root)
         if not path.is_relative_to(root):
             raise ImageAssetError(409, 'ARTIFACT_PATH_MISMATCH')
         if path.stat().st_size > 32 * 1024 * 1024:
@@ -89,6 +123,15 @@ class ImageAssets:
 
     def verified_asset(self, project_id, asset_id, version_id=None):
         rows = self._read(project_id, asset_id, version_id)
+        if len(rows) != 1:
+            raise ImageAssetError(404, 'ASSET_NOT_FOUND')
+        return self._verified(project_id, rows[0])
+
+    def verified_revision(self, project_id, asset_id, revision):
+        """Read the exact numeric version an immutable Assistance Plan references."""
+        if type(revision) is not int or not 1 <= revision <= 2**53 - 1:
+            raise ImageAssetError(400, 'INVALID_ASSET_REVISION')
+        rows = self._read(project_id, asset_id, revision=revision)
         if len(rows) != 1:
             raise ImageAssetError(404, 'ASSET_NOT_FOUND')
         return self._verified(project_id, rows[0])

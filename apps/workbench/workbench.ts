@@ -97,7 +97,7 @@ const dropSession = (): void => {
 export const READ_TIMEOUT_MS = 15000;
 export const WRITE_TIMEOUT_MS = 45000;
 
-export interface ApiOptions { timeoutMs?: number; signal?: AbortSignal }
+export interface ApiOptions { timeoutMs?: number; signal?: AbortSignal; sessionRead?: boolean; reconcileOnTransportLoss?: boolean }
 
 // One generation per rendered view. `cancelPendingReads()` is called when the route changes, so
 // a slow read for a page the user has left cannot land on the next page's DOM.
@@ -141,7 +141,10 @@ export async function api<T>(path: string, body?: Record<string, unknown>,
   // A read belongs to the view that asked for it, so leaving the view cancels it. A write does
   // NOT: navigating away does not undo a submission, and reporting it as cancelled would invite
   // exactly the blind resend this is meant to prevent.
-  const generation = isWrite ? null : currentGeneration();
+  // Initial connection belongs to the session, not whichever hash was visible
+  // when the service sent the token. It still has the normal read deadline.
+  const generation = isWrite || options.sessionRead ? null : currentGeneration();
+  const requestToken = token;
   if (generation) generation.signal.addEventListener('abort', cancel, { once: true });
   options.signal?.addEventListener('abort', cancel, { once: true });
   let response: Response;
@@ -151,7 +154,7 @@ export async function api<T>(path: string, body?: Record<string, unknown>,
   try {
     response = await fetch('/api' + path, {
       method: body ? 'POST' : 'GET',
-      headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: 'Bearer ' + requestToken, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
       cache: 'no-store',
       signal: controller.signal,
@@ -159,6 +162,9 @@ export async function api<T>(path: string, body?: Record<string, unknown>,
     bodySeen = true;
     status = response.status;
     value = (await response.json()) as { error?: string } & Record<string, unknown>;
+    // A delayed body may arrive despite cancellation (e.g. a test double or
+    // transport wrapper). It must not be read back as the current view.
+    if (controller.signal.aborted) throw new Error('READ_SCOPE_ENDED');
   } catch (error) {
     if (deadlineHit) {
       // Sub-second budgets print as decimals, not as "0 秒": the deadline is real at any
@@ -184,6 +190,8 @@ export async function api<T>(path: string, body?: Record<string, unknown>,
       throw new PageReadCancelledError(
         '页面已切换，本次读取已取消（没有产生写入）。重新进入该页会重新读取。');
     }
+    if (isWrite && options.reconcileOnTransportLoss && (!bodySeen || status >= 500 || status < 400))
+      throw new WriteOutcomeUnknownError('未收到本机软件的完整回执，结果待核对。');
     if (bodySeen) {
       // A reply that starts arriving and then does not parse, or stops mid-body, is a different
       // failure from an unreachable service -- most often something in front of the workbench
@@ -203,8 +211,10 @@ export async function api<T>(path: string, body?: Record<string, unknown>,
     generation?.signal.removeEventListener('abort', cancel);
     options.signal?.removeEventListener('abort', cancel);
   }
-  if (response.status === 401) dropSession();
+  if (response.status === 401 && token === requestToken) dropSession();
   if (!response.ok) {
+    if (isWrite && options.reconcileOnTransportLoss && status >= 500)
+      throw new WriteOutcomeUnknownError('本机服务未确认此次执行结果，结果待核对。');
     if (value.error === 'PROJECT_PATH_TOO_LONG')
       throw new Error('项目路径过长，Windows 无法保存。请将项目放在较短的目录后重试。');
     // The envelope travels with the error. A refusal may carry field-level detail
@@ -271,8 +281,9 @@ export function resetProject() {
   byId<HTMLParagraphElement>('asset-info').textContent = '';
 }
 
-export async function projects() {
-  const data = await api<ProjectListResponse>('/projects');
+export async function projects(options?: ApiOptions, ownsResponse = () => true) {
+  const data = await api<ProjectListResponse>('/projects', undefined, options);
+  if (!ownsResponse()) return;
   byId<HTMLSelectElement>('project').replaceChildren(new Option('选择项目', ''));
   for (const p of data.projects) byId<HTMLSelectElement>('project').append(new Option(p.name, p.id));
   if (!project) {
@@ -612,7 +623,7 @@ export async function connectLocalService(submittedToken = ''): Promise<void> {
   }
   token = submittedToken;
   try {
-    await projects();
+    await projects({ sessionRead: true }, () => generation === connectGeneration && token === submittedToken);
     if (generation !== connectGeneration || token !== submittedToken) return;
     connected = true;
     byId<HTMLDivElement>('login').hidden = true;
@@ -627,9 +638,10 @@ export async function connectLocalService(submittedToken = ''): Promise<void> {
         .catch((error) => setStatus(`已连接，项目读回失败：${errMsg(error)}`, true));
     }
   } catch (error) {
-    if (generation !== connectGeneration || token !== submittedToken) return;
-    token = '';
-    connected = false;
+    if (generation !== connectGeneration || (token && token !== submittedToken)) return;
+    dropSession();
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function')
+      window.dispatchEvent(new Event('hashchange'));
     setStatus(errMsg(error), true);
   }
 }

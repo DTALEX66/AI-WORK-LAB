@@ -59,7 +59,9 @@ TASK_KINDS = ("work", "design", "repair", "improvement")
 TASK_LIFECYCLE = ("DRAFT", "READY", "ACTIVE", "COMPLETED", "CANCELLED", "ARCHIVED")
 ATTEMPT_STATES = ("PREPARED", "WAITING_HANDOFF", "HANDOFF_DECLARED", "QUEUED", "RUNNING",
                   "WAITING_INPUT", "WAITING_PERMISSION", "DISCONNECTED_UNKNOWN",
-                  "CANCEL_REQUESTED", "CANCELLED", "RESULT_RECEIVED", "FAILED")
+                  "CANCEL_REQUESTED", "CANCELLED", "RESULT_RECEIVED", "FAILED", "HANDOFF_WITHDRAWN")
+ORDINARY_BLOCKER_CATEGORIES = ("MISSING_MATERIAL", "AWAITING_DECISION", "EXTERNAL_DEPENDENCY", "OTHER")
+ORDINARY_BLOCKER_STATES = ("WAITING_HANDOFF", "HANDOFF_DECLARED", "RESULT_RECEIVED")
 EXECUTION_MODES = ("MANUAL_COPY", "LOCAL_TOOL", "NATIVE_AGENT", "ACP", "MCP_TOOL")
 VERIFICATION_AXES = ("technical", "professional", "migration", "host_readback")
 VERIFICATION_OUTCOMES = ("PENDING", "RUNNING", "PASS", "FAIL", "BLOCKED", "NOT_RUN")
@@ -148,6 +150,58 @@ CREATE TABLE IF NOT EXISTS results (
   FOREIGN KEY(task_id) REFERENCES tasks(task_id),
   FOREIGN KEY(attempt_id) REFERENCES attempts(attempt_id)
 );
+CREATE TABLE IF NOT EXISTS design_native_originals (
+  result_id TEXT PRIMARY KEY REFERENCES results(result_id),
+  content   BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS design_glb_exports (
+  result_id     TEXT PRIMARY KEY REFERENCES results(result_id),
+  source_sha256 TEXT NOT NULL,
+  sha256        TEXT NOT NULL,
+  content       BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS design_glb_metric_exports (
+  result_id     TEXT PRIMARY KEY REFERENCES results(result_id),
+  source_sha256 TEXT NOT NULL,
+  sha256        TEXT NOT NULL,
+  meters_per_blender_unit REAL NOT NULL,
+  content       BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS design_step_exports (
+  result_id     TEXT PRIMARY KEY REFERENCES results(result_id),
+  source_sha256 TEXT NOT NULL,
+  sha256        TEXT NOT NULL,
+  content       BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ordinary_blocker_events (
+  event_id      TEXT PRIMARY KEY,
+  attempt_id    TEXT NOT NULL REFERENCES attempts(attempt_id),
+  binding_sha256 TEXT NOT NULL,
+  decision      TEXT NOT NULL,
+  category      TEXT,
+  reason        TEXT NOT NULL,
+  recorded_at   TEXT NOT NULL,
+  dependency_task_id TEXT,
+  dependency_clear_basis TEXT
+);
+CREATE INDEX IF NOT EXISTS ordinary_blocker_attempt ON ordinary_blocker_events(attempt_id);
+CREATE TABLE IF NOT EXISTS ordinary_receipt_drafts (
+  attempt_id TEXT PRIMARY KEY REFERENCES attempts(attempt_id),
+  task_id TEXT NOT NULL REFERENCES tasks(task_id),
+  project_id TEXT NOT NULL,
+  binding_sha256 TEXT NOT NULL,
+  attempt_revision INTEGER NOT NULL,
+  version INTEGER NOT NULL,
+  fields_json TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS design_inkscape_pdf_exports (
+  result_id     TEXT PRIMARY KEY REFERENCES results(result_id),
+  source_sha256 TEXT NOT NULL,
+  review_id     TEXT NOT NULL REFERENCES verifications(verification_id),
+  sha256        TEXT NOT NULL,
+  content       BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS verifications (
   verification_id TEXT PRIMARY KEY,
   result_id    TEXT NOT NULL,
@@ -174,6 +228,8 @@ CREATE TABLE IF NOT EXISTS verifications (
 #: Columns an existing pre-audit database is missing; added on open, never by
 #: deleting the file. NULL in these columns means "written before this build".
 _ADDED_COLUMNS = (
+    ("ordinary_blocker_events", "dependency_task_id"),
+    ("ordinary_blocker_events", "dependency_clear_basis"),
     ("tasks", "origin_provenance"),
     ("projects", "origin_provenance"),
     ("attempts", "origin_provenance"),
@@ -282,6 +338,8 @@ class UnifiedStore:
             self.conn.executescript(_SCHEMA)
             self._add_missing_columns()
             self.conn.commit()
+        self._has_blocker_events = not read_only or self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ordinary_blocker_events'").fetchone() is not None
 
     @classmethod
     def open_readonly(cls, path: Path) -> "UnifiedStore":
@@ -408,7 +466,8 @@ class UnifiedStore:
 
     def _write_task_lifecycle(self, task_id: str, lifecycle: str, *,
                              expected_revision: int | None = None,
-                             current_attempt_id: str | None = None) -> dict:
+                             current_attempt_id: str | None = None,
+                             allow_ordinary_reopen: bool = False) -> dict:
         if lifecycle not in TASK_LIFECYCLE:
             raise StoreError(_unknown("TASK_LIFECYCLE_UNKNOWN", lifecycle, TASK_LIFECYCLE))
         row = self.conn.execute(
@@ -418,6 +477,10 @@ class UnifiedStore:
             raise StoreError("TASK_NOT_FOUND")
         if expected_revision is not None and expected_revision != row["revision"]:
             raise StoreError("TASK_REVISION_CONFLICT store revision is " + repr(row["revision"]))
+        if row["lifecycle"] == "ARCHIVED" and lifecycle == "ACTIVE" and not allow_ordinary_reopen:
+            prior = self.get_attempt(row["current_attempt_id"] or "")
+            if prior and (prior["pack_ref"] or {}).get("flavor") == "ordinary_work_brief":
+                raise StoreError("ORDINARY_DISPOSITION_REOPEN_REQUIRED")
         if lifecycle == "COMPLETED":
             support = self.completion_support(task_id)
             if not support["supported"]:
@@ -438,11 +501,27 @@ class UnifiedStore:
                        data_origin: str | None = None,
                        candidate_version: str = "") -> tuple[dict, bool]:
         """(attempt, created). Idempotent on (task_id, idempotency_key)."""
+        row, created = self._insert_attempt(task_id, idempotency_key=idempotency_key,
+                                            execution_mode=execution_mode, base_fingerprint=base_fingerprint,
+                                            executor_ref=executor_ref, data_origin=data_origin,
+                                            candidate_version=candidate_version)
+        if created:
+            self.conn.commit()
+        return row, created
+
+    def _insert_attempt(self, task_id: str, *, idempotency_key: str, execution_mode: str,
+                        base_fingerprint: str = "", executor_ref: str | None = None,
+                        data_origin: str | None = None, candidate_version: str = "") -> tuple[dict, bool]:
         if execution_mode not in EXECUTION_MODES:
             raise StoreError(_unknown("EXECUTION_MODE_UNKNOWN", execution_mode, EXECUTION_MODES))
         clean_key = str(idempotency_key or "").strip()
         if not clean_key:
             raise StoreError("IDEMPOTENCY_KEY_REQUIRED")
+        task = self.get_task(task_id)
+        if task and task["lifecycle"] == "ARCHIVED":
+            prior = self.get_attempt(task["current_attempt_id"] or "")
+            if prior and (prior["pack_ref"] or {}).get("flavor") == "ordinary_work_brief":
+                raise StoreError("ORDINARY_DISPOSITION_REOPEN_REQUIRED")
         existing = self.conn.execute(
             "SELECT * FROM attempts WHERE task_id=? AND idempotency_key=?",
             (task_id, clean_key)).fetchone()
@@ -464,8 +543,186 @@ class UnifiedStore:
             "INSERT INTO attempts(attempt_id, task_id, base_fingerprint, execution_mode, executor_ref, execution_state, idempotency_key, candidate_version, data_origin, origin_provenance, started_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (attempt_id, task_id, base_fingerprint, execution_mode, executor_ref, "PREPARED",
              clean_key, candidate_version, effective, origins.PROVENANCE_ENFORCED, now, now, now))
-        self.conn.commit()
         return self.get_attempt(attempt_id), True
+
+    def create_work_rework(self, task_id: str, *, verification_id: str,
+                           data_origin: str | None, candidate_version: str) -> tuple[dict, bool]:
+        """Pin the current failed verdict and switch rounds in one store transaction."""
+        if self.read_only:
+            raise StoreError("WORK_REWORK_WRITE_REFUSED")
+        key = "work-rework:" + verification_id
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                task = view.get_task(task_id)
+                if not task or task["kind"] not in ("work", "repair"):
+                    raise StoreError("WORK_REWORK_TASK_INVALID")
+                current = next((a for a in task["attempts"] if a["attempt_id"] == task["current_attempt_id"]), None)
+                if current and current["idempotency_key"] == key and current["base_fingerprint"] == verification_id:
+                    return current, False
+                if not current or current["execution_state"] != "RESULT_RECEIVED" or task["lifecycle"] != "ACTIVE":
+                    raise StoreError("WORK_REWORK_SOURCE_NOT_CURRENT")
+                results = [r for r in task["results"] if r["attempt_id"] == current["attempt_id"]]
+                latest = results[-1] if results else None
+                verdicts = [v for v in (latest or {}).get("verifications", []) if v["axis"] == "technical"]
+                if (not latest or not verdicts or verdicts[-1]["verification_id"] != verification_id
+                        or verdicts[-1]["outcome"] != "FAIL"
+                        or verdicts[-1]["subject_fingerprint"] != latest["content_sha256"]):
+                    raise StoreError("WORK_REWORK_SOURCE_NOT_CURRENT")
+                row, created = view._insert_attempt(task_id, idempotency_key=key, execution_mode="MANUAL_COPY",
+                                                    base_fingerprint=verification_id, data_origin=data_origin,
+                                                    candidate_version=candidate_version)
+                if not created:
+                    raise StoreError("WORK_REWORK_ALREADY_USED")
+                view._write_task_lifecycle(task_id, "ACTIVE", expected_revision=task["revision"],
+                                           current_attempt_id=row["attempt_id"])
+                return row, True
+        finally:
+            view.conn.close()
+
+    def record_ordinary_disposition(self, *, result_id: str, subject_sha256: str,
+                                   expected_revision: int, decision: str, reason: str,
+                                   expected_last_verification_id: str | None) -> tuple[dict, bool]:
+        """Stop or resume local follow-up without minting acceptance."""
+        if self.read_only:
+            raise StoreError("ORDINARY_DISPOSITION_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                result = view.get_result(result_id)
+                attempt = view.get_attempt(result["attempt_id"]) if result else None
+                task = view.get_task(attempt["task_id"]) if attempt else None
+                raw = (result or {}).get("raw", {})
+                binding = (attempt or {}).get("binding_sha256")
+                if (not result or not attempt or not task or task["kind"] != "work"
+                        or result["task_id"] != task["task_id"] or task["current_attempt_id"] != attempt["attempt_id"]
+                        or attempt["execution_state"] != "RESULT_RECEIVED"
+                        or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                        or raw.get("schema") != "awl/ordinary-receipt/v1" or raw.get("attempt_id") != attempt["attempt_id"]
+                        or not binding or raw.get("binding_sha256") != binding
+                        or (attempt["handoff"] or {}).get("binding_sha256") != binding
+                        or result["content_sha256"] != subject_sha256
+                        or binding_rules.canonical_digest(raw) != subject_sha256):
+                    raise StoreError("ORDINARY_DISPOSITION_SUBJECT_CHANGED")
+                latest_result = view.conn.execute(
+                    "SELECT result_id FROM results WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
+                    (attempt["attempt_id"],)).fetchone()
+                if not latest_result or latest_result["result_id"] != result_id:
+                    raise StoreError("ORDINARY_DISPOSITION_SUBJECT_CHANGED")
+                rows = view.conn.execute("SELECT verification_id FROM verifications WHERE result_id=? "
+                                         "AND axis=? ORDER BY rowid DESC", (result_id, "professional"))
+                last = next((v for v in (view.get_verification(x[0]) for x in rows)
+                             if v and v["checks"].get("ordinary_disposition")), None)
+                if decision not in ("STOP_WITHOUT_ACCEPTANCE", "RESUME_FOLLOW_UP"):
+                    raise StoreError("ORDINARY_DISPOSITION_INVALID")
+                target = "ARCHIVED" if decision == "STOP_WITHOUT_ACCEPTANCE" else "ACTIVE"
+                if (last and task["lifecycle"] == target
+                        and last["checks"]["ordinary_disposition"] == decision
+                        and last["checks"].get("expected_task_revision") == expected_revision
+                        and "reviewed_through_verification_id" in last["checks"]
+                        and last["checks"]["reviewed_through_verification_id"] == expected_last_verification_id
+                        and last["detail"] == reason):
+                    return last, False
+                if (task["revision"] != expected_revision
+                        or task["lifecycle"] != ("ACTIVE" if target == "ARCHIVED" else "ARCHIVED")
+                        or (target == "ACTIVE" and (not last
+                            or last["checks"]["ordinary_disposition"] != "STOP_WITHOUT_ACCEPTANCE"))):
+                    raise StoreError("ORDINARY_DISPOSITION_STATE_CHANGED")
+                verification_rows = result["verifications"]
+                seen_through = verification_rows[-1]["verification_id"] if verification_rows else None
+                if seen_through != expected_last_verification_id:
+                    raise StoreError("ORDINARY_DISPOSITION_EVIDENCE_CHANGED")
+                note = view._insert_verification(result_id=result_id, axis="professional", outcome="PENDING",
+                    subject_fingerprint=subject_sha256, detail=reason,
+                    checks={"ordinary_disposition": decision, "recorded_by": "local-session",
+                            "expected_task_revision": expected_revision,
+                            "reviewed_through_verification_id": seen_through,
+                            "identity_verified": False, "engineering_acceptance": False},
+                    evidence_refs=["unified-result:" + result_id], data_origin=result["data_origin"])
+                view._write_task_lifecycle(task["task_id"], target, expected_revision=expected_revision,
+                                           allow_ordinary_reopen=(target == "ACTIVE"))
+                return note, True
+        finally:
+            view.conn.close()
+
+    def create_ordinary_rework(self, *, result_id: str, subject_sha256: str, reason: str,
+                               candidate_version: str, expected_task_revision: int,
+                               expected_attempt_revision: int,
+                               expected_last_verification_id: str | None) -> tuple[dict, bool]:
+        """Atomically retain the previous result and open the next local ordinary round."""
+        if self.read_only:
+            raise StoreError("ORDINARY_REWORK_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                result = view.get_result(result_id)
+                if not result:
+                    raise StoreError("ORDINARY_REWORK_SOURCE_CHANGED")
+                old = view.get_attempt(result["attempt_id"])
+                task = view.get_task(result["task_id"])
+                raw = result["raw"]
+                if (not task or not old or old["task_id"] != task["task_id"]
+                        or task["kind"] != "work" or task["lifecycle"] != "ACTIVE"
+                        or old["execution_state"] != "RESULT_RECEIVED"
+                        or (old["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                        or raw.get("schema") != "awl/ordinary-receipt/v1"
+                        or raw.get("attempt_id") != old["attempt_id"]
+                        or not old["binding_sha256"]
+                        or raw.get("binding_sha256") != old["binding_sha256"]
+                        or raw.get("binding_sha256") != (old["handoff"] or {}).get("binding_sha256")
+                        or result["content_sha256"] != subject_sha256
+                        or binding_rules.canonical_digest(raw) != subject_sha256):
+                    raise StoreError("ORDINARY_REWORK_SOURCE_CHANGED")
+                current = view.get_attempt(task["current_attempt_id"] or "")
+                expected = {"task_revision": expected_task_revision, "attempt_revision": expected_attempt_revision,
+                            "last_verification_id": expected_last_verification_id}
+                key = "ordinary-rework:" + result_id
+                if current and current["idempotency_key"] == key:
+                    prior = view.get_verification(current["base_fingerprint"])
+                    if (prior and prior["result_id"] == result_id and prior["subject_fingerprint"] == subject_sha256
+                            and prior["detail"] == reason and prior["checks"].get("ordinary_rework_requested") is True
+                            and prior["checks"].get("ordinary_rework_snapshot") == expected):
+                        return current, False
+                    raise StoreError("ORDINARY_REWORK_ALREADY_REQUESTED")
+                if not current or current["attempt_id"] != old["attempt_id"]:
+                    raise StoreError("ORDINARY_REWORK_SOURCE_CHANGED")
+                latest = view.conn.execute(
+                    "SELECT result_id FROM results WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
+                    (old["attempt_id"],)).fetchone()
+                if not latest or latest["result_id"] != result_id:
+                    raise StoreError("ORDINARY_REWORK_SOURCE_CHANGED")
+                checks = result["verifications"]
+                actual = {"task_revision": task["revision"], "attempt_revision": old["revision"],
+                          "last_verification_id": checks[-1]["verification_id"] if checks else None}
+                if actual != expected:
+                    raise StoreError("ORDINARY_REWORK_BASIS_CHANGED")
+                note = view._insert_verification(result_id=result_id, axis="professional", outcome="PENDING",
+                    subject_fingerprint=subject_sha256, detail=reason,
+                    checks={"ordinary_rework_requested": True, "identity_verified": False,
+                            "ordinary_rework_snapshot": actual},
+                    evidence_refs=["unified-result:" + result_id], data_origin=result["data_origin"])
+                row, made = view._insert_attempt(task["task_id"], idempotency_key=key, execution_mode="MANUAL_COPY",
+                    base_fingerprint=note["verification_id"], data_origin=result["data_origin"],
+                    candidate_version=candidate_version)
+                if not made:
+                    raise StoreError("ORDINARY_REWORK_ALREADY_REQUESTED")
+                view._write_task_lifecycle(task["task_id"], "ACTIVE", expected_revision=task["revision"],
+                                           current_attempt_id=row["attempt_id"])
+                return row, True
+        finally:
+            view.conn.close()
 
     def get_attempt(self, attempt_id: str) -> dict | None:
         row = self.conn.execute(
@@ -476,6 +733,10 @@ class UnifiedStore:
         attempt = dict(row)
         attempt["pack_ref"] = json.loads(attempt["pack_ref"]) if attempt["pack_ref"] else None
         attempt["handoff"] = json.loads(attempt["handoff"]) if attempt["handoff"] else None
+        if self._has_blocker_events:
+            history = list(self.conn.execute("SELECT * FROM ordinary_blocker_events WHERE attempt_id=? ORDER BY rowid", (attempt_id,)))
+            if history:
+                attempt["ordinary_blockers"] = [dict(entry) for entry in history]
         return attempt
 
     def update_attempt(self, attempt_id: str, *, expected_revision: int | None = None,
@@ -525,23 +786,35 @@ class UnifiedStore:
             return self.get_attempt(attempt_id)
 
     def list_attempts(self, task_id: str) -> list[dict]:
+        history: dict[str, list] = {}
+        if self._has_blocker_events:
+            for entry in self.conn.execute("SELECT e.* FROM ordinary_blocker_events e JOIN attempts a USING(attempt_id) "
+                    "WHERE a.task_id=? ORDER BY e.rowid", (task_id,)):
+                history.setdefault(entry["attempt_id"], []).append(dict(entry))
         out = []
         for row in self.conn.execute(
-                "SELECT * FROM attempts WHERE task_id=? ORDER BY created_at, attempt_id",
+                "SELECT * FROM attempts WHERE task_id=? ORDER BY rowid",
                 (task_id,)):
             attempt = dict(row)
             attempt["pack_ref"] = json.loads(attempt["pack_ref"]) if attempt["pack_ref"] else None
             attempt["handoff"] = json.loads(attempt["handoff"]) if attempt["handoff"] else None
+            if attempt["attempt_id"] in history:
+                attempt["ordinary_blockers"] = history[attempt["attempt_id"]]
             out.append(attempt)
         return out
 
     # -- results ------------------------------------------------------------
-    def record_result(self, *, task_id: str, attempt_id: str, pack_id: str | None,
+    def record_result(self, **fields) -> dict:
+        with self._tx, self.conn:
+            return self._write_result(**fields)
+
+    def _write_result(self, *, task_id: str, attempt_id: str, pack_id: str | None,
                       subject_fingerprint: str, artifact_refs: list, content_sha256: str,
                       raw: dict, data_origin: str = "live", declared_result_id: str = "",
                       binding: dict | None = None, candidate_version: str = "",
                       origin_chain: dict | None = None,
-                      digest_vocabulary: str = DIGEST_V2) -> dict:
+                      digest_vocabulary: str = DIGEST_V2,
+                      native_original: bytes | None = None) -> dict:
         """Store one accepted result. Refuses a row that would point at nothing.
 
         The attempt must exist and must belong to the task; the task must exist.
@@ -573,8 +846,447 @@ class UnifiedStore:
              artifact_json, content_sha256, digest_vocabulary, binding_json, candidate_version,
              chain_json, raw_json, effective, origins.PROVENANCE_ENFORCED,
              received_at))
-        self.conn.commit()
+        if native_original is not None:
+            self.conn.execute(
+                "INSERT INTO design_native_originals(result_id, content) VALUES(?,?)",
+                (result_id, native_original))
         return self.get_result(result_id)
+
+    def _current_ordinary_handoff(self, attempt_id, binding_sha256, recipient):
+        attempt = self.get_attempt(attempt_id)
+        task = self.get_task(attempt["task_id"]) if attempt else None
+        handoff = (attempt.get("handoff") or {}) if attempt else {}
+        if (not attempt or not task or task["kind"] != "work" or task["lifecycle"] != "ACTIVE"
+                or task["current_attempt_id"] != attempt_id
+                or attempt["execution_state"] not in ("HANDOFF_DECLARED", "RESULT_RECEIVED")
+                or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                or (attempt["pack_ref"] or {}).get("binding_sha256") != binding_sha256
+                or attempt["binding_sha256"] != binding_sha256
+                or handoff.get("binding_sha256") != binding_sha256
+                or handoff.get("channel") != "manual-file" or not handoff.get("declared_at")
+                or handoff.get("claimed_recipient") != recipient):
+            raise StoreError("ORDINARY_ACK_HANDOFF_CHANGED")
+        return attempt, handoff
+
+    def withdraw_ordinary_declaration(self, *, attempt_id: str, binding_sha256: str,
+                                      expected_revision: int, reason: str, candidate_version: str) -> tuple[dict, dict]:
+        """Record only local withdrawal and give a future brief a fresh identity.
+
+        Old receipt templates are never accepted by the replacement. The transaction does
+        not contact the former recipient or assert anything about copies outside the app.
+        """
+        if self.read_only:
+            raise StoreError("ORDINARY_WITHDRAW_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                attempt = view.get_attempt(attempt_id)
+                task = view.get_task(attempt["task_id"]) if attempt else None
+                handoff = (attempt.get("handoff") or {}) if attempt else {}
+                if (not task or task["kind"] != "work" or task["lifecycle"] != "ACTIVE"
+                        or task["current_attempt_id"] != attempt_id
+                        or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                        or (attempt["pack_ref"] or {}).get("binding_sha256") != binding_sha256
+                        or attempt["binding_sha256"] != binding_sha256
+                        or handoff.get("binding_sha256") != binding_sha256
+                        or handoff.get("channel") != "manual-file" or not handoff.get("declared_at")
+                        or not handoff.get("claimed_recipient")):
+                    raise StoreError("ORDINARY_WITHDRAW_SCOPE_CHANGED")
+                if ("recipient_acknowledgment" in handoff or "recipient_reference_corrections" in handoff
+                        or attempt["execution_state"] == "RESULT_RECEIVED"
+                        or view.conn.execute("SELECT 1 FROM results WHERE attempt_id=? LIMIT 1", (attempt_id,)).fetchone()):
+                    raise StoreError("ORDINARY_WITHDRAW_HAS_RESPONSE_OR_RESULT")
+                if (attempt["execution_state"] != "HANDOFF_DECLARED" or handoff.get("local_withdrawal") is not None
+                        or attempt["revision"] != expected_revision):
+                    raise StoreError("ORDINARY_WITHDRAW_STATE_CHANGED")
+                declaration_sha256 = binding_rules.canonical_digest(
+                    {key: val for key, val in handoff.items() if key != "local_follow_ups"})
+                replacement, created = view._insert_attempt(task["task_id"],
+                    idempotency_key="ordinary-redeclare:" + attempt_id, execution_mode="MANUAL_COPY",
+                    base_fingerprint=declaration_sha256, data_origin=attempt["data_origin"],
+                    candidate_version=candidate_version)
+                if not created:
+                    raise StoreError("ORDINARY_WITHDRAW_STATE_CHANGED")
+                at = _now()
+                entry = {"recorded_at": at, "recorded_by": "local-session", "reason": reason,
+                         "declaration_sha256": declaration_sha256, "replacement_attempt_id": replacement["attempt_id"],
+                         "external_cancellation": False}
+                updated = view.conn.execute("UPDATE attempts SET execution_state=?, revision=revision+1, "
+                    "handoff=?, updated_at=? WHERE attempt_id=? AND revision=?",
+                    ("HANDOFF_WITHDRAWN", _dumps({**handoff, "local_withdrawal": entry}), at, attempt_id, expected_revision))
+                if updated.rowcount != 1:
+                    raise StoreError("ORDINARY_WITHDRAW_STATE_CHANGED")
+                view._write_task_lifecycle(task["task_id"], "ACTIVE", expected_revision=task["revision"],
+                                           current_attempt_id=replacement["attempt_id"])
+                view.conn.execute("DELETE FROM ordinary_receipt_drafts WHERE attempt_id=?", (attempt_id,))
+                return view.get_attempt(attempt_id), replacement
+        finally:
+            view.conn.close()
+
+    @staticmethod
+    def ordinary_dependency_basis(task: dict) -> dict:
+        """Stable local observation identifiers; never asserts readiness, identity or completion."""
+        aid = task["current_attempt_id"]
+        current = next((row for row in task["attempts"] if row["attempt_id"] == aid), None)
+        if aid and not current:
+            raise StoreError("ORDINARY_BLOCKER_DEPENDENCY_BASIS_UNAVAILABLE")
+        result = next((row for row in reversed(task["results"]) if row["attempt_id"] == aid), None)
+        reviews = (result or {}).get("verifications") or []
+        document = {
+            "task_id": task["task_id"], "task_revision": task["revision"], "lifecycle": task["lifecycle"],
+            "attempt_id": aid, "attempt_revision": current["revision"] if current else None,
+            "result_id": result["result_id"] if result else None,
+            "result_sha256": result["content_sha256"] if result else None,
+            "last_verification_id": reviews[-1]["verification_id"] if reviews else None,
+        }
+        return {"document": document, "fingerprint": binding_rules.canonical_digest(document)}
+
+    def record_ordinary_blocker(self, *, task_id: str, attempt_id: str, binding_sha256: str,
+                                expected_revision: int, decision: str, category: str | None, reason: str,
+                                dependency_task_id: str | None = None,
+                                expected_dependency_basis_sha256: str | None = None) -> tuple[dict, bool]:
+        """Track a locally observed blocker, separate from work execution and review."""
+        if self.read_only:
+            raise StoreError("ORDINARY_BLOCKER_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                attempt, task = view.get_attempt(attempt_id), view.get_task(task_id)
+                if (not attempt or not task or attempt["task_id"] != task_id or task["kind"] != "work"
+                        or task["lifecycle"] != "ACTIVE" or task["current_attempt_id"] != attempt_id
+                        or attempt["execution_state"] not in ORDINARY_BLOCKER_STATES
+                        or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                        or (attempt["pack_ref"] or {}).get("binding_sha256") != binding_sha256
+                        or attempt["binding_sha256"] != binding_sha256):
+                    raise StoreError("ORDINARY_BLOCKER_SCOPE_CHANGED")
+                if attempt["revision"] != expected_revision:
+                    raise StoreError("ORDINARY_BLOCKER_STALE")
+                if dependency_task_id is not None:
+                    dep = view.conn.execute("SELECT task_id, project_id, kind FROM tasks WHERE task_id=?",
+                                            (dependency_task_id,)).fetchone()
+                    if (decision != "SET" or category != "EXTERNAL_DEPENDENCY" or dependency_task_id == task_id
+                            or not dep or dep["project_id"] != task["project_id"]
+                            or dep["kind"] not in ("work", "repair", "improvement")):
+                        raise StoreError("ORDINARY_BLOCKER_DEPENDENCY_SCOPE_CHANGED")
+                history = attempt.get("ordinary_blockers", [])
+                current = history[-1] if history else None
+                if decision == "CLEAR" and (not current or current["decision"] == "CLEAR"):
+                    raise StoreError("ORDINARY_BLOCKER_NOT_OPEN")
+                basis = None
+                if decision == "CLEAR" and current.get("dependency_task_id"):
+                    upstream = view.get_task(current["dependency_task_id"])
+                    if (not upstream or upstream["task_id"] == task_id or upstream["project_id"] != task["project_id"]
+                            or upstream["kind"] not in ("work", "repair", "improvement")):
+                        raise StoreError("ORDINARY_BLOCKER_DEPENDENCY_SCOPE_CHANGED")
+                    basis = view.ordinary_dependency_basis(upstream)
+                    if basis["fingerprint"] != expected_dependency_basis_sha256:
+                        raise StoreError("ORDINARY_BLOCKER_DEPENDENCY_BASIS_CHANGED")
+                elif expected_dependency_basis_sha256 is not None:
+                    raise StoreError("ORDINARY_BLOCKER_DEPENDENCY_BASIS_NOT_APPLICABLE")
+                if current and all(current[key] == value for key,value in
+                                   (("decision", decision), ("category", category), ("reason", reason),
+                                    ("dependency_task_id", dependency_task_id))):
+                    return attempt, False
+                if len(history) >= (16 if decision == "SET" else 17):
+                    raise StoreError("ORDINARY_BLOCKER_LIMIT")
+                at = _now()
+                view.conn.execute("INSERT INTO ordinary_blocker_events "
+                     "(event_id,attempt_id,binding_sha256,decision,category,reason,recorded_at,dependency_task_id,dependency_clear_basis) "
+                     "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (_id(), attempt_id, binding_sha256, decision, category, reason, at, dependency_task_id,
+                     _dumps(basis) if basis else None))
+                view.conn.execute("UPDATE attempts SET revision=revision+1, updated_at=? WHERE attempt_id=?",
+                                  (at, attempt_id))
+                return view.get_attempt(attempt_id), True
+        finally:
+            view.conn.close()
+
+    def set_ordinary_follow_up(self, *, attempt_id: str, binding_sha256: str, expected_revision: int,
+                               due_local: str | None, due_utc: str | None) -> tuple[dict, bool]:
+        """Remember a local follow-up date; this never schedules or sends anything."""
+        if self.read_only:
+            raise StoreError("ORDINARY_FOLLOW_UP_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                attempt = view.get_attempt(attempt_id)
+                task = view.get_task(attempt["task_id"]) if attempt else None
+                handoff = (attempt.get("handoff") or {}) if attempt else {}
+                if (not task or task["kind"] != "work" or task["lifecycle"] != "ACTIVE"
+                        or task["current_attempt_id"] != attempt_id or attempt["execution_state"] != "HANDOFF_DECLARED"
+                        or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                        or (attempt["pack_ref"] or {}).get("binding_sha256") != binding_sha256
+                        or attempt["binding_sha256"] != binding_sha256 or handoff.get("binding_sha256") != binding_sha256
+                        or handoff.get("channel") != "manual-file" or not handoff.get("declared_at")
+                        or "local_withdrawal" in handoff):
+                    raise StoreError("ORDINARY_FOLLOW_UP_SCOPE_CHANGED")
+                if attempt["revision"] != expected_revision:
+                    raise StoreError("ORDINARY_FOLLOW_UP_STALE")
+                history = handoff.get("local_follow_ups") or []
+                current = history[-1] if history else {}
+                if (current.get("due_local"), current.get("due_utc")) == (due_local, due_utc):
+                    return attempt, False
+                # Reserve the final slot for clearing, so a bounded history never traps an active date.
+                if len(history) >= (16 if due_utc is not None else 17):
+                    raise StoreError("ORDINARY_FOLLOW_UP_LIMIT")
+                at = _now()
+                event = {"decision": "SET" if due_utc else "CLEAR", "recorded_at": at,
+                         "due_local": due_local, "due_utc": due_utc}
+                view.conn.execute("UPDATE attempts SET revision=revision+1, handoff=?, updated_at=? WHERE attempt_id=?",
+                    (_dumps({**handoff, "local_follow_ups": [*history, event]}), at, attempt_id))
+                return view.get_attempt(attempt_id), True
+        finally:
+            view.conn.close()
+
+    def record_ordinary_acknowledgment(self, *, attempt_id: str, binding_sha256: str,
+                                       expected_revision: int, recipient: str,
+                                       response_reference: str) -> tuple[dict, bool]:
+        """Record a self-reported recipient response for the current ordinary handoff.
+        The original sending declaration and task/attempt lifecycle stay unchanged.
+        """
+        if self.read_only:
+            raise StoreError("ORDINARY_ACK_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                attempt, handoff = view._current_ordinary_handoff(
+                    attempt_id, binding_sha256, recipient)
+                fields = {"binding_sha256": binding_sha256, "recipient": recipient,
+                          "response_reference": response_reference}
+                old = handoff.get("recipient_acknowledgment")
+                if old:
+                    if all(old.get(k) == v for k, v in fields.items()):
+                        return attempt, False
+                    raise StoreError("ORDINARY_ACK_ALREADY_RECORDED")
+                if attempt["revision"] != expected_revision:
+                    raise StoreError("ORDINARY_ACK_HANDOFF_CHANGED")
+                ack = {**fields, "recorded_at": _now(), "declaration_at": handoff["declared_at"],
+                       "recorded_by": "local-session", "evidence_status": "USER_REPORTED",
+                       "recipient_identity_verified": False, "recipient_signature_verified": False}
+                view.conn.execute(
+                    "UPDATE attempts SET revision=revision+1, handoff=?, updated_at=? WHERE attempt_id=?",
+                    (_dumps({**handoff, "recipient_acknowledgment": ack}), _now(), attempt_id))
+                return view.get_attempt(attempt_id), True
+        finally:
+            view.conn.close()
+
+    def correct_ordinary_acknowledgment(self, *, attempt_id: str, binding_sha256: str,
+                                        expected_revision: int, recipient: str,
+                                        previous_reference: str, response_reference: str,
+                                        correction_reason: str) -> tuple[dict, bool]:
+        """Append a local reference correction without changing the underlying response."""
+        if self.read_only:
+            raise StoreError("ORDINARY_ACK_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                attempt, handoff = view._current_ordinary_handoff(
+                    attempt_id, binding_sha256, recipient)
+                original = handoff.get("recipient_acknowledgment")
+                if (not original or original.get("recipient") != recipient
+                        or original.get("binding_sha256") != binding_sha256
+                        or original.get("evidence_status") != "USER_REPORTED"):
+                    raise StoreError("ORDINARY_ACK_CORRECTION_MISSING_RESPONSE")
+                changes = handoff.get("recipient_reference_corrections", [])
+                latest = changes[-1] if changes else None
+                fields = {"previous_reference": previous_reference, "response_reference": response_reference,
+                          "reason": correction_reason, "previous_revision": expected_revision}
+                if latest and all(latest.get(k) == v for k, v in fields.items()):
+                    return attempt, False
+                current = (latest or original)["response_reference"]
+                if attempt["revision"] != expected_revision or current != previous_reference:
+                    raise StoreError("ORDINARY_ACK_CORRECTION_STALE")
+                if response_reference == current:
+                    raise StoreError("ORDINARY_ACK_CORRECTION_UNCHANGED")
+                if len(changes) >= 8:
+                    raise StoreError("ORDINARY_ACK_CORRECTION_LIMIT")
+                correction = {**fields, "recorded_at": _now(), "recorded_by": "local-session",
+                              "evidence_status": "USER_REPORTED"}
+                view.conn.execute(
+                    "UPDATE attempts SET revision=revision+1, handoff=?, updated_at=? WHERE attempt_id=?",
+                    (_dumps({**handoff, "recipient_reference_corrections": [*changes, correction]}),
+                     _now(), attempt_id))
+                return view.get_attempt(attempt_id), True
+        finally:
+            view.conn.close()
+
+    def _ordinary_draft_scope(self, *, project_id: str, task_id: str, attempt_id: str, binding_sha256: str):
+        task = self.conn.execute("SELECT * FROM tasks WHERE task_id=? AND project_id=?",
+                                 (task_id, project_id)).fetchone()
+        attempt = self.get_attempt(attempt_id)
+        if (not task or task["kind"] != "work" or task["lifecycle"] != "ACTIVE"
+                or task["current_attempt_id"] != attempt_id or not attempt or attempt["task_id"] != task_id
+                or attempt["execution_state"] != "HANDOFF_DECLARED"
+                or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                or attempt["binding_sha256"] != binding_sha256
+                or (attempt["pack_ref"] or {}).get("binding_sha256") != binding_sha256
+                or (attempt["handoff"] or {}).get("binding_sha256") != binding_sha256):
+            raise StoreError("ORDINARY_DRAFT_SCOPE_CHANGED")
+        return attempt
+
+    def _ordinary_draft_read(self, *, project_id: str, task_id: str, attempt_id: str, binding_sha256: str):
+        attempt = self._ordinary_draft_scope(project_id=project_id, task_id=task_id, attempt_id=attempt_id,
+                                             binding_sha256=binding_sha256)
+        row = self.conn.execute("SELECT * FROM ordinary_receipt_drafts WHERE attempt_id=?",
+                                (attempt_id,)).fetchone()
+        draft = None
+        if row:
+            if (row["task_id"], row["project_id"], row["binding_sha256"]) != (task_id, project_id, binding_sha256):
+                raise StoreError("ORDINARY_DRAFT_SCOPE_CHANGED")
+            if row["fields_json"] is not None:
+                draft = {"fields": json.loads(row["fields_json"]), "attempt_revision": row["attempt_revision"],
+                         "updated_at": row["updated_at"]}
+        return {"task_id": task_id, "project_id": project_id, "attempt_id": attempt_id,
+                "binding_sha256": binding_sha256, "attempt_revision": attempt["revision"],
+                "version": row["version"] if row else 0, "draft": draft}
+
+    def read_ordinary_receipt_draft(self, **scope):
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("BEGIN")
+            return view._ordinary_draft_read(**scope)
+        finally:
+            view.conn.close()
+
+    def write_ordinary_receipt_draft(self, *, expected_attempt_revision: int,
+                                     expected_version: int, fields: dict | None, **scope):
+        """An explicit local scratchpad write, not an attempt or a result event."""
+        if self.read_only:
+            raise StoreError("ORDINARY_DRAFT_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                snapshot = view._ordinary_draft_read(**scope)
+                if snapshot["attempt_revision"] != expected_attempt_revision:
+                    raise StoreError("ORDINARY_DRAFT_SCOPE_CHANGED")
+                if snapshot["version"] != expected_version:
+                    raise StoreError("ORDINARY_DRAFT_VERSION_CHANGED")
+                if fields is None and snapshot["draft"] is None:
+                    return snapshot
+                # Keep a content-free version marker after deletion to prevent reuse by a stale tab.
+                view.conn.execute(
+                    "INSERT INTO ordinary_receipt_drafts (attempt_id,task_id,project_id,binding_sha256,attempt_revision,"
+                    "version,fields_json,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO UPDATE SET "
+                    "attempt_revision=excluded.attempt_revision,version=excluded.version,fields_json=excluded.fields_json,"
+                    "updated_at=excluded.updated_at",
+                    (scope["attempt_id"], scope["task_id"], scope["project_id"], scope["binding_sha256"],
+                     expected_attempt_revision, expected_version + 1, _dumps(fields) if fields is not None else None, _now()))
+                return view._ordinary_draft_read(**scope)
+        finally:
+            view.conn.close()
+
+    def record_ordinary_receipt(self, *, task_id: str, attempt_id: str,
+                                expected_revision: int, binding_sha256: str,
+                                fields: dict) -> tuple[dict, dict]:
+        """An ordinary receipt and its attempt state are published together."""
+        if self.read_only:
+            raise StoreError("ORDINARY_RECEIPT_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                task, attempt = view.get_task(task_id), view.get_attempt(attempt_id)
+                if (not task or task["kind"] != "work" or task["lifecycle"] != "ACTIVE"
+                        or not attempt or attempt["task_id"] != task_id
+                        or task["current_attempt_id"] != attempt_id
+                        or attempt["revision"] != expected_revision
+                        or attempt["execution_state"] != "HANDOFF_DECLARED"
+                        or attempt["binding_sha256"] != binding_sha256
+                        or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"):
+                    raise StoreError("ORDINARY_RECEIPT_ATTEMPT_CHANGED")
+                row = view._write_result(task_id=task_id, attempt_id=attempt_id, **fields)
+                view.conn.execute("DELETE FROM ordinary_receipt_drafts WHERE attempt_id=?", (attempt_id,))
+                view.conn.execute(
+                    "UPDATE attempts SET execution_state=?, revision=revision+1, updated_at=? WHERE attempt_id=?",
+                    ("RESULT_RECEIVED", _now(), attempt_id))
+                return row, view.get_attempt(attempt_id)
+        finally:
+            view.conn.close()
+
+    def read_design_native_original(self, result_id: str) -> bytes | None:
+        row = self.conn.execute(
+            "SELECT content FROM design_native_originals WHERE result_id=?", (result_id,)).fetchone()
+        return row[0] if row is not None else None
+
+    def read_design_glb_export(self, result_id):
+        return self.conn.execute(
+            "SELECT source_sha256, sha256, meters_per_blender_unit, content FROM design_glb_metric_exports WHERE result_id=?",
+            (result_id,)).fetchone()
+
+    def save_design_glb_export(self, result_id, source_sha256, sha256, factor, content):
+        with self._tx, self.conn:
+            self.conn.execute(
+                "INSERT INTO design_glb_metric_exports(result_id, source_sha256, sha256, meters_per_blender_unit, content) VALUES(?,?,?,?,?)",
+                (result_id, source_sha256, sha256, factor, content))
+
+    def read_design_step_export(self, result_id):
+        return self.conn.execute(
+            "SELECT source_sha256, sha256, content FROM design_step_exports WHERE result_id=?",
+            (result_id,)).fetchone()
+
+    def save_design_step_export(self, result_id, source_sha256, sha256, content):
+        with self._tx, self.conn:
+            self.conn.execute(
+                "INSERT INTO design_step_exports(result_id, source_sha256, sha256, content) VALUES(?,?,?,?)",
+                (result_id, source_sha256, sha256, content))
+
+    def read_design_inkscape_pdf(self, result_id):
+        return self.conn.execute(
+            "SELECT source_sha256, review_id, sha256, content FROM design_inkscape_pdf_exports WHERE result_id=?",
+            (result_id,)).fetchone()
+
+    def save_design_inkscape_pdf(self, result_id, source_sha256, review_id, digest, data):
+        if self.read_only:
+            raise StoreError("INKSCAPE_PDF_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                result = view.get_result(result_id)
+                verify = view.latest_verdict(result_id, "technical")
+                if (not result or (result["raw"].get("returnedNative") or {}).get("sha256") != source_sha256
+                        or not verify or verify["verification_id"] != review_id or verify["outcome"] != "PASS"
+                        or verify["subject_fingerprint"] != result["content_sha256"]
+                        or verify["checks"].get("native_original_matches_readback") is not True):
+                    raise StoreError("INKSCAPE_PDF_REVIEW_CHANGED")
+                cursor = view.conn.execute("INSERT INTO design_inkscape_pdf_exports "
+                    "(result_id, source_sha256, review_id, sha256, content) VALUES(?,?,?,?,?) ON CONFLICT(result_id) DO NOTHING",
+                    (result_id, source_sha256, review_id, digest, data))
+                return cursor.rowcount == 1
+        finally:
+            view.conn.close()
 
     def get_result(self, result_id: str) -> dict | None:
         row = self.conn.execute(
@@ -652,6 +1364,89 @@ class UnifiedStore:
              candidate_version, _dumps(chain), detail, effective,
              origins.PROVENANCE_ENFORCED, observed_at))
         return self.get_verification(verification_id)
+
+    def record_ordinary_source_review(self, *, result_id: str, subject_sha256: str,
+                                      index: int, decision: str, reviewer: str,
+                                      statement: str, byte_check_id: str | None,
+                                      expected_prior_review_id: str | None) -> dict:
+        """Append a local human declaration, bound to the current subject and selected row.
+
+        This deliberately cannot mint a PASS, authenticate an identity or attest to an external source.
+        """
+        if self.read_only:
+            raise StoreError("ORDINARY_SOURCE_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                result = view.get_result(result_id)
+                attempt = view.get_attempt(result["attempt_id"]) if result else None
+                task = view.get_task(attempt["task_id"]) if attempt else None
+                if (not result or not attempt or not task or task["lifecycle"] != "ACTIVE"
+                        or task["task_id"] != result["task_id"] or task["current_attempt_id"] != attempt["attempt_id"]
+                        or attempt["execution_state"] != "RESULT_RECEIVED"
+                        or (attempt["pack_ref"] or {}).get("flavor") != "ordinary_work_brief"
+                        or result["raw"].get("schema") != "awl/ordinary-receipt/v1"
+                        or result["raw"].get("attempt_id") != attempt["attempt_id"]
+                        or result["raw"].get("binding_sha256") != attempt["binding_sha256"]
+                        or result["raw"].get("binding_sha256") != (attempt["handoff"] or {}).get("binding_sha256")
+                        or binding_rules.canonical_digest(result["raw"]) != subject_sha256
+                        or result["content_sha256"] != subject_sha256):
+                    raise StoreError("ORDINARY_SOURCE_SUBJECT_CHANGED")
+                latest = view.conn.execute(
+                    "SELECT result_id FROM results WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
+                    (attempt["attempt_id"],)).fetchone()
+                if not latest or latest["result_id"] != result_id:
+                    raise StoreError("ORDINARY_SOURCE_SUBJECT_CHANGED")
+                rows = result["raw"].get("evidence")
+                if type(index) is not int or not isinstance(rows, list) or not 0 <= index < len(rows):
+                    raise StoreError("ORDINARY_SOURCE_ROW_INVALID")
+                row = rows[index]
+                # Compare within the write transaction so two stale editors for the same row
+                # cannot both become the latest declaration. Other rows remain independent.
+                prior_review = next((entry["verification_id"] for entry in reversed(result["verifications"])
+                                     if entry["checks"].get("evidence_index") == index and
+                                     entry["checks"].get("ordinary_source_review") in
+                                     ("INSUFFICIENT", "SUPPORTS_CLAIM", "CONTRADICTS_CLAIM")), None)
+                if prior_review != expected_prior_review_id:
+                    raise StoreError("ORDINARY_SOURCE_ROW_REVIEW_CHANGED")
+                refs = []
+                if decision == "SUPPORTS_CLAIM":
+                    if row.get("role") not in ("historical_declared", "current_rerun"):
+                        raise StoreError("ORDINARY_SOURCE_ROLE_NOT_REVIEWABLE")
+                    prior = view.conn.execute(
+                        "SELECT verification_id FROM verifications WHERE result_id=? AND axis=? ORDER BY rowid DESC",
+                        (result_id, "technical"))
+                    checks = (view.get_verification(item["verification_id"]) for item in prior)
+                    sample = next((v for v in checks if v and v["checks"].get("evidence_index") == index
+                                   and type(v["checks"].get("ordinary_byte_match")) is bool), None)
+                    if (not sample or sample["verification_id"] != byte_check_id
+                            or sample["subject_fingerprint"] != subject_sha256
+                            or sample["checks"].get("ordinary_byte_match") is not True
+                            or sample["checks"].get("observed_sha256") != row.get("sha256")):
+                        raise StoreError("ORDINARY_SOURCE_CURRENT_BYTE_MATCH_REQUIRED")
+                    refs = ["unified-verification:" + byte_check_id]
+                elif decision == "CONTRADICTS_CLAIM":
+                    if row.get("role") not in ("historical_declared", "current_rerun") or not row.get("source_event"):
+                        raise StoreError("ORDINARY_SOURCE_ROLE_NOT_REVIEWABLE")
+                    if byte_check_id is not None:
+                        raise StoreError("ORDINARY_SOURCE_DECISION_INVALID")
+                elif decision != "INSUFFICIENT" or byte_check_id is not None:
+                    raise StoreError("ORDINARY_SOURCE_DECISION_INVALID")
+                return view._insert_verification(
+                    result_id=result_id, axis="professional", outcome="PENDING",
+                    subject_fingerprint=subject_sha256, detail=statement, evidence_refs=refs,
+                    checks={"ordinary_source_review": decision, "evidence_index": index,
+                            "previous_source_review_id": prior_review,
+                            "declared_reviewer": reviewer, "source_role": row["role"],
+                            "source_event": row.get("source_event"), "declared_sha256": row.get("sha256"),
+                            "source_identity_verified": False, "reviewer_identity_verified": False},
+                    data_origin=result["data_origin"])
+        finally:
+            view.conn.close()
 
     def record_work_recheck(self, **fields) -> tuple[dict, str]:
         """Append a WORK technical verdict and publish its current task state together.

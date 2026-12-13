@@ -267,7 +267,7 @@ const projectsEnvelope = (rows) => ({
 });
 
 const shell = makeContext();
-shell.window.location.hash = '#/dashboard';
+shell.window.location.hash = '#/dashboard?overview=1';
 shell.dispatchHashchange();
 shell.window.location.hash = '';
 shell.dispatchHashchange();
@@ -296,7 +296,7 @@ shell.pending.shift().resolve(response(projectsEnvelope([])));
 await connect;
 await flush();
 
-shell.window.location.hash = '#/dashboard';
+shell.window.location.hash = '#/dashboard?overview=1';
 shell.dispatchHashchange();
 const activeDashboard = shell.context.document.body.children[0].children
   .find((child) => child?.dataset?.route === 'dashboard');
@@ -334,7 +334,7 @@ settingsRequests[2].resolve(response({
   does_not_say: [],
 }));
 await flush();
-shell.window.location.hash = '#/dashboard';
+shell.window.location.hash = '#/dashboard?overview=1';
 shell.dispatchHashchange();
 if (!shell.elements.get('route-view').textContent.includes('正在读回当前视图'))
   throw new Error('切换到新 route 后必须立即显示 loading，而不是保留旧页面');
@@ -393,7 +393,7 @@ if (malformedText.includes('视图读回失败'))
 
 // (b) A well-formed response must NOT carry the notice — otherwise the guard is just
 //     noise and the (a) assertion proves nothing.
-shell.window.location.hash = '#/dashboard';
+shell.window.location.hash = '#/dashboard?overview=1';
 shell.dispatchHashchange();
 shell.pending.splice(0, 4);   // the dashboard's own reads, left unresolved on purpose
 shell.window.location.hash = '#/projects';
@@ -441,7 +441,7 @@ console.log('ok: 04#L2 当前工作视图在表内、已接入 renderRoute、标
 let noticeViews = 0;
 const silentViews = [];
 for (const hash of routeHashes) {
-  shell.window.location.hash = hash;
+  shell.window.location.hash = hash === '#/dashboard' ? '#/dashboard?overview=1' : hash;
   shell.dispatchHashchange();
   // Drain until the route goes quiet, not just the first batch: a view that CHAINS its
   // reads (预检 / QA reads /projects for the jury panel, then again for the rights panel)
@@ -643,7 +643,7 @@ function capabilitiesPayload(total, classifiedOf, domainOf) {
 
 async function renderDomainDetail(hash, payload = DOMAINS_READBACK,
   caps = capabilitiesPayload(60, 0, 'ui-ux')) {
-  shell.window.location.hash = hash;
+  shell.window.location.hash = hash === '#/dashboard' ? '#/dashboard?overview=1' : hash;
   shell.dispatchHashchange();
   const first = shell.pending.splice(0, shell.pending.length);
   if (first.length !== 1 || first[0].path !== '/api/domains')
@@ -804,7 +804,7 @@ if (openButtons.length !== 2)
   throw new Error(`只有声明了 pack_id 的行才有入口，期望 2 实得 ${openButtons.length}`);
 if (!idless.textContent.includes('无独立地址：清单未声明 pack_id'))
   throw new Error('没有 pack_id 的域包必须说明它为何没有地址');
-shell.window.location.hash = '#/dashboard';
+shell.window.location.hash = '#/dashboard?overview=1';
 openButtons[0].onclick();
 if (shell.window.location.hash !== '#/domains/uiux-design')
   throw new Error(`行内入口必须落到该 pack 自己的地址，实得 ${shell.window.location.hash}`);
@@ -847,7 +847,7 @@ const CAPABILITIES_READBACK = {
 };
 
 async function renderCapabilities(payload) {
-  shell.window.location.hash = '#/dashboard';
+  shell.window.location.hash = '#/dashboard?overview=1';
   shell.dispatchHashchange();
   shell.pending.splice(0, shell.pending.length);
   shell.window.location.hash = '#/capabilities';
@@ -1188,7 +1188,7 @@ const byAria = (root, label) => {
 };
 
 async function openPlan() {
-  shell.window.location.hash = '#/dashboard';
+  shell.window.location.hash = '#/dashboard?overview=1';
   shell.dispatchHashchange();
   shell.pending.splice(0, shell.pending.length);
   shell.window.location.hash = '#/plan';
@@ -1329,7 +1329,7 @@ const offline = makeContext();
 offline.window.location.search = '?dev=1';
 let offlineChecked = 0;
 for (const hash of ['', ...routeHashes]) {
-  offline.window.location.hash = hash;
+  offline.window.location.hash = hash === '#/dashboard' ? '#/dashboard?overview=1' : hash;
   offline.dispatchHashchange();
   await flush();
   // The empty hash is the legacy workbench, which owns #workspace; every route view
@@ -1390,7 +1390,7 @@ let sawTransport = false;
 let sawUnparsable = false;
 let sawServiceError = false;
 for (const hash of routeHashes) {
-  shell.window.location.hash = hash;
+  shell.window.location.hash = hash === '#/dashboard' ? '#/dashboard?overview=1' : hash;
   shell.dispatchHashchange();
   const requests = shell.pending.splice(0, shell.pending.length);
   // Three different failures, cycled per route. They travel different code paths and the
@@ -2517,7 +2517,7 @@ researchFixture = { schemaVersion: 'design-lab/research-readback/v1', project_id
   findings: [], current_findings: {}, confidence_counts: {}, does_not_prove: [],
   actor_kinds: {}, unattributed_findings: [],
   confidence_vocabulary: ['high', 'medium', 'low', 'speculative'] };
-shell.window.location.hash = '#/dashboard';
+shell.window.location.hash = '#/dashboard?overview=1';
 shell.dispatchHashchange();
 await flush();
 shell.window.location.hash = '#/research';

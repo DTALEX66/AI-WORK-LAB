@@ -56,7 +56,7 @@ import type {
   TokenDocumentListResponse,
   TokenDocumentRecord,
 } from './contracts.js';
-import { handoffQueue, renderHandoffs } from './handoffs.js';
+import { handoffQueue, renderGovernanceLedger, renderHandoffs, renderTaskStart } from './handoffs.js';
 import { api, byId, cancelPendingReads, connected, errMsg, projects, setStatus, token } from './workbench.js';
 // W03 reuses the SAME pure domain helpers the legacy single-page brief flow uses
 // (design.ts): one validation rule, one error vocabulary, one idempotency key
@@ -1181,12 +1181,102 @@ async function readProjectTasks(projectId: string): Promise<{ res: TaskListRespo
   return { res: tasks, notice: shapeNotice(tasks) };
 }
 
+const runtimeAttemptId=(value:unknown)=>typeof value==='string' && /^att-[a-f0-9]{32}$/.test(value);
+const runtimeJobId=(value:unknown)=>typeof value==='string' && /^(?:native-)?job-[a-f0-9]{64}$/.test(value);
+function hasRuntimeIdentity(task:TaskRecord){
+  return runtimeJobId(task.job_id)&&runtimeAttemptId(task.attempt?.attempt_id)&&
+    Number.isSafeInteger(task.attempt.attempt_no)&&task.attempt.attempt_no>=1&&
+    typeof task.state==='string'&&/^[A-Z_]{1,40}$/.test(task.state);
+}
+function runtimeSignal(task:TaskRecord):{rank:number;label:string;next:string}|null{
+  const dispatch=task.attempt?.state;
+  if(!hasRuntimeIdentity(task))return null;
+  if(dispatch==='TIMED_OUT')return {rank:1,label:'本轮超时',
+    next:task.state==='RETRYABLE'?'台账记为可人工重试，不会在此触发。':'超时不代表没有执行；先人工核对，勿直接重试。'};
+  if(dispatch==='FAILED'&&task.state==='RETRYABLE')return {rank:2,label:'本轮失败 · 台账可重试',
+    next:'台账已记录可重试，这里不发起重试。'};
+  if(dispatch==='FAILED')return {rank:3,label:'本轮失败 · 效果待核对',
+    next:'不能从失败记录判断没有产生效果；本页不允许重试。'};
+  if(['OUTCOME_UNKNOWN','RECONCILING','CANCEL_REQUESTED'].includes(dispatch))return {rank:4,
+    label:dispatch==='CANCEL_REQUESTED'?'取消尚待确认':'结果待人工核对',
+    next:'这不是失败或已验收；不能凭这条台账推定宿主最终结果。'};
+  return null;
+}
+function inFlightSignal(task:TaskRecord):{label:string;next:string}|null{
+  if(!hasRuntimeIdentity(task)||taskTriage(task.attempt.state)!=='in_flight')return null;
+  return {label:task.attempt.state==='RUNNING'?'台账记录：运行中':'台账记录：等待执行',
+    next:'只读已保存的同轮执行台账；不代表宿主此刻仍在运行，也不是已保存成果或验收。'};
+}
+function runtimeParams(pid:string,task:TaskRecord):URLSearchParams {
+  return new URLSearchParams({observationProject:pid,observationJob:task.job_id,
+    observationAttempt:task.attempt.attempt_id,observationNumber:String(task.attempt.attempt_no),
+    observationState:task.attempt.state,observationOperation:task.state});
+}
+function currentRuntimeSignals(projects:ProjectSummary[],rows:{pid:string;task:TaskRecord}[],incomplete:boolean):HTMLElement{
+  const visible=rows.flatMap(row=>{
+    const status=runtimeSignal(row.task);
+    return status?[{...row,status}]:[];
+  }).sort((a,b)=>a.status.rank-b.status.rank||a.pid.localeCompare(b.pid)||a.task.job_id.localeCompare(b.task.job_id));
+  return el('section',{class:'panel','aria-label':'本轮运行异常'},el('h3',{},'本轮运行异常'),
+    el('p',{},'这里只读项目执行台账的最新尝试，不查询实时宿主，也不会启动、重试或验收。普通任务已到手的证据由下方「工作流治理 → 待核验」处理；两者不是同一状态。'),
+    ...(incomplete?[el('p',{},'还有项目或分页未检查、或记录未读回；下列数量只涵盖已确认部分。')]:[]),
+    ...(visible.length?[el('p',{},'已读回 '+visible.length+' 条当前异常，显示前 '+Math.min(12,visible.length)+' 条。',
+      ...(visible.length>12?[' 其他记录可在任务执行记录页按项目查阅。']:[])),
+      el('ul',{class:'list'},...visible.slice(0,12).map(({pid,task,status})=>el('li',{class:'list-item'},
+        el('div',{},el('strong',{},status.label),
+          el('small',{},(projects.find(p=>p.id===pid)?.name??pid)+' · '+task.kind+' · 第 '+task.attempt.attempt_no+' 次尝试'),
+          el('small',{},status.next)),
+        el('a',{href:'#/records?'+runtimeParams(pid,task).toString(),'aria-label':
+          '核对本轮 · '+status.label+' · '+task.job_id},'核对本轮'))))]
+      :[el('p',{},incomplete?'本次已读回部分未确认异常，不代表其他项目没有异常。':'当前已读回的项目没有上述运行异常。')]));
+}
+
+async function renderPinnedRuntime(target:HTMLElement,params:URLSearchParams):Promise<void>{
+  const names=['observationProject','observationJob','observationAttempt','observationNumber',
+    'observationState','observationOperation'] as const;
+  const one=names.map(key=>params.getAll(key));
+  const [pid,job,attempt,round,dispatch,operation]=one.map(values=>values[0]??'');
+  const back=el('a',{href:'#/current-work'},'返回运行观察');
+  const body=el('section',{class:'panel','aria-label':'本轮运行记录'},el('h3',{},'本轮运行记录'));
+  target.replaceChildren(back,body);
+  const note=(message:string)=>body.append(el('p',{},message));
+  if(one.some(values=>values.length!==1)||!/^[a-f0-9]{32}$/.test(pid!)||!runtimeJobId(job)||
+      !runtimeAttemptId(attempt)||!/^[1-9][0-9]{0,15}$/.test(round!)||
+      !/^[A-Z_]{1,40}$/.test(dispatch!)||!/^[A-Z_]{1,40}$/.test(operation!)){
+    note('运行链接的项目、任务或轮次不完整，未读入任何记录。');return;
+  }
+  const path='/projects/'+pid+'/tasks/'+job;
+  const matches=(task:TaskRecord)=>task?.job_id===job && task.attempt?.attempt_id===attempt
+    && String(task.attempt.attempt_no)===round && task.attempt.state===dispatch&&task.state===operation;
+  try{
+    const {task}=await api<{task:TaskRecord}>(path);
+    const status=matches(task)?(runtimeSignal(task)??inFlightSignal(task)):null;
+    if(!status){note('这已不是链接中的当前执行状态。未显示旧轮记录；请返回运行观察重新读回。');return;}
+    const log=await api<Omit<EventListResponse,'events'> & {events:Array<EventListResponse['events'][number] & {attempt_id:string}>}>(path+'/events?attempt='+encodeURIComponent(attempt!));
+    const after=await api<{task:TaskRecord}>(path);
+    if(!matches(after.task)){note('读回期间当前尝试已变化。未显示旧轮事件，请返回运行观察。');return;}
+    body.append(el('h4',{},status.label),el('p',{},'第 '+round+' 次尝试 · '+task.kind),
+      el('p',{},status.next),el('small',{},'作业：'+job+' · 尝试：'+attempt));
+    if(!Array.isArray(log.events)){
+      note('本轮事件未读回；不推定没有事件。');return;
+    }
+    const events=log.events.filter(row=>row.attempt_id===attempt&&String(row.attempt_no)===round);
+    if(events.length)body.append(el('ol',{'aria-label':'只显示同一轮的事件'},
+      ...events.slice(-8).map(row=>el('li',{},row.at+' · '+(row.from_state?row.from_state+' → ':'')+row.to_state))));
+    else note('该轮已读回，但没有保存的事件。不借用其他轮次。');
+    if(log.next_cursor)note('事件还有分页未读。本页不把部分读回当作完整时间线。');
+  }catch{
+    note('没有确认该项目与任务的当前执行。其他项目、旧尝试或未读回不能显示为当前记录。');
+  }
+}
+
 export async function renderCurrentWork(target: HTMLElement): Promise<void> {
   target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回当前工作…'));
-  const [health, projects, projection] = await Promise.all([
+  const [health, projects, projection, governance] = await Promise.all([
     apiOrEmpty<HealthResponse>('/health', OFFLINE.health),
     apiOrEmpty<ProjectListView>('/projects', OFFLINE.projects),
     apiOrEmpty<WorkProjectionReading>('/work/observer/projection', EMPTY_PROJECTION),
+    renderGovernanceLedger(),
   ]);
   const probes = await Promise.all(projects.projects.slice(0, 8).map(async (p) => ({
     pid: p.id,
@@ -1225,6 +1315,10 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
       el('div', { class: 'page-actions' },
         el('a', { href: '#/handoffs?create=1', class: 'primary-btn' }, '新建设计任务'),
         el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'))),
+    currentRuntimeSignals(projects.projects,probes.flatMap(p=>(p.res.tasks??[]).map(task=>({pid:p.pid,task}))),
+      projects.projects.length>probes.length||tasksMissing>0||taskNotices.length>0||
+      probes.some(p=>!!p.res.next_cursor)||!!disconnectedNotice(projects)||!!shapeNotice(projects)),
+    governance,
     el('div', { class: 'kpi-grid' },
       kpiCard(String(projects.projects.length), '项目', '服务端项目台账读回'),
       kpiCard(tasksMissing ? '未读回' : String(openRows.length), '进行中',
@@ -1241,7 +1335,10 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
             el('strong', {}, projectName(row.pid)),
             el('small', {}, `${row.task.kind} · ${row.task.state} · attempt ${row.task.attempt.state}`)),
           el('div', { class: 'actions' },
-            el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开任务交接')))))
+            (/^[a-f0-9]{32}$/.test(row.pid)&&inFlightSignal(row.task)?
+              el('a',{href:'#/records?'+runtimeParams(row.pid,row.task).toString(),class:'ghost-btn',
+                'aria-label':'查看本轮执行 · '+projectName(row.pid)+' · '+row.task.kind+' · '+row.task.job_id},'查看本轮执行'):
+              el('small',{},'本轮身份未确认，不能定位记录。'))))))
         : el('p', {}, tasksMissing
           ? '有项目的任务未读回，这里不把「没读到」写成「没有」。'
           : '服务端没有处于 in_flight 的任务。')),
@@ -9769,7 +9866,10 @@ export async function renderRoute(view: AppView, target: HTMLElement): Promise<v
   target.replaceChildren();
   switch (view) {
     case 'handoffs': await renderHandoffs(target); return;
-    case 'dashboard': await renderDashboard(target); return;
+    case 'dashboard':
+      if (new URLSearchParams(window.location.hash.split('?')[1]).get('overview') === '1') await renderDashboard(target);
+      else await renderTaskStart(target);
+      return;
     case 'current-work': await renderCurrentWork(target); return;
     case 'executions': await renderExecutions(target); return;
     case 'brand-systems': await renderBrandSystems(target); return;
@@ -9966,6 +10066,7 @@ export function mountAppShell(): void {
 
   const show = (): void => {
     const view = current();
+    const routeHash = window.location.hash;
     // 控件文案始终跟着**已生效的属性**走：属性可能在挂载之后才落到 <html> 上
     // （例如按色板逐条测量的闸门在启动脚本里设置它们），不重读就会出现侧栏说
     // "DESIGN-LAB 色板"、页面已经是另一套颜色的自相矛盾画面。
@@ -9973,6 +10074,16 @@ export function mountAppShell(): void {
     const showWorkbench = view === 'workbench';
     const generation = ++routeGeneration;
     const routeToken = token;
+    // Same task ID can be reopened during the previous request. Both the
+    // navigation epoch and the full address must still match at commit time.
+    const ownsRoute = () => generation === routeGeneration && window.location.hash === routeHash;
+    const stillCurrent = () => {
+      if (!ownsRoute()) return false;
+      // A current 401 can clear its own token during body parsing. Render the
+      // disconnected view immediately instead of stranding the loading state.
+      if (token !== routeToken) { if (!token) show(); return false; }
+      return true;
+    };
     // ONE place decides which chrome is visible: the B10 `.app` owns the view
     // slot on every route, and the legacy header/main/footer/nav own the default
     // (empty-hash) workbench view. The previous split — a separate hashchange
@@ -9981,6 +10092,7 @@ export function mountAppShell(): void {
     b10?.sync(view);
     login.hidden = showWorkbench ? connected : true;
     if (showWorkbench) {
+      cancelPendingReads();
       workspace.hidden = !connected;
       active('workbench');
       return;
@@ -9992,6 +10104,7 @@ export function mountAppShell(): void {
     active(DETAIL_NAV_OWNER[view] ?? view);
     const target = byId<HTMLDivElement>('route-view');
     if (!token && !devMode()) {
+      cancelPendingReads();
       // No service token in memory and no dev bypass: the API views would only
       // 401. Say so instead of faking data (no phantom KPIs before a
       // connection). Under devMode() the views DO render — through apiOrEmpty,
@@ -10017,7 +10130,7 @@ export function mountAppShell(): void {
     target.setAttribute('aria-busy', 'true');
     const pendingView = document.createElement('div');
     void renderRoute(view, pendingView).then(() => {
-      if (generation !== routeGeneration || current() !== view || token !== routeToken) return;
+      if (!stillCurrent()) return;
       target.replaceChildren(...Array.from(pendingView.childNodes));
       target.removeAttribute('aria-busy');
       announceRoute(viewLabel(view));
@@ -10028,10 +10141,13 @@ export function mountAppShell(): void {
       if (routeFocus) routeFocus.focus();
       else if (document.activeElement === document.body) target.focus({ preventScroll: true });
     }).catch((error) => {
-      if (generation !== routeGeneration || current() !== view || token !== routeToken) return;
-      target.replaceChildren(el('p', { class: 'error' }, `视图读回失败：${errMsg(error)}`));
+      if (!stillCurrent()) return;
+      target.replaceChildren(
+        el('p', { class: 'error' }, '视图读回失败：暂时读不到当前视图，不代表任务执行失败。'),
+        el('button', { type:'button', class:'primary-btn', onclick: () => { if (stillCurrent()) show(); } }, '重试读取'),
+        el('details', {}, el('summary', {}, '读取详情'), el('p', {}, errMsg(error))));
       target.removeAttribute('aria-busy');
-      announceRoute(`${viewLabel(view)} 读回失败`);
+      announceRoute(`${viewLabel(view)} 暂时无法读取`);
       if (document.activeElement === document.body) target.focus({ preventScroll: true });
     });
   };
@@ -11531,6 +11647,10 @@ async function loadTaskEvents(projectId: string, job: string, host: HTMLElement)
 }
 
 export async function renderRecords(target: HTMLElement): Promise<void> {
+  const params=new URLSearchParams(globalThis.window?.location?.hash.split('?')[1]);
+  if([...params.keys()].some(key=>key.startsWith('observation'))) {
+    await renderPinnedRuntime(target,params);return;
+  }
   await projectPickerPanel(target, viewLabel('records'),
     async (projectId: string) => recordsBody(projectId),
     el('p', { class: 'view-hint' },

@@ -84,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         if serving.ident is not None:
             httpd.shutdown()
         httpd.server_close()
+        context["api"].close_review_jobs()
         context["unified"].close()
         context["work"].close()
     return 0

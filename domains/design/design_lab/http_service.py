@@ -123,6 +123,9 @@ ROUTES = (
           r'/api/projects/([0-9a-f]{32})/tasks(?:\?after=((?:native-)?job-[0-9a-f]{64}))?',
           '_list_tasks'),
     Route('GET',
+          r'/api/projects/([0-9a-f]{32})/tasks/((?:native-)?job-[0-9a-f]{64})/events\?attempt=(att-[0-9a-f]{32})(?:&after=([0-9]{1,16}))?',
+          '_pinned_task_events'),
+    Route('GET',
           r'/api/projects/([0-9a-f]{32})/tasks/((?:native-)?job-[0-9a-f]{64})(/events)?(?:\?after=([0-9]{1,16}))?',
           '_task_detail_or_events', when=lambda match: (match[3] or match[4] is None)),
     Route('GET',
@@ -762,6 +765,10 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # that names `TaskReadbackError` -- the read routes and the write routes that build the
             # same envelope must not each own their copy of that answer.
             return self.send_json(200, TaskQueries(service).list(match[1], match[2] or ''))
+
+        def _pinned_task_events(self, match):
+            return self.send_json(200, TaskQueries(service).events(match[1], match[2],
+                                                                 int(match[4] or 0), attempt_id=match[3]))
 
         def _task_detail_or_events(self, match):
             query = TaskQueries(service)

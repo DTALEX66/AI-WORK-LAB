@@ -63,6 +63,22 @@ $resultId = Read-Host '结果编号'
 
 Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow-envelope`。提供已登记证据目录内的文件绝对路径 `handle` 和预期 `expectedDigest`，即可读回小于等于 64 KiB 的工作流证据封套摘要。返回的状态和等级来自封套声明，引用的产物仍需逐件核验。
 
+### 离线备份与恢复工作区
+
+先完全退出工作台并停止此工作区的后台任务和外部写入。用启动工作台的同一 Python 环境执行：
+
+```sh
+python -m backend.workspace_backup create "原工作区路径" "新备份目录"
+python -m backend.workspace_backup verify "备份目录"
+python -m backend.workspace_backup restore "备份目录" "新工作区目录"
+python -m backend --workspace "新工作区目录" --workbench
+```
+
+备份与恢复均不覆盖已有目录。工具逐文件核对大小与 SHA-256，并用 SQLite 检查三个工作台数据库。
+此版本只支持默认工作区布局；备份包含工作区标记和 `.project-local` 内的文件，包含可能敏感的本地数据，
+未加密，不要公开分享。工作区之外引用的源文件、工具配置和宿主程序不随备份迁移。
+这不是在线备份；不要在仍有后台任务时执行。请保留原工作区，直到在新工作区重新打开关键任务和原件。
+
 统一工作台的 `GET /api/work/surface-map` 会报告 Control 写入能力是否可用。保留的 `POST /api/work/control/operations` 地址目前不接受 Control 操作合同，不能通过它比较或应用配置，也不能用它创建或派发任务。独立的本机 Control 服务支持的配置比较仅给出计划，不写入文件；它与统一工作台的可用性分开判断。
 
 在工作台证据页点「读取能力探测记录」，可查看本工作区的探测结果、时间和候选版本。当前资格由能力目录结合有效期、数据来源和授权判断。

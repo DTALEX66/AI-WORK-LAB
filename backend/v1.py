@@ -37,11 +37,15 @@ audit's F02/F03/F05/F07/F08/F10 rework):
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
+import io
+import zipfile
 import re
 import json
 import sys
-from datetime import datetime, timezone
+import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PureWindowsPath
 
 # The migrated DESIGN-LAB package sits one directory deeper than the repository
@@ -57,6 +61,9 @@ for _entry in (str(_SELF_ROOT), str(_SELF_ROOT / "domains" / "design")):
         sys.path.insert(0, _entry)
 
 from backend.core import binding as binding_rules
+from backend.core import blender_adapter, design_runtime, freecad_adapter, freecad_svg, inkscape_adapter
+from backend.core import ordinary_audit
+from backend.core.local_review_jobs import LocalReviewJobs, ReviewJobError, build_step_mesh
 from backend.core import origins as origin_rules
 from backend.core import refs as ref_rules
 from backend.core.capabilities import CATALOG_SPEC, derive_catalog
@@ -64,7 +71,7 @@ from backend.core.design_modes import MODE_SEMANTICS, stage_approval_subject
 from backend.core.human_gate import ApprovalLedger, ApprovalError, validate_human_ref
 from backend.core.qualifications import (CONNECTION_STATES, QualificationLedger,
                                          candidate_version, derive)
-from backend.core.unified_store import (ATTEMPT_STATES, TASK_LIFECYCLE, TASK_KINDS,
+from backend.core.unified_store import (ATTEMPT_STATES, TASK_LIFECYCLE, TASK_KINDS, ORDINARY_BLOCKER_CATEGORIES,
                                         UnifiedStore, StoreError, DIGEST_V2)
 from backend.core.workpacks import WorkPacks, WorkPackError
 
@@ -81,6 +88,11 @@ from design_lab.project_state import TRANSITIONS, validate_handoff_state
 EVIDENCE_ROOT_NAMES = (".project-local/ai-work-lab/evidence", "exports")
 
 DESIGN_TARGET_VERSION_PREFIX = "plan-r"
+BLEND_LIMIT = 16 * 1024 * 1024
+BLENDER_RUN_LOCK = threading.Lock()
+FREECAD_RUN_LOCK = threading.Lock()
+INKSCAPE_RUN_LOCK = threading.Lock()
+BLEND_HEADER = re.compile(rb"BLENDER[_-][vV][0-9]{3}")
 
 #: Tool/connection declarations — identity, entry point and the ONE
 #: capability/operation pair whose probe record speaks for the row.  No status
@@ -164,6 +176,7 @@ def _routes():
     from backend.core.work_surfaces import WORK_SURFACE_ROUTES
     table = [
         Route("GET", "/api/v1/health", "_v1_health", exact=True),
+        Route("GET", "/api/v1/design/host-runtimes", "_v1_design_host_runtimes", exact=True),
         Route("GET", "/api/v1/projects", "_v1_list_projects", exact=True),
         Route("POST", "/api/v1/projects", "_v1_create_project", exact=True),
         Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/work-verifier", "_v1_work_verifier"),
@@ -177,16 +190,50 @@ def _routes():
         Route("GET", "/api/v1/improvements", "_v1_improvements", exact=True),
         Route("GET", "/api/v1/tasks", "_v1_list_tasks", exact=True, path_only=True),
         Route("POST", "/api/v1/tasks", "_v1_create_task", exact=True),
-        Route("GET", "/api/v1/tasks/" + TASK_ID_PATTERN, "_v1_get_task"),
+        Route("GET", "/api/v1/tasks/" + TASK_ID_PATTERN, "_v1_get_task", path_only=True),
         Route("GET", "/api/v1/tasks/" + TASK_ID_PATTERN + "/completion", "_v1_task_completion"),
+        Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/tasks/" + TASK_ID_PATTERN + "/ordinary-audit",
+              "_v1_ordinary_audit", path_only=True),
         Route("POST", "/api/v1/tasks/" + TASK_ID_PATTERN + "/attempts", "_v1_create_attempt"),
         Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN, "_v1_get_attempt", path_only=True),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/pack", "_v1_build_pack"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/approval", "_v1_approve"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/handoff-declarations",
               "_v1_declare_handoff"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/ordinary-local-blocker",
+              "_v1_ordinary_local_blocker"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/ordinary-follow-up",
+              "_v1_ordinary_follow_up"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/ordinary-handoff-withdrawals",
+              "_v1_ordinary_handoff_withdrawal"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/recipient-acknowledgments",
+              "_v1_ordinary_acknowledgment"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/recipient-reference-corrections",
+              "_v1_ordinary_ack_correction"),
+        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/ordinary-receipt-draft",
+              "_v1_ordinary_draft_read", path_only=True),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/ordinary-receipt-draft",
+              "_v1_ordinary_draft_write"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/results", "_v1_import_result"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/blender-run", "_v1_run_blender"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/freecad-run", "_v1_run_freecad"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/inkscape-run", "_v1_run_inkscape"),
         Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN, "_v1_get_result", path_only=True),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/export-glb", "_v1_export_glb"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/blender-object-asset", "_v1_blender_object_asset"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/export-step", "_v1_export_step"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/export-cad-review-package", "_v1_export_cad_review_package"),
+        Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN + "/cad-annotation-job/([0-9a-f]{32})",
+              "_v1_cad_background_status"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/cad-annotation-job/([0-9a-f]{32})/claim",
+              "_v1_cad_background_claim"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/cad-annotation-job/([0-9a-f]{32})/discard",
+              "_v1_cad_background_discard"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/export-inkscape-pdf", "_v1_export_inkscape_pdf"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/export-inkscape-title", "_v1_export_inkscape_title"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/inkscape-render-diff", "_v1_inkscape_render_diff"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/ordinary-rework", "_v1_open_ordinary_rework"),
+        Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/ordinary-disposition", "_v1_ordinary_disposition"),
         Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/verifications",
               "_v1_verify_result"),
         Route("GET", "/api/v1/knowledge/search", "_v1_knowledge_search", exact=True,
@@ -317,6 +364,11 @@ class V1API:
         self.started_at = _now()
         self._candidate: dict | None = None
         self._probes_run = False
+        self.cad_annotation_jobs = LocalReviewJobs(FREECAD_RUN_LOCK, INKSCAPE_RUN_LOCK, BLENDER_RUN_LOCK)
+
+    def close_review_jobs(self):
+        self.cad_annotation_jobs.close()
+
 
     # -- helpers ---------------------------------------------------------------
     def candidate(self) -> dict:
@@ -419,6 +471,10 @@ class V1API:
         }
 
     # -- health & catalogs ------------------------------------------------------
+    def _v1_design_host_runtimes(self, handler, match):
+        handler.guard()
+        return handler.send_json(200, design_runtime.check(self.unified.path.parent))
+
     def _v1_health(self, handler, match):
         handler.guard()
         issues, _summary, absent_reason = self.work.issues_now()
@@ -858,7 +914,31 @@ class V1API:
 
     def _v1_get_task(self, handler, match):
         handler.guard()
-        return handler.send_json(200, self._task_or_404(match[1]))
+        task = self._task_or_404(match[1])
+        query = _query_pairs(handler)
+        if query and query != [("view", "ordinary-dependency-basis")]:
+            _reject(400, "TASK_VIEW_UNKNOWN")
+        if query:
+            if task["kind"] not in ("work", "repair", "improvement"):
+                _reject(409, "ORDINARY_BLOCKER_DEPENDENCY_SCOPE_CHANGED")
+            try:
+                task = {**task, "dependency_basis_sha256": self.unified.ordinary_dependency_basis(task)["fingerprint"]}
+            except StoreError as exc:
+                _reject(409, str(exc))
+        return handler.send_json(200, task)
+
+    def _v1_ordinary_audit(self, handler, match):
+        handler.guard()
+        query = _query_pairs(handler)
+        if (len(query) != 1 or query[0][0] != "revision"
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", query[0][1])):
+            _reject(400, "ORDINARY_AUDIT_REVISION_REQUIRED")
+        try:
+            report = ordinary_audit.read_snapshot(self.unified, match[1], match[2], int(query[0][1]))
+        except StoreError as exc:
+            code = str(exc)
+            _reject(404 if code == "ORDINARY_AUDIT_SCOPE_NOT_FOUND" else 409, code)
+        return handler.send_json(200, report)
 
     def _v1_task_completion(self, handler, match):
         """Why this task is or is not backed right now, in the store's own words."""
@@ -887,17 +967,36 @@ class V1API:
         except origin_rules.OriginError as exc:
             _reject(409, str(exc).split(" ")[0])
             return
+        if idempotency_key.startswith("ordinary-redeclare:"):
+            _reject(400, "ORDINARY_WITHDRAW_RESERVED_KEY")
+        if idempotency_key.startswith("ordinary-rework:"):
+            _reject(400, "ORDINARY_REWORK_RESERVED_KEY")
+        if idempotency_key.startswith("work-rework:"):
+            if (idempotency_key != "work-rework:" + base_fingerprint or execution_mode != "MANUAL_COPY"
+                    or not re.fullmatch(r"[0-9a-f]{32}", base_fingerprint)):
+                _reject(422, "WORK_REWORK_REQUEST_INVALID")
+            try:
+                attempt, created = self.unified.create_work_rework(
+                    task["task_id"], verification_id=base_fingerprint, data_origin=declared,
+                    candidate_version=self.candidate()["digest"])
+            except StoreError as exc:
+                _reject(409, str(exc).split(" ")[0])
+            return handler.send_json(201 if created else 200, attempt)
         try:
             attempt, created = self.unified.create_attempt(
                 task["task_id"], idempotency_key=idempotency_key,
                 execution_mode=execution_mode, base_fingerprint=base_fingerprint,
                 data_origin=declared, candidate_version=self.candidate()["digest"])
         except StoreError as exc:
-            _reject(400, str(exc).split(" ")[0])
+            code = str(exc).split(" ")[0]
+            _reject(409 if code == "ORDINARY_DISPOSITION_REOPEN_REQUIRED" else 400, code)
             return
         if created:
-            self.unified.set_task_lifecycle(task["task_id"], "ACTIVE",
-                                            current_attempt_id=attempt["attempt_id"])
+            try:
+                self.unified.set_task_lifecycle(task["task_id"], "ACTIVE",
+                                                current_attempt_id=attempt["attempt_id"])
+            except StoreError as exc:
+                _reject(409, str(exc).split(" ")[0])
         status = 201 if created else 200
         return handler.send_json(status, self.unified.get_attempt(attempt["attempt_id"]))
 
@@ -905,6 +1004,10 @@ class V1API:
         handler.guard()
         attempt = self._attempt_or_404(match[1])
         query = _query_pairs(handler)
+        if query == [("view", "reference-archive")]:
+            return handler.send_json(200, self._reference_archive(attempt))
+        if query == [("view", "ordinary-brief")]:
+            return handler.send_json(200, self._read_ordinary_brief(attempt))
         if query and query != [("view", "manual-pack")]:
             _reject(400, "ATTEMPT_VIEW_UNKNOWN")
         if query:
@@ -921,6 +1024,66 @@ class V1API:
         attempt["results"] = self.unified.list_results(attempt_id=attempt["attempt_id"])
         return handler.send_json(200, attempt)
 
+    def _reference_archive(self, attempt):
+        """Explicit download of pinned design references. Never mutates the handoff."""
+        pack = attempt.get("pack_ref") or {}
+        task = self._task_or_404(attempt["task_id"])
+        project_id, plan_id = self._design_ref(task)
+        if (task["kind"] != "design" or pack.get("flavor") != "design_task_pack"
+                or not project_id or not plan_id or project_id != pack.get("design_project_id")
+                or plan_id != pack.get("plan_id")
+                or not attempt.get("binding_sha256")
+                or attempt["binding_sha256"] != pack.get("binding_sha256")
+                or binding_rules.canonical_digest(pack.get("binding")) != attempt["binding_sha256"]):
+            _reject(409, "REFERENCE_ARCHIVE_PACK_REQUIRED")
+        try:
+            pinned = self._plans_factory(self.design_service).revision(project_id, plan_id, pack["plan_revision"])
+        except (KeyError, ValueError):
+            _reject(409, "REFERENCE_ARCHIVE_PLAN_UNAVAILABLE")
+        if pinned["content_sha256"] != pack.get("plan_content_sha256"):
+            _reject(409, "REFERENCE_ARCHIVE_PLAN_CHANGED")
+        document = pinned["document"]
+        references = [r for r in document["references"] if r["kind"] == "ASSET"]
+        if not references:
+            _reject(409, "REFERENCE_ARCHIVE_NO_IMAGES")
+        if len(references) > 4:
+            _reject(413, "REFERENCE_ARCHIVE_TOO_MANY_IMAGES")
+        review = next((v for result in task["results"] for v in result["verifications"]
+                       if v["verification_id"] == attempt["base_fingerprint"]
+                       and v["checks"].get("revision_requested")), None)
+        room = 32 * 1024 * 1024
+        manifest = []
+        buffer = io.BytesIO()
+        source = ImageAssets(self.design_service)
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+            for number, ref in enumerate(references, 1):
+                try:
+                    meta, picture = source.verified_revision(project_id, ref["id"], ref["revision"])
+                except (OSError, ValueError):
+                    _reject(409, "REFERENCE_ARCHIVE_IMAGE_UNAVAILABLE")
+                if meta["sha256"] != ref["sha256"] or meta["id"] != ref["id"]:
+                    _reject(409, "REFERENCE_ARCHIVE_IMAGE_CHANGED")
+                room -= len(picture)
+                if room < 0:
+                    _reject(413, "REFERENCE_ARCHIVE_IMAGES_TOO_LARGE")
+                extension = {"image/png": "png", "image/jpeg": "jpg"}[meta["media_type"]]
+                name = f"references/{number:02d}.{extension}"
+                archive.writestr(zipfile.ZipInfo(name), picture)
+                manifest.append({"file": name, "asset_id": meta["id"], "version_id": meta["version_id"],
+                                 "revision": ref["revision"], "sha256": meta["sha256"], "bytes": len(picture)})
+            packet = {"schemaVersion": "ai-work-lab/reference-handoff/v1", "title": task["title"],
+                      "task_id": task["task_id"], "attempt_id": attempt["attempt_id"],
+                      "plan_content_sha256": pinned["content_sha256"], "binding_sha256": pack["binding_sha256"],
+                      "plan_document": document, "images": manifest,
+                      "target_version": DESIGN_TARGET_VERSION_PREFIX + str(pinned["revision"]),
+                      "requested_changes": review["detail"] if review else None,
+                      "note": "本包仅包含固定修订的参考图和任务方案。不会自动发送、启动软件或确认交接。"}
+            archive.writestr(zipfile.ZipInfo("task.json"), json.dumps(packet, ensure_ascii=False, indent=2))
+        body = buffer.getvalue()
+        return {"content_base64": base64.b64encode(body).decode("ascii"), "bytes": len(body),
+                "sha256": "sha256:" + hashlib.sha256(body).hexdigest(), "binding_sha256": pack["binding_sha256"],
+                "count": len(manifest)}
+
     # -- pack ------------------------------------------------------------------
     def _v1_build_pack(self, handler, match):
         handler.guard()
@@ -929,10 +1092,21 @@ class V1API:
         self._attempt_of_task(attempt, task)
         if attempt["execution_state"] not in ("PREPARED",):
             _reject(409, "ATTEMPT_STATE " + repr(attempt["execution_state"]) + " cannot generate a pack")
-        value = handler.body(fields={}, optional={"manual"}, limit=16384)
+        value = handler.body(fields={}, optional={"manual", "ordinary_brief"}, limit=16384)
         if value.get("manual") is False:
             _reject(400, "ADAPTER_DISPATCH_NOT_ALLOWED 本轮禁止外部派发；仅支持 manual 人工任务包")
-        if task["kind"] in ("work", "repair"):
+        if "ordinary_brief" in value:
+            if (value["ordinary_brief"] is not True or value.get("manual", True) is not True
+                    or task["kind"] != "work" or attempt["execution_mode"] != "MANUAL_COPY"
+                    or attempt["idempotency_key"].startswith("work-rework:")
+                    or task["current_attempt_id"] != attempt["attempt_id"]):
+                _reject(409, "ORDINARY_BRIEF_SCOPE_REFUSED")
+            payload = self._build_ordinary_brief(attempt, task)
+        elif attempt["idempotency_key"].startswith("ordinary-redeclare:"):
+            _reject(409, "ORDINARY_REDECLARE_REQUIRES_ORDINARY_BRIEF")
+        elif attempt["idempotency_key"].startswith("ordinary-rework:"):
+            _reject(409, "ORDINARY_REWORK_REQUIRES_ORDINARY_BRIEF")
+        elif task["kind"] in ("work", "repair"):
             payload = self._build_work_pack(attempt, task)
         elif task["kind"] == "design":
             payload = self._build_design_pack(attempt, task)
@@ -941,11 +1115,88 @@ class V1API:
             return
         return handler.send_json(201, payload)
 
+    def _read_ordinary_brief(self, attempt):
+        pack = attempt["pack_ref"] or {}
+        if pack.get("flavor") != "ordinary_work_brief":
+            _reject(404, "ORDINARY_BRIEF_NOT_FOUND")
+        brief = pack.get("brief")
+        if (not isinstance(brief, dict) or brief.get("task_id") != attempt["task_id"]
+                or brief.get("attempt_id") != attempt["attempt_id"]):
+            _reject(422, "ORDINARY_BRIEF_READBACK_MISMATCH")
+        encoded = json.dumps(brief, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        binding = binding_rules.canonical_digest({"task_id": attempt["task_id"],
+            "attempt_id": attempt["attempt_id"], "sha256": digest})
+        if (digest != pack.get("body_sha256") or binding != pack.get("binding_sha256")
+                or binding != attempt["binding_sha256"]):
+            _reject(422, "ORDINARY_BRIEF_READBACK_MISMATCH")
+        return {"brief": brief, "body_text": encoded, "sha256": digest,
+                "binding_sha256": binding}
+
+    def _build_ordinary_brief(self, attempt, task):
+        project = self._work_project(task)
+        acceptance = task["acceptance"].get("delivery")
+        materials = task["acceptance"].get("materials") or ""
+        if not isinstance(acceptance, str) or not acceptance.strip() or not isinstance(materials, str):
+            _reject(422, "ORDINARY_BRIEF_ACCEPTANCE_REQUIRED")
+        brief = {
+            "schema": "awl/ordinary-brief/v1",
+            "task_id": task["task_id"], "attempt_id": attempt["attempt_id"],
+            "project_name": project["display_name"], "title": task["title"],
+            "acceptance": acceptance, "materials": materials, "target_version": "ordinary-brief-v1",
+            "transport": "manual_only", "data_origin": attempt["data_origin"],
+            "note": "人工交接单，不含执行授权；未发送，不能作为执行或验收证据。",
+        }
+        if attempt["idempotency_key"].startswith("ordinary-redeclare:"):
+            prior_id = attempt["idempotency_key"].split(":", 1)[1]
+            earlier = self.unified.get_attempt(prior_id)
+            hold = (earlier["handoff"] or {}).get("local_withdrawal") if earlier else None
+            if (not earlier or earlier["task_id"] != task["task_id"]
+                    or earlier["execution_state"] != "HANDOFF_WITHDRAWN"
+                    or not hold or hold.get("replacement_attempt_id") != attempt["attempt_id"]
+                    or hold.get("declaration_sha256") != attempt["base_fingerprint"]):
+                _reject(409, "ORDINARY_REDECLARE_SOURCE_CHANGED")
+            previous_brief = self._read_ordinary_brief(earlier)["brief"]
+            brief["replaces_withdrawn_attempt_id"] = prior_id
+            if "requested_rework" in previous_brief:
+                brief["requested_rework"] = previous_brief["requested_rework"]
+        if attempt["idempotency_key"].startswith("ordinary-rework:"):
+            source = attempt["idempotency_key"].split(":", 1)[1]
+            earlier = self.unified.get_result(source)
+            note = self.unified.get_verification(attempt["base_fingerprint"])
+            if (not earlier or earlier["task_id"] != task["task_id"] or not note or note["result_id"] != source
+                    or note["subject_fingerprint"] != earlier["content_sha256"]
+                    or note["checks"].get("ordinary_rework_requested") is not True):
+                _reject(409, "ORDINARY_REWORK_SOURCE_CHANGED")
+            brief["requested_rework"] = {
+                "previous_attempt_id": earlier["attempt_id"], "previous_result_id": source,
+                "previous_result_sha256": earlier["content_sha256"], "requested_changes": note["detail"],
+            }
+        encoded = json.dumps(brief, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        data = encoded.encode("utf-8")
+        if len(data) > 65536:
+            _reject(422, "ORDINARY_BRIEF_TOO_LARGE")
+        digest = hashlib.sha256(data).hexdigest()
+        binding = binding_rules.canonical_digest({"task_id": task["task_id"],
+            "attempt_id": attempt["attempt_id"], "sha256": digest})
+        pack_ref = {"flavor": "ordinary_work_brief", "brief": brief,
+                    "body_sha256": digest, "binding_sha256": binding}
+        try:
+            attempt = self.unified.update_attempt(attempt["attempt_id"], expected_revision=attempt["revision"],
+                execution_state="WAITING_HANDOFF", pack_ref=pack_ref, binding_sha256=binding)
+        except StoreError:
+            _reject(409, "ORDINARY_BRIEF_ATTEMPT_CHANGED")
+        return {"attempt": attempt, "note": "仅生成交接单，未发给任何执行者。"}
+
     def _build_work_pack(self, attempt, task):
         project = self._work_project(task)
+        rework = attempt["idempotency_key"].startswith("work-rework:")
+        if rework and task["current_attempt_id"] != attempt["attempt_id"]:
+            _reject(409, "WORK_REWORK_SOURCE_NOT_CURRENT")
         try:
             built = self.work.build_and_record_pack(
-                project_id=project["project_id"], project_root=project["root_path"] or "")
+                project_id=project["project_id"], project_root=project["root_path"] or "",
+                **({"rework_scope": attempt["attempt_id"]} if rework else {}))
         except WorkPackError as exc:
             _reject(409, str(exc).split(" ")[0])
             return
@@ -1131,7 +1382,7 @@ class V1API:
             _reject(409, "ATTEMPT_STATE " + repr(attempt["execution_state"])
                     + " is not WAITING_HANDOFF")
         value = handler.body(fields={"claim", "target_version", "actor"},
-                             optional={"channel", "claimed_recipient", "expected_version"},
+                             optional={"channel", "claimed_recipient", "expected_version", "binding_sha256"},
                              limit=16384)
         claim = _require(value, "claim", "CLAIM_REQUIRED")
         target_version = _require(value, "target_version", "TARGET_VERSION_REQUIRED")
@@ -1150,6 +1401,30 @@ class V1API:
         if origin_rules.is_synthetic(actor_role_of(actor)) and attempt["data_origin"] == "live":
             _reject(409, "HANDOFF_ACTOR_SYNTHETIC_ON_LIVE a simulated actor cannot declare a handoff "
                          "against a live attempt; create the attempt as test/demo instead")
+        if (attempt["pack_ref"] or {}).get("flavor") == "ordinary_work_brief":
+            if task["current_attempt_id"] != attempt["attempt_id"] or task["lifecycle"] != "ACTIVE":
+                _reject(409, "ORDINARY_BRIEF_ATTEMPT_CHANGED")
+            brief = self._read_ordinary_brief(attempt)
+            if (value.get("binding_sha256") != brief["binding_sha256"]
+                    or target_version != brief["brief"]["target_version"]):
+                _reject(409, "ORDINARY_BRIEF_BINDING_CHANGED")
+            recipient = value.get("claimed_recipient")
+            if (value.get("channel") != "manual-file" or not isinstance(recipient, str)
+                    or not 0 < len(recipient.strip()) <= 120 or not recipient.strip().isprintable()
+                    or actor != ("user" if attempt["data_origin"] == "live" else "test-user")):
+                _reject(422, "ORDINARY_BRIEF_DECLARATION_INVALID")
+            try:
+                attempt = self.unified.update_attempt(attempt["attempt_id"], expected_revision=attempt["revision"],
+                    execution_state="HANDOFF_DECLARED", handoff={
+                        "claim": claim, "target_version": target_version, "channel": "manual-file",
+                        "claimed_recipient": recipient.strip(), "actor": actor, "declared_at": _now(),
+                        "actor_origin": actor_role_of(actor), "binding_sha256": brief["binding_sha256"],
+                    })
+            except StoreError:
+                _reject(409, "ORDINARY_BRIEF_ATTEMPT_CHANGED")
+            return handler.send_json(200, {"attempt": attempt, "note": "仅记录人工声明，未验证接收或执行。"})
+        if "binding_sha256" in value:
+            _reject(422, "HANDOFF_BINDING_FIELD_UNSUPPORTED")
         if attempt["pack_plan_id"]:
             current_record = self.work.read_record(attempt["pack_plan_id"]) or {}
             try:
@@ -1175,7 +1450,634 @@ class V1API:
         return handler.send_json(200, {"attempt": attempt, "work_record": record,
                                        "note": "交接声明是用户操作；测试夹具模拟须标记 data_origin=test"})
 
+    def _v1_ordinary_local_blocker(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        value = handler.body(fields={"task_id", "binding_sha256", "expected_revision", "decision",
+                                     "category", "reason"}, optional={"dependency_task_id", "expected_dependency_basis_sha256"}, limit=8192)
+        task_id, digest, rev = value["task_id"], value["binding_sha256"], value["expected_revision"]
+        decision, category, reason = value["decision"], value["category"], value["reason"]
+        dependency = value.get("dependency_task_id")
+        basis_sha = value.get("expected_dependency_basis_sha256")
+        if basis_sha is not None and (not isinstance(basis_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", basis_sha)):
+            _reject(422, "ORDINARY_BLOCKER_DEPENDENCY_BASIS_INVALID")
+        if (dependency is not None and (not isinstance(dependency, str)
+                or not re.fullmatch(r"[a-f0-9]{32}", dependency))):
+            _reject(422, "ORDINARY_BLOCKER_DEPENDENCY_INVALID")
+        if (not isinstance(task_id,str) or not re.fullmatch(r"[a-f0-9]{32}", task_id)
+                or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or type(rev) is not int or rev<1
+                or decision not in ("SET", "CLEAR")
+                or (category not in ORDINARY_BLOCKER_CATEGORIES if decision=="SET" else category is not None)
+                or not isinstance(reason,str) or not 0<len(reason.strip())<=1200 or not reason.strip().isprintable()):
+            _reject(422, "ORDINARY_BLOCKER_FIELDS_INVALID")
+        try:
+            updated, changed = self.unified.record_ordinary_blocker(task_id=task_id, attempt_id=attempt["attempt_id"],
+                binding_sha256=digest, expected_revision=rev, decision=decision, category=category, reason=reason.strip(),
+                dependency_task_id=dependency, expected_dependency_basis_sha256=basis_sha)
+        except StoreError as exc:
+            _reject(409, str(exc))
+        return handler.send_json(201 if changed else 200, {"attempt":updated,
+            "note":"仅记录人工观察的本轮阻塞；不暂停执行、不派单、不发送，也不代表已解决或验收。"})
+
+    def _v1_ordinary_follow_up(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        value = handler.body(fields={"binding_sha256", "expected_revision", "due_local"}, limit=2048)
+        digest, rev, local = value["binding_sha256"], value["expected_revision"], value["due_local"]
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or type(rev) is not int or rev < 1):
+            _reject(422, "ORDINARY_FOLLOW_UP_FIELDS_INVALID")
+        utc = None
+        if local is not None:
+            syntax = (re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}([+-])([0-9]{2}):([0-9]{2})", local)
+                      if isinstance(local, str) else None)
+            if not syntax:
+                _reject(422, "ORDINARY_FOLLOW_UP_DATE_INVALID")
+            offset_minutes = (int(syntax[2])*60 + int(syntax[3])) * (-1 if syntax[1] == "-" else 1)
+            if not -720 <= offset_minutes <= 840 or syntax[3] not in ("00", "15", "30", "45") or local.endswith("-00:00"):
+                _reject(422, "ORDINARY_FOLLOW_UP_DATE_INVALID")
+            try:
+                moment = datetime.fromisoformat(local).astimezone(timezone.utc)
+            except (ValueError, OverflowError):
+                _reject(422, "ORDINARY_FOLLOW_UP_DATE_INVALID")
+            now = datetime.now(timezone.utc)
+            if not now-timedelta(days=90) <= moment <= now+timedelta(days=366):
+                _reject(422, "ORDINARY_FOLLOW_UP_DATE_RANGE")
+            utc = moment.isoformat(timespec="minutes").replace("+00:00", "Z")
+        try:
+            updated, changed = self.unified.set_ordinary_follow_up(attempt_id=attempt["attempt_id"],
+                binding_sha256=digest, expected_revision=rev, due_local=local, due_utc=utc)
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201 if changed else 200, {"attempt": updated,
+            "note": "仅记录本机跟进时间；未设置提醒、发送消息、派单或验收。"})
+
+    def _v1_ordinary_handoff_withdrawal(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        value = handler.body(fields={"binding_sha256", "expected_revision", "reason"}, limit=8192)
+        digest, rev, reason = value["binding_sha256"], value["expected_revision"], value["reason"]
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or type(rev) is not int or rev < 1 or not isinstance(reason, str)
+                or not 0 < len(reason.strip()) <= 1200 or not reason.strip().isprintable()):
+            _reject(422, "ORDINARY_WITHDRAW_FIELDS_INVALID")
+        try:
+            old, replacement = self.unified.withdraw_ordinary_declaration(attempt_id=attempt["attempt_id"],
+                binding_sha256=digest, expected_revision=rev, reason=reason.strip(),
+                candidate_version=self.candidate()["digest"])
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201, {"withdrawn_attempt": old, "attempt": replacement,
+            "note": "仅撤回本机交接声明，未通知对方或取消外部交付；新一轮待准备。"})
+
+    def _v1_ordinary_acknowledgment(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        value = handler.body(fields={"binding_sha256", "expected_revision", "recipient",
+                                     "response_reference"}, limit=8192)
+        revision, digest = value["expected_revision"], value["binding_sha256"]
+        recipient, reference = value["recipient"], value["response_reference"]
+        def short(text, size):
+            return isinstance(text, str) and 0 < len(text.strip()) <= size and text.strip().isprintable()
+        if (type(revision) is not int or revision < 1 or not short(digest, 80)
+                or not short(recipient, 120) or not short(reference, 500)):
+            _reject(422, "ORDINARY_ACK_FIELD_INVALID")
+        try:
+            updated, created = self.unified.record_ordinary_acknowledgment(
+                attempt_id=attempt["attempt_id"], binding_sha256=digest, expected_revision=revision,
+                recipient=recipient.strip(), response_reference=reference.strip())
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201 if created else 200, {"attempt": updated,
+            "note": "仅记录本机用户报告的接收方回应；工作台未认证、未发消息、未核验执行或验收。"})
+
+    def _v1_ordinary_ack_correction(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        value = handler.body(fields={"binding_sha256", "expected_revision", "recipient",
+                                     "previous_reference", "response_reference", "correction_reason"}, limit=8192)
+        revision = value["expected_revision"]
+        sizes = {"binding_sha256": 80, "recipient": 120, "previous_reference": 500,
+                 "response_reference": 500, "correction_reason": 400}
+        fields = {}
+        for key, size in sizes.items():
+            text = value[key]
+            if not isinstance(text, str) or not 0 < len(text.strip()) <= size or not text.strip().isprintable():
+                _reject(422, "ORDINARY_ACK_CORRECTION_FIELD_INVALID")
+            fields[key] = text.strip()
+        if type(revision) is not int or revision < 1:
+            _reject(422, "ORDINARY_ACK_CORRECTION_FIELD_INVALID")
+        try:
+            updated, created = self.unified.correct_ordinary_acknowledgment(
+                attempt_id=attempt["attempt_id"], expected_revision=revision, **fields)
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201 if created else 200, {"attempt": updated,
+            "note": "已记录人工更正，不替换原回应，不代表身份认证或验收。"})
+
     # -- results & verification ---------------------------------------------------
+    def _v1_run_blender(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        task = self._task_or_404(attempt["task_id"])
+        pack = attempt["pack_ref"] or {}
+        channel = (attempt.get("handoff") or {}).get("channel")
+        if (task["kind"] != "design" or pack.get("flavor") != "design_task_pack"
+                or task["current_attempt_id"] != attempt["attempt_id"]
+                or task["lifecycle"] in ("CANCELLED", "COMPLETED", "ARCHIVED")
+                or not (attempt["execution_state"] == "WAITING_HANDOFF" or
+                        (attempt["execution_state"] == "HANDOFF_DECLARED" and channel == "local-blender"))):
+            _reject(409, "BLENDER_ATTEMPT_NOT_READY")
+        value = handler.body(fields={"binding_sha256"},
+                             optional={"source_sha256", "source_blend_base64", "names", "axis", "dimension",
+                                       "operation", "name", "dimensions", "pivot_xy", "factor", "source_result_id", "render_visible", "base_color_hex", "shared_mesh_override", "copy_name", "offset", "roughness", "focal_length_mm","donor_result_id","donor_review_id","donor_sha256",
+                                       "donor_object_name","placement_name","position","support_name"},
+                             limit=((BLEND_LIMIT + 2) // 3 * 4 + 65536))
+        if value["binding_sha256"] != pack["binding_sha256"]:
+            _reject(409, "BLENDER_PACK_BINDING_CHANGED")
+        kind = value.get("operation", "resize")
+        ancestry = {}
+        if kind == "create_box":
+            if set(value) != {"binding_sha256", "operation", "name", "dimensions"}:
+                _reject(422, "BLENDER_CREATE_FROM_EMPTY_FIELDS")
+            try:
+                operation = blender_adapter.create_box(value["name"], value["dimensions"])
+            except blender_adapter.BlenderRefused as exc:
+                _reject(422, str(exc))
+            source = None
+        else:
+            source_fields = set(value) & {"source_blend_base64", "source_result_id"}
+            if ("source_sha256" not in value or len(source_fields) != 1
+                    or set(value) & {"name", "dimensions"}):
+                _reject(422, "BLENDER_SOURCE_REQUIRED")
+            if kind != "scale_wall_xy" and set(value) & {"pivot_xy", "factor"}:
+                _reject(422, "BLENDER_WALL_FIELDS_INVALID")
+            if kind != "set_render_visibility" and "render_visible" in value:
+                _reject(422, "BLENDER_VISIBILITY_FIELDS_INVALID")
+            if kind != "set_material_color" and set(value) & {"base_color_hex", "shared_mesh_override"}:
+                _reject(422, "BLENDER_MATERIAL_FIELDS_INVALID")
+            if kind != "duplicate_mesh" and set(value) & {"copy_name","offset"}:
+                _reject(422,"BLENDER_DUPLICATE_FIELDS_INVALID")
+            if kind != "set_material_roughness" and "roughness" in value:
+                _reject(422, "BLENDER_ROUGHNESS_FIELDS_INVALID")
+            if kind != "set_camera_focal_length" and "focal_length_mm" in value:
+                _reject(422, "BLENDER_CAMERA_FIELDS_INVALID")
+            assembly_fields={"donor_result_id","donor_review_id","donor_sha256","donor_object_name","placement_name","position"}
+            if kind!="append_verified_asset" and set(value)&assembly_fields:
+                _reject(422,"BLENDER_ASSEMBLY_FIELDS_INVALID")
+            if kind!="align_meshes_to_support" and "support_name" in value:
+                _reject(422,"BLENDER_SUPPORT_FIELDS_INVALID")
+            if kind=="align_meshes_to_support":
+                if source_fields!={"source_result_id"} or set(value)!={"binding_sha256","operation","source_sha256",
+                        "source_result_id","names","support_name"}:
+                    _reject(422,"BLENDER_SUPPORT_FIELDS_INVALID")
+                try:
+                    operation=blender_adapter.align_meshes_to_support(value["names"],value["support_name"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422,str(exc))
+            elif kind=="append_verified_asset":
+                if source_fields!={"source_result_id"} or set(value)!=assembly_fields|{"binding_sha256","operation","source_sha256","source_result_id"}:
+                    _reject(422,"BLENDER_ASSEMBLY_FIELDS_INVALID")
+                try:
+                    operation=blender_adapter.append_verified_asset(value["placement_name"],value["position"])
+                    donor_operation=blender_adapter.export_object_asset(value["donor_object_name"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422,str(exc))
+            elif kind == "set_camera_focal_length":
+                if source_fields != {"source_result_id"}:
+                    _reject(422, "BLENDER_CAMERA_REVIEW_REQUIRED")
+                if set(value) != {"binding_sha256","operation","source_sha256","source_result_id","focal_length_mm"}:
+                    _reject(422, "BLENDER_CAMERA_FIELDS_INVALID")
+                try:
+                    operation = blender_adapter.set_camera_focal_length(value["focal_length_mm"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422, str(exc))
+            elif kind == "set_material_roughness":
+                if source_fields != {"source_result_id"}:
+                    _reject(422, "BLENDER_ROUGHNESS_REVIEW_REQUIRED")
+                if set(value) != {"binding_sha256","operation","source_sha256","source_result_id","names","roughness"}:
+                    _reject(422, "BLENDER_ROUGHNESS_FIELDS_INVALID")
+                try:
+                    operation = blender_adapter.set_material_roughness(value["names"], value["roughness"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422, str(exc))
+            elif kind == "duplicate_mesh":
+                if source_fields!={"source_result_id"}:
+                    _reject(422,"BLENDER_DUPLICATE_REVIEW_REQUIRED")
+                if set(value)!={"binding_sha256","operation","source_sha256","source_result_id","names","copy_name","offset"}:
+                    _reject(422,"BLENDER_DUPLICATE_FIELDS_INVALID")
+                try:
+                    operation=blender_adapter.duplicate_mesh(value["names"],value["copy_name"],value["offset"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422,str(exc))
+            elif kind == "inspect":
+                if set(value) & {"names", "axis", "dimension"}:
+                    _reject(422, "BLENDER_INSPECT_IS_READ_ONLY")
+                operation = {"kind": "inspect"}
+            elif kind == "scale_wall_xy":
+                if set(value) != ({"binding_sha256", "operation", "source_sha256",
+                                   "names", "pivot_xy", "factor"} | source_fields):
+                    _reject(422, "BLENDER_WALL_FIELDS_INVALID")
+                try:
+                    operation = blender_adapter.scale_wall_xy(
+                        value["names"], value["pivot_xy"], value["factor"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422, str(exc))
+            elif kind == "set_material_color":
+                if set(value) - {"shared_mesh_override"} != ({"binding_sha256", "operation", "source_sha256",
+                                   "names", "base_color_hex"} | source_fields):
+                    _reject(422, "BLENDER_MATERIAL_FIELDS_INVALID")
+                try:
+                    operation = blender_adapter.set_material_color(
+                        value["names"], value["base_color_hex"], value.get("shared_mesh_override", False))
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422, str(exc))
+            elif kind == "set_render_visibility":
+                if set(value) != ({"binding_sha256", "operation", "source_sha256",
+                                   "names", "render_visible"} | source_fields):
+                    _reject(422, "BLENDER_VISIBILITY_FIELDS_INVALID")
+                try:
+                    operation = blender_adapter.set_render_visibility(value["names"], value["render_visible"])
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422, str(exc))
+            else:
+                try:
+                    operation = blender_adapter.operation(value.get("names"), value.get("axis"),
+                                                          value.get("dimension"), kind)
+                except blender_adapter.BlenderRefused as exc:
+                    _reject(422, str(exc))
+            if "source_result_id" in source_fields:
+                review = self.unified.get_verification(attempt["base_fingerprint"])
+                base = self.unified.get_result(review["result_id"]) if review else None
+                prior = self.unified.get_attempt(base["attempt_id"]) if base else None
+                native_meta = (base["raw"].get("returnedNative") or {}) if base else {}
+                if (not base or base["result_id"] != value["source_result_id"]
+                        or base["task_id"] != task["task_id"] or not prior
+                        or prior["attempt_id"] == attempt["attempt_id"]
+                        or (prior.get("pack_ref") or {}).get("design_project_id") != pack["design_project_id"]
+                        or review["axis"] != "professional" or review["outcome"] != "PENDING"
+                        or review["subject_fingerprint"] != base["content_sha256"]
+                        or not (review.get("checks") or {}).get("revision_requested")
+                        or (base["raw"].get("controlReceipt") or {}).get("host") != "Blender"
+                        or not native_meta.get("filename", "").endswith(".blend")):
+                    _reject(409, "BLENDER_NO_REVIEWED_SOURCE")
+                if value["source_sha256"] != native_meta.get("sha256"):
+                    _reject(409, "BLENDER_REVIEWED_SOURCE_CHANGED")
+                _metadata, source = self._read_native_original(base)
+                ancestry = {"source_result_id": base["result_id"], "source_review_id": review["verification_id"]}
+            else:
+                source = self._decode_blend(value["source_blend_base64"])
+                if value["source_sha256"] != "sha256:" + hashlib.sha256(source).hexdigest():
+                    _reject(422, "BLENDER_SOURCE_DIGEST_MISMATCH")
+        if kind=="append_verified_asset":
+            donor_id=value["donor_result_id"]
+            if not isinstance(donor_id,str) or not re.fullmatch(RESULT_ID_PATTERN,donor_id):
+                _reject(422,"BLENDER_ASSEMBLY_DONOR_INVALID")
+            donor=self.unified.get_result(donor_id)
+            if not donor or donor["task_id"]!=task["task_id"] or donor_id==base["result_id"]:
+                _reject(409,"BLENDER_ASSEMBLY_DONOR_SCOPE_MISMATCH")
+            donor_review=value["donor_review_id"]
+            def donor_verified():
+                return self._native_export_review(self.unified.latest_verdict(donor_id,"technical"),donor,donor_review)
+            if not donor_verified():
+                _reject(409,"BLENDER_ASSEMBLY_DONOR_REVIEW_CHANGED")
+            donor_meta,donor_native=self._read_native_original(donor)
+            donor_receipt=donor["raw"].get("controlReceipt") or {}
+            if (not donor_meta["filename"].endswith(".blend") or donor_receipt.get("host")!="Blender"
+                    or donor_receipt.get("result_sha256")!=donor_meta["sha256"]
+                    or donor_receipt.get("binding_sha256")!=donor["binding"].get("binding_sha256")
+                    or binding_rules.canonical_digest(donor["raw"])!=donor["content_sha256"]):
+                _reject(422,"BLENDER_ASSEMBLY_DONOR_NATIVE_MISMATCH")
+            if value["donor_sha256"]!=donor_meta["sha256"]:
+                _reject(409,"BLENDER_ASSEMBLY_DONOR_SOURCE_MISMATCH")
+        if not BLENDER_RUN_LOCK.acquire(blocking=False):
+            _reject(409, "BLENDER_BUSY")
+        try:
+            try:
+                kwargs={}
+                if kind=="append_verified_asset":
+                    asset_data,proof=blender_adapter.resize(
+                        donor_native,donor_operation,workspace=self.unified.path.parent,max_bytes=BLEND_LIMIT)
+                    operation.update(donor_unit_system=proof["unit_system"],donor_unit_scale=proof["unit_scale"],
+                                     donor_name=proof["object_name"])
+                    kwargs={"donor_asset":asset_data}
+                    ancestry.update(donor_result_id=donor_id,donor_review_id=donor_review,donor_native_sha256=donor_meta["sha256"])
+                bundle = blender_adapter.resize(
+                    source, operation, workspace=self.unified.path.parent, max_bytes=BLEND_LIMIT, **kwargs)
+                if kind=="append_verified_asset" and not donor_verified():
+                    _reject(409,"BLENDER_ASSEMBLY_DONOR_REVIEW_CHANGED")
+            except blender_adapter.BlenderRefused as exc:
+                _reject(422, str(exc))
+            updated = self._attempt_or_404(match[1])
+            latest = self._task_or_404(task["task_id"])
+            if (updated["revision"] != attempt["revision"] or latest["current_attempt_id"] != attempt["attempt_id"]
+                    or latest["lifecycle"] in ("CANCELLED", "COMPLETED", "ARCHIVED")):
+                _reject(409, "BLENDER_ATTEMPT_CHANGED")
+            if kind == "inspect":
+                return handler.send_json(200, {"catalog": bundle, "source_sha256": value["source_sha256"], **ancestry})
+            native, preview, receipt = bundle
+            # Run success is a local execution observation, not professional sign-off.
+            design_project = pack["design_project_id"]
+            native_encoded = base64.b64encode(native).decode("ascii")
+            self._decode_blend(native_encoded)
+            asset = ImageAssets(self.design_service).import_image(
+                design_project, base64.b64encode(preview).decode("ascii"),
+                hashlib.sha256(preview).hexdigest())["asset"]
+            version = DESIGN_TARGET_VERSION_PREFIX + str(pack["plan_revision"])
+            if updated["execution_state"] == "WAITING_HANDOFF":
+                updated = self.unified.update_attempt(
+                    attempt["attempt_id"], expected_revision=attempt["revision"], execution_state="HANDOFF_DECLARED",
+                    handoff={"claim": "userDeclaredHandoff", "target_version": version, "channel": "local-blender",
+                             "actor": "test-user" if attempt["data_origin"] == "test" else "user",
+                             "declared_at": _now(), "actor_origin": attempt["data_origin"],
+                             "work_record_version": None})
+            if kind == "create_box":
+                summary = "Blender · 从空场景创建长方体 %s（%s）" % (
+                    operation["name"], " × ".join(str(v) for v in operation["dimensions"]))
+            elif kind == "scale_wall_xy":
+                summary = "Blender · 按指定支点平面缩放 ×%s（%s 个对象，保持 Z 深度）" % (
+                    operation["factor"], len(operation["names"]))
+            elif kind == "set_material_color":
+                summary = "Blender · 将 %s 个指定网格的材质底色设为 %s（保存为副本）" % (
+                    len(operation["names"]), operation["base_color_hex"])
+            elif kind == "set_camera_focal_length":
+                summary = "Blender · 当前渲染相机焦距 %s mm（保存为副本）" % operation["focal_length_mm"]
+            elif kind == "set_material_roughness":
+                summary = "Blender · %s 材质粗糙度设为 %s（保存为副本）" % (
+                    operation["names"][0], operation["roughness"])
+            elif kind == "align_meshes_to_support":
+                summary = "Blender · 将 %s 件展品放到 %s 台板（待核验）" % (len(operation["names"]),operation["support_name"])
+            elif kind == "append_verified_asset":
+                summary = "Blender · 组装 %s（独立网格，待核验）" % operation["placement_name"]
+            elif kind == "duplicate_mesh":
+                summary = "Blender · %s → %s（独立网格副本）" % (operation["names"][0],operation["copy_name"])
+            elif kind == "set_render_visibility":
+                summary = "Blender · %s %s 个指定网格的渲染显示（不改编辑视图）" % (
+                    "开启" if operation["render_visible"] else "关闭", len(operation["names"]))
+            else:
+                summary = (("Blender · 沿 %s 轴移动 %s（%s 个对象）" if kind == "move"
+                            else "Blender · 绕 %s 欧拉轴旋转 %s°（%s 个对象）" if kind == "rotate"
+                            else "Blender · 调整 %s 轴尺寸至 %s（%s 个对象）") %
+                           (operation["axis"], operation["dimension"], len(operation["names"])))
+            return self._persist_result(handler, latest, updated, {
+                "data_origin": updated["data_origin"],
+                "native_blend_base64": native_encoded,
+                "result": {
+                    "schemaVersion": "ai-work-lab/design-result/v1",
+                    "resultId": "blender-" + attempt["attempt_id"], "taskId": task["task_id"],
+                    "attemptId": attempt["attempt_id"], "designProjectId": design_project,
+                    "planId": pack["plan_id"], "planRevision": pack["plan_revision"],
+                    "targetVersion": version, "filename": "Blender-preview.png",
+                    "summary": summary,
+                    "returnedAsset": {k: asset[k] for k in ("id", "version_id", "sha256")},
+                    "evidenceRefs": [asset["sha256"], receipt["result_sha256"]],
+                },
+            }, control_receipt={**receipt, **ancestry, "binding_sha256": pack["binding_sha256"]},
+                allow_automatic_technical=kind not in ("append_verified_asset","align_meshes_to_support"))
+        finally:
+            BLENDER_RUN_LOCK.release()
+
+    def _v1_run_freecad(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        task = self._task_or_404(attempt["task_id"])
+        pack = attempt["pack_ref"] or {}
+        if (task["kind"] != "design" or pack.get("flavor") != "design_task_pack"
+                or task["current_attempt_id"] != attempt["attempt_id"]
+                or task["lifecycle"] in ("CANCELLED", "COMPLETED", "ARCHIVED")
+                or attempt["execution_state"] != "WAITING_HANDOFF"):
+            _reject(409, "FREECAD_ATTEMPT_NOT_READY")
+        value = handler.body(fields={"binding_sha256", "operation"},
+                             optional={"name", "dimensions_mm", "width_mm", "diameter_mm", "center_xy_mm", "source_sha256"}, limit=4096)
+        if value["binding_sha256"] != pack["binding_sha256"]:
+            _reject(409, "FREECAD_PACK_BINDING_CHANGED")
+        source = digest = None
+        ancestry = {}
+        try:
+            if value["operation"] == "create_box" and set(value) == {
+                    "binding_sha256", "operation", "name", "dimensions_mm"}:
+                operation = freecad_adapter.create_box(value["name"], value["dimensions_mm"])
+            elif value["operation"] in ("set_box_width", "cut_box_centered", "set_hole_diameter", "move_hole_xy", "resize_drilled_panel"):
+                selected = value["operation"]
+                param = {"set_box_width":"width_mm","move_hole_xy":"center_xy_mm","resize_drilled_panel":"dimensions_mm"}.get(selected,"diameter_mm")
+                if set(value) != {"binding_sha256", "operation", param, "source_sha256"}:
+                    _reject(422, "FREECAD_OPERATION_FIELDS_INVALID")
+                operation = {"set_box_width": freecad_adapter.set_box_width,
+                             "cut_box_centered": freecad_adapter.cut_box_centered,
+                             "set_hole_diameter": freecad_adapter.set_hole_diameter,
+                             "move_hole_xy": freecad_adapter.move_hole_xy,
+                             "resize_drilled_panel": freecad_adapter.resize_drilled_panel}[selected](value[param])
+                review = self.unified.get_verification(attempt["base_fingerprint"])
+                base = self.unified.get_result(review["result_id"]) if review else None
+                if (not base or base["task_id"] != task["task_id"]
+                        or review["axis"] != "professional" or review["outcome"] != "PENDING"
+                        or review["subject_fingerprint"] != base["content_sha256"]
+                        or not (review.get("checks") or {}).get("revision_requested")
+                        or (base["raw"].get("controlReceipt") or {}).get("host") != "FreeCAD"):
+                    _reject(409, "FREECAD_NO_REVIEWED_SOURCE")
+                metadata, source = self._read_native_original(base)
+                digest = metadata["sha256"]
+                if digest != value["source_sha256"]:
+                    _reject(409, "FREECAD_SOURCE_CHANGED")
+                ancestry = {"source_result_id":base["result_id"], "source_review_id":review["verification_id"]}
+            else:
+                _reject(422, "FREECAD_OPERATION_FIELDS_INVALID")
+            if not FREECAD_RUN_LOCK.acquire(blocking=False):
+                _reject(409, "FREECAD_BUSY")
+            try:
+                native, preview, receipt = freecad_adapter.execute(
+                    operation, workspace=self.unified.path.parent, source=source, source_digest=digest)
+                updated, latest = self._attempt_or_404(match[1]), self._task_or_404(task["task_id"])
+                if (updated["revision"] != attempt["revision"]
+                        or latest["current_attempt_id"] != attempt["attempt_id"]
+                        or latest["lifecycle"] in ("CANCELLED", "COMPLETED", "ARCHIVED")):
+                    _reject(409, "FREECAD_ATTEMPT_CHANGED")
+                design_project = pack["design_project_id"]
+                asset = ImageAssets(self.design_service).import_image(
+                    design_project, base64.b64encode(preview).decode("ascii"),
+                    hashlib.sha256(preview).hexdigest())["asset"]
+                version = DESIGN_TARGET_VERSION_PREFIX + str(pack["plan_revision"])
+                updated = self.unified.update_attempt(
+                    attempt["attempt_id"], expected_revision=attempt["revision"], execution_state="HANDOFF_DECLARED",
+                    handoff={"claim": "userDeclaredHandoff", "target_version": version, "channel": "local-freecad",
+                             "actor": "test-user" if attempt["data_origin"] == "test" else "user",
+                             "declared_at": _now(), "actor_origin": attempt["data_origin"],
+                             "work_record_version": None})
+                model = receipt["box"]
+                summary = "FreeCAD · %s · %s mm" % (
+                    model["name"], " × ".join(format(x, "g") for x in model["dimensions_mm"]))
+                if model.get("through_hole"):
+                    opening = model["through_hole"]
+                    summary += " · 通孔 Ø%g mm · X %g / Y %g mm" % (
+                        opening["diameter_mm"], *opening["center_xy_mm"])
+                return self._persist_result(handler, latest, updated, {
+                    "data_origin": updated["data_origin"],
+                    "result": {
+                        "schemaVersion": "ai-work-lab/design-result/v1",
+                        "resultId": "freecad-" + attempt["attempt_id"], "taskId": task["task_id"],
+                        "attemptId": attempt["attempt_id"], "designProjectId": design_project,
+                        "planId": pack["plan_id"], "planRevision": pack["plan_revision"],
+                        "targetVersion": version, "filename": "FreeCAD-technical-preview.png",
+                        "summary": summary,
+                        "returnedAsset": {k: asset[k] for k in ("id", "version_id", "sha256")},
+                        "evidenceRefs": [asset["sha256"], receipt["result_sha256"]],
+                    },
+                }, control_receipt={**receipt, **ancestry, "binding_sha256": pack["binding_sha256"]},
+                    controlled_native=(native, "FreeCAD-original.FCStd"))
+            finally:
+                FREECAD_RUN_LOCK.release()
+        except freecad_adapter.FreeCADRefused as exc:
+            _reject(422, str(exc))
+
+    def _v1_run_inkscape(self, handler, match):
+        handler.guard()
+        attempt = self._attempt_or_404(match[1])
+        task = self._task_or_404(attempt["task_id"])
+        pack = attempt["pack_ref"] or {}
+        if (task["kind"] != "design" or pack.get("flavor") != "design_task_pack"
+                or task["current_attempt_id"] != attempt["attempt_id"]
+                or task["lifecycle"] in ("CANCELLED", "COMPLETED", "ARCHIVED")
+                or attempt["execution_state"] != "WAITING_HANDOFF"):
+            _reject(409, "INKSCAPE_ATTEMPT_NOT_READY")
+        typed = {"binding_sha256", "source_sha256"}
+        value = handler.body(fields=typed, optional={"title", "palette", "add_accent", "operation", "dx_mm", "dy_mm",
+                                                     "width_mm", "height_mm", "fill_hex", "stroke_hex", "stroke_width_mm",
+                                                     "external_svg_base64","external_input_sha256","title_donor_result_id",
+                                                     "title_donor_review_id","title_donor_sha256","frame_mm"}, limit=353000)
+        op = value.get("operation")
+        move = op == "move_artwork_accent"
+        resize = op == "resize_artwork_accent"
+        recolor = op == "recolor_artwork_accent"
+        outline = op == "outline_artwork_accent"
+        external = op == "return_external_title"
+        reuse = op == "place_verified_title"
+        revise = move or resize or recolor or outline or external or reuse
+        if (move and set(value) != typed | {"operation", "dx_mm", "dy_mm"}) or (
+            resize and set(value) != typed | {"operation", "width_mm", "height_mm"}) or (
+            recolor and set(value) != typed | {"operation", "fill_hex"}) or (
+            outline and set(value) != typed | {"operation", "stroke_hex", "stroke_width_mm"}) or (
+            external and set(value) != typed | {"operation","external_svg_base64","external_input_sha256"}) or (
+            reuse and set(value) != typed | {"operation","title_donor_result_id","title_donor_review_id",
+                                             "title_donor_sha256","frame_mm"}) or (
+            not revise and (set(value) - {"add_accent"} != typed | {"title", "palette"}
+                            or type(value.get("add_accent", False)) is not bool)):
+            _reject(422, "INKSCAPE_OPERATION_FIELDS_INVALID")
+        if value["binding_sha256"] != pack["binding_sha256"]:
+            _reject(409, "INKSCAPE_PACK_BINDING_CHANGED")
+        review = self.unified.get_verification(attempt["base_fingerprint"])
+        base = self.unified.get_result(review["result_id"]) if review else None
+        if (not base or base["task_id"] != task["task_id"] or review["axis"] != "professional"
+                or review["outcome"] != "PENDING" or review["subject_fingerprint"] != base["content_sha256"]
+                or not (review.get("checks") or {}).get("revision_requested")
+                or (base["raw"].get("controlReceipt") or {}).get("host") != ("Inkscape" if revise else "FreeCAD")):
+            _reject(409, "INKSCAPE_NO_REVIEWED_SVG" if revise else "INKSCAPE_NO_REVIEWED_CAD")
+        meta, source_bytes = self._read_native_original(base)
+        prior = base["raw"]["controlReceipt"]
+        if (not meta["filename"].endswith(".svg" if revise else ".FCStd")
+                or prior.get("result_sha256") != meta["sha256"]):
+            _reject(422, "INKSCAPE_NATIVE_MISMATCH")
+        if value["source_sha256"] != meta["sha256"]:
+            _reject(409, "INKSCAPE_SOURCE_CHANGED")
+        if reuse:
+            donor_id=value["title_donor_result_id"]
+            if not isinstance(donor_id,str) or not re.fullmatch(RESULT_ID_PATTERN,donor_id):
+                _reject(422,"INKSCAPE_TITLE_DONOR_INVALID")
+            donor=self.unified.get_result(donor_id)
+            donor_review=value["title_donor_review_id"]
+            if not donor or donor_id==base["result_id"] or donor["task_id"]!=task["task_id"]:
+                _reject(409,"INKSCAPE_TITLE_DONOR_SCOPE_MISMATCH")
+            def donor_verified():
+                return self._native_export_review(self.unified.latest_verdict(donor_id,"technical"),donor,donor_review)
+            if not donor_verified():
+                _reject(409,"INKSCAPE_TITLE_DONOR_REVIEW_CHANGED")
+            donor_receipt,donor_bytes=self._inkscape_export_scope(donor,task["task_id"],value["title_donor_sha256"],
+                                                                prefix="INKSCAPE_TITLE_DONOR")
+        if not INKSCAPE_RUN_LOCK.acquire(blocking=False):
+            _reject(409, "INKSCAPE_BUSY")
+        try:
+            try:
+                if reuse:
+                    native,preview,receipt=inkscape_adapter.place_verified_title(source_bytes,prior,donor_bytes,
+                        donor_receipt,value["frame_mm"],workspace=self.unified.path.parent)
+                    if not donor_verified():
+                        _reject(409,"INKSCAPE_TITLE_DONOR_REVIEW_CHANGED")
+                    receipt.update(source_result_id=base["result_id"],source_review_id=review["verification_id"],
+                                   title_donor_result_id=donor_id,title_donor_review_id=donor_review)
+                elif external:
+                    data=value["external_svg_base64"]
+                    if not isinstance(data,str) or len(data)>349528:
+                        _reject(422,"INKSCAPE_EXTERNAL_INPUT_MISMATCH")
+                    try:
+                        submitted=base64.b64decode(data,validate=True)
+                    except (ValueError,binascii.Error):
+                        _reject(422,"INKSCAPE_EXTERNAL_INPUT_MISMATCH")
+                    native,preview,receipt=inkscape_adapter.return_external_title(
+                        source_bytes,prior,submitted,value["external_input_sha256"],workspace=self.unified.path.parent)
+                    receipt.update(source_result_id=base["result_id"],source_review_id=review["verification_id"])
+                elif outline:
+                    native, preview, receipt = inkscape_adapter.outline_artwork_accent(
+                        source_bytes, prior, value["stroke_hex"], value["stroke_width_mm"],
+                        workspace=self.unified.path.parent)
+                    receipt.update(source_result_id=base["result_id"], source_review_id=review["verification_id"])
+                elif recolor:
+                    native, preview, receipt = inkscape_adapter.recolor_artwork_accent(
+                        source_bytes, prior, value["fill_hex"], workspace=self.unified.path.parent)
+                    receipt.update(source_result_id=base["result_id"], source_review_id=review["verification_id"])
+                elif revise:
+                    operator = inkscape_adapter.move_artwork_accent if move else inkscape_adapter.resize_artwork_accent
+                    dimensions = (value["dx_mm"],value["dy_mm"]) if move else (value["width_mm"],value["height_mm"])
+                    native, preview, receipt = operator(source_bytes, prior, *dimensions, workspace=self.unified.path.parent)
+                    receipt.update(source_result_id=base["result_id"], source_review_id=review["verification_id"])
+                else:
+                    native, preview, receipt = inkscape_adapter.edit_cad_title(
+                        prior, value["title"], value["palette"], workspace=self.unified.path.parent,
+                        add_accent=value.get("add_accent", False))
+            except inkscape_adapter.InkscapeRefused as exc:
+                _reject(422, str(exc))
+            updated, latest = self._attempt_or_404(match[1]), self._task_or_404(task["task_id"])
+            if (updated["revision"] != attempt["revision"]
+                    or latest["current_attempt_id"] != attempt["attempt_id"]
+                    or latest["lifecycle"] in ("CANCELLED", "COMPLETED", "ARCHIVED")):
+                _reject(409, "INKSCAPE_ATTEMPT_CHANGED")
+            design_project = pack["design_project_id"]
+            asset = ImageAssets(self.design_service).import_image(
+                design_project, base64.b64encode(preview).decode("ascii"),
+                hashlib.sha256(preview).hexdigest())["asset"]
+            version = DESIGN_TARGET_VERSION_PREFIX + str(pack["plan_revision"])
+            updated = self.unified.update_attempt(
+                attempt["attempt_id"], expected_revision=attempt["revision"], execution_state="HANDOFF_DECLARED",
+                handoff={"claim": "userDeclaredHandoff", "target_version": version, "channel": "local-inkscape",
+                         "actor": "test-user" if attempt["data_origin"] == "test" else "user",
+                         "declared_at": _now(), "actor_origin": attempt["data_origin"], "work_record_version": None})
+            return self._persist_result(handler, latest, updated, {
+                "data_origin": updated["data_origin"],
+                "result": {"schemaVersion": "ai-work-lab/design-result/v1",
+                           "resultId": "inkscape-" + attempt["attempt_id"], "taskId": task["task_id"],
+                           "attemptId": attempt["attempt_id"], "designProjectId": design_project,
+                           "planId": pack["plan_id"], "planRevision": pack["plan_revision"],
+                           "targetVersion": version, "filename": "Inkscape-artwork-preview.png",
+                           "summary": ("Inkscape · 标记移位 · " if move else "Inkscape · 标记尺寸调整 · " if resize else "Inkscape · ") + receipt["title"],
+                           "returnedAsset": {k: asset[k] for k in ("id", "version_id", "sha256")},
+                           "evidenceRefs": [asset["sha256"], receipt["result_sha256"]]},
+            }, control_receipt={**receipt, "source_sha256": meta["sha256"],
+                                "binding_sha256": pack["binding_sha256"]},
+                controlled_native=(native, "Inkscape-original.svg"), allow_automatic_technical=not (external or reuse))
+        finally:
+            INKSCAPE_RUN_LOCK.release()
+
+    @staticmethod
+    def _decode_blend(encoded):
+        if not isinstance(encoded, str) or len(encoded) > (BLEND_LIMIT + 2) // 3 * 4:
+            _reject(422, "NATIVE_BLEND_SIZE_OR_ENCODING")
+        try:
+            native = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            _reject(422, "NATIVE_BLEND_SIZE_OR_ENCODING")
+        if len(native) > BLEND_LIMIT or len(native) < 32 or not BLEND_HEADER.fullmatch(native[:12]):
+            _reject(422, "NATIVE_BLEND_UNCOMPRESSED_REQUIRED")
+        return native
+
     def _v1_import_result(self, handler, match):
         """One entry point, one contract, both domains — and no partial write.
 
@@ -1190,7 +2092,126 @@ class V1API:
                     + " has no declared handoff to answer")
         if not attempt["pack_ref"]:
             _reject(409, "ATTEMPT_HAS_NO_PACK_REF a result must answer a pinned pack")
-        value = handler.body(fields={"result", "data_origin"}, limit=262144)
+        if attempt["pack_ref"].get("flavor") == "ordinary_work_brief":
+            return self._import_ordinary_receipt(handler, task, attempt)
+        design = (attempt["pack_ref"] or {}).get("flavor") == "design_task_pack" and task["kind"] == "design"
+        value = handler.body(fields={"result", "data_origin"},
+                             optional={"native_blend_base64"} if design else set(),
+                             limit=((BLEND_LIMIT + 2) // 3 * 4 + 262144) if design else 262144)
+        return self._persist_result(handler, task, attempt, value)
+
+    def _ordinary_draft_scope(self, attempt_id, data):
+        scope = {key: data.get(key) for key in ("project_id", "task_id", "binding_sha256")}
+        if any(not isinstance(scope[key], str) or not re.fullmatch(pattern, scope[key])
+               for key, pattern in (("project_id", r"[a-f0-9]{32}"), ("task_id", r"[a-f0-9]{32}"),
+                                    ("binding_sha256", r"[a-f0-9]{64}"))):
+            _reject(422, "ORDINARY_DRAFT_SCOPE_INVALID")
+        return {**scope, "attempt_id": attempt_id}
+
+    def _v1_ordinary_draft_read(self, handler, match):
+        handler.guard()
+        query = _query_pairs(handler)
+        if len(query) != 3 or set(dict(query)) != {"project_id", "task_id", "binding_sha256"}:
+            _reject(400, "ORDINARY_DRAFT_SCOPE_REQUIRED")
+        try:
+            snapshot = self.unified.read_ordinary_receipt_draft(**self._ordinary_draft_scope(match[1], dict(query)))
+        except StoreError as exc:
+            _reject(409, str(exc))
+        return handler.send_json(200, snapshot)
+
+    def _v1_ordinary_draft_write(self, handler, match):
+        handler.guard()
+        data = handler.body(fields={"project_id", "task_id", "binding_sha256", "expected_attempt_revision",
+                                    "expected_version", "draft"}, limit=65536)
+        rev, version, draft = data["expected_attempt_revision"], data["expected_version"], data["draft"]
+        if type(rev) is not int or rev < 1 or type(version) is not int or version < 0:
+            _reject(422, "ORDINARY_DRAFT_VERSION_INVALID")
+        if draft is not None:
+            def text(value, cap):
+                return isinstance(value, str) and len(value) <= cap and (not value or value.isprintable())
+            limits = {"label": 160, "role": 32, "reason": 400, "event": 160, "hash": 64}
+            if (not isinstance(draft, dict) or set(draft) != {"summary", "rows"}
+                    or not text(draft["summary"], 1000) or not isinstance(draft["rows"], list)
+                    or not 1 <= len(draft["rows"]) <= 32
+                    or any(not isinstance(row, dict) or set(row) != set(limits)
+                           or any(not text(row[key], cap) for key, cap in limits.items())
+                           or row["role"] not in ("", "historical_missing", "historical_unverified",
+                                                 "historical_declared", "current_rerun")
+                           for row in draft["rows"])):
+                _reject(422, "ORDINARY_DRAFT_TEXT_ONLY")
+        try:
+            snapshot = self.unified.write_ordinary_receipt_draft(
+                **self._ordinary_draft_scope(match[1], data), expected_attempt_revision=rev,
+                expected_version=version, fields=draft)
+        except StoreError as exc:
+            _reject(409, str(exc))
+        return handler.send_json(200, snapshot)
+
+    def _import_ordinary_receipt(self, handler, task, attempt):
+        brief = self._read_ordinary_brief(attempt)
+        value = handler.body(fields={"result", "data_origin"},
+                             optional={"expected_attempt_revision"}, limit=65536)
+        if "expected_attempt_revision" in value:
+            expected = value["expected_attempt_revision"]
+            if type(expected) is not int or expected < 1:
+                _reject(422, "ORDINARY_RECEIPT_ATTEMPT_REVISION_INVALID")
+            if expected != attempt["revision"]:
+                _reject(409, "ORDINARY_RECEIPT_ATTEMPT_CHANGED")
+        doc = value.get("result")
+        if (not isinstance(doc, dict) or set(doc) != {
+                "schema", "attempt_id", "binding_sha256", "summary", "evidence"}
+                or doc["schema"] != "awl/ordinary-receipt/v1"):
+            _reject(422, "ORDINARY_RECEIPT_SCHEMA_REQUIRED")
+        if (doc["attempt_id"] != attempt["attempt_id"] or doc["binding_sha256"] != brief["binding_sha256"]
+                or (attempt["handoff"] or {}).get("binding_sha256") != brief["binding_sha256"]):
+            _reject(409, "ORDINARY_RECEIPT_BINDING_CHANGED")
+        def short_text(text, size):
+            return isinstance(text, str) and 0 < len(text.strip()) <= size and text.strip().isprintable()
+        if not short_text(doc["summary"], 1000) or not isinstance(doc["evidence"], list) or not 1 <= len(doc["evidence"]) <= 32:
+            _reject(422, "ORDINARY_RECEIPT_EVIDENCE_REQUIRED")
+        events = set()
+        for row in doc["evidence"]:
+            if (not isinstance(row, dict) or not short_text(row.get("label"), 160)
+                    or not isinstance(row.get("role"), str)):
+                _reject(422, "ORDINARY_RECEIPT_EVIDENCE_INVALID")
+            role = row["role"]
+            if role in ("historical_missing", "historical_unverified"):
+                if set(row) != {"label", "role", "reason"} or not short_text(row.get("reason"), 400):
+                    _reject(422, "ORDINARY_RECEIPT_MISSING_SOURCE_INVALID")
+            elif role in ("historical_declared", "current_rerun"):
+                event = row.get("source_event")
+                digest = row.get("sha256")
+                if (set(row) != {"label", "role", "source_event", "sha256"}
+                        or not short_text(event, 160) or event.strip() in events
+                        or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+                    _reject(422, "ORDINARY_RECEIPT_PROVENANCE_INVALID")
+                events.add(event.strip())
+            else:
+                _reject(422, "ORDINARY_RECEIPT_EVIDENCE_ROLE_UNKNOWN")
+        try:
+            declared = origin_rules.check(value["data_origin"])
+            effective = origin_rules.refuse_promotion(declared, attempt["data_origin"], where="RESULT")
+        except origin_rules.OriginError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        digest = binding_rules.canonical_digest(doc)
+        binding = {"flavor": "ordinary_work_brief", "binding_sha256": brief["binding_sha256"],
+                   "task_id": task["task_id"], "attempt_id": attempt["attempt_id"]}
+        try:
+            result, after = self.unified.record_ordinary_receipt(
+                task_id=task["task_id"], attempt_id=attempt["attempt_id"],
+                expected_revision=attempt["revision"], binding_sha256=brief["binding_sha256"],
+                fields={"pack_id": "ordinary-brief:" + attempt["attempt_id"],
+                        "subject_fingerprint": brief["binding_sha256"], "artifact_refs": [],
+                        "content_sha256": digest, "raw": doc, "data_origin": effective,
+                        "binding": binding, "candidate_version": self.candidate()["digest"],
+                        "origin_chain": {"attempt": attempt["data_origin"], "declared": declared,
+                                         "effective": effective}})
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201, {"attempt": after, "result": result,
+            "note": "仅登记结果和来源声明，未验原件，不判完成。"})
+
+    def _persist_result(self, handler, task, attempt, value, *, control_receipt=None, controlled_native=None, allow_automatic_technical=True):
         data_origin = _require(value, "data_origin", "DATA_ORIGIN_REQUIRED")
         try:
             origin_rules.check(data_origin)
@@ -1214,6 +2235,26 @@ class V1API:
             return
         if task["kind"] == "design" and ("returnedAsset" in result_doc or task["acceptance"].get("returned_asset_required")):
             self._read_returned_asset(result_doc, attempt["pack_ref"])
+        if "returnedNative" in result_doc or "controlReceipt" in result_doc:
+            _reject(422, "NATIVE_METADATA_SERVER_OWNED")
+        native = None
+        if "native_blend_base64" in value:
+            if not result_doc.get("returnedAsset"):
+                _reject(422, "NATIVE_PREVIEW_REQUIRED")
+            native = self._decode_blend(value["native_blend_base64"])
+            metadata = {"filename": "Blender-original.blend", "byte_size": len(native),
+                        "sha256": "sha256:" + hashlib.sha256(native).hexdigest()}
+            result_doc = {**result_doc, "returnedNative": metadata}
+        if controlled_native is not None:
+            native, filename = controlled_native
+            if not result_doc.get("returnedAsset"):
+                _reject(422, "NATIVE_PREVIEW_REQUIRED")
+            result_doc = {**result_doc, "returnedNative": {
+                "filename": filename, "byte_size": len(native),
+                "sha256": "sha256:" + hashlib.sha256(native).hexdigest(),
+            }}
+        if control_receipt is not None:
+            result_doc = {**result_doc, "controlReceipt": control_receipt}
         content_sha256 = binding_rules.canonical_digest(result_doc)
         binding = {
             "task_id": facts["task_id"], "attempt_id": facts["attempt_id"],
@@ -1238,7 +2279,7 @@ class V1API:
             artifact_refs=result_doc.get("evidenceRefs") or [],
             content_sha256=content_sha256, raw=result_doc, data_origin=effective_origin,
             binding=binding, candidate_version=self.candidate()["digest"],
-            origin_chain=origin_chain, digest_vocabulary=DIGEST_V2)
+            origin_chain=origin_chain, digest_vocabulary=DIGEST_V2, native_original=native)
         attempt = self.unified.update_attempt(attempt["attempt_id"],
                                               execution_state="RESULT_RECEIVED")
         response = {"result": result, "attempt": attempt,
@@ -1246,7 +2287,7 @@ class V1API:
         state = task["acceptance"].get("design_project_state")
         mode_name = state.get("user_mode") if isinstance(state, dict) else None
         mode = MODE_SEMANTICS.get(mode_name, {}) if isinstance(mode_name, str) else {}
-        if task["kind"] == "design" and mode.get("auto_quality_gate"):
+        if allow_automatic_technical and task["kind"] == "design" and mode.get("auto_quality_gate"):
             try:
                 verification = self._record_technical(result, attempt, task, automatic=True)
             except (OSError, ValueError, RuntimeError):
@@ -1276,6 +2317,572 @@ class V1API:
                 result_doc, facts, allowed_roots=self.evidence_roots())
         return problems
 
+    def _read_glb_export(self, result_id, source_sha256):
+        row = self.unified.read_design_glb_export(result_id)
+        if row is None:
+            return None
+        source, digest, factor, data = row
+        if (source != source_sha256 or digest != "sha256:" + hashlib.sha256(data).hexdigest()):
+            _reject(422, "BLENDER_GLB_READBACK_MISMATCH")
+        return {"export": {"format": "glb", "source_sha256": source, "sha256": digest, "byte_size": len(data),
+                           "meters_per_blender_unit": factor},
+                "content_base64": base64.b64encode(data).decode("ascii")}
+
+    def _v1_blender_object_asset(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"task_id","source_sha256","review_id","operation"},
+                             optional={"object_name"}, limit=2048)
+        result = self.unified.get_result(match[1])
+        if not result:
+            _reject(404,"RESULT_NOT_FOUND")
+        if result["task_id"] != value["task_id"]:
+            _reject(409,"BLENDER_OBJECT_ASSET_TASK_MISMATCH")
+        task=self._task_or_404(value["task_id"])
+        attempt=self._attempt_or_404(result["attempt_id"])
+        receipt=result["raw"].get("controlReceipt") or {}
+        pack=attempt.get("pack_ref") or {}
+        if task["kind"]!="design" or pack.get("flavor")!="design_task_pack" or receipt.get("host")!="Blender":
+            _reject(422,"BLENDER_OBJECT_ASSET_REQUIRES_REVIEWED_BLEND")
+        native,source=self._read_native_original(result)
+        if (not native["filename"].endswith(".blend") or receipt.get("result_sha256")!=native["sha256"]
+                or receipt.get("binding_sha256")!=attempt["binding_sha256"]
+                or result["binding"].get("binding_sha256")!=attempt["binding_sha256"]
+                or binding_rules.canonical_digest(result["raw"])!=result["content_sha256"]):
+            _reject(422,"BLENDER_OBJECT_ASSET_NATIVE_MISMATCH")
+        if native["sha256"]!=value["source_sha256"]:
+            _reject(409,"BLENDER_OBJECT_ASSET_SOURCE_MISMATCH")
+        def review_current():
+            return self._native_export_review(
+                self.unified.latest_verdict(result["result_id"],"technical"),result,value["review_id"])
+        if not review_current():
+            _reject(409,"BLENDER_OBJECT_ASSET_REVIEW_CHANGED")
+        listing=value["operation"]=="list" and "object_name" not in value
+        try:
+            if listing:
+                operation={"kind":"list_object_assets"}
+            elif value["operation"]=="export" and "object_name" in value:
+                operation=blender_adapter.export_object_asset(value["object_name"])
+            else:
+                _reject(422,"BLENDER_OBJECT_ASSET_FIELDS_INVALID")
+        except blender_adapter.BlenderRefused as exc:
+            _reject(422,str(exc))
+        if not BLENDER_RUN_LOCK.acquire(blocking=False):
+            _reject(409,"BLENDER_BUSY")
+        try:
+            try:
+                bundle=blender_adapter.resize(source,operation,workspace=self.unified.path.parent,max_bytes=BLEND_LIMIT)
+            except blender_adapter.BlenderRefused as exc:
+                _reject(422,str(exc))
+            if not review_current():
+                _reject(409,"BLENDER_OBJECT_ASSET_REVIEW_CHANGED")
+            identity={"source_sha256":native["sha256"],"review_id":value["review_id"]}
+            if listing:
+                return handler.send_json(200,{"catalog":bundle,**identity})
+            data,object_proof=bundle
+            return handler.send_json(200,{
+                "export":{"format":"blend","purpose":"LOCAL_EDITABLE_MESH_ASSET",**identity,**object_proof,
+                          "sha256":"sha256:"+hashlib.sha256(data).hexdigest(),"byte_size":len(data)},
+                "content_base64":base64.b64encode(data).decode("ascii")})
+        finally:
+            BLENDER_RUN_LOCK.release()
+
+    def _v1_export_glb(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"source_sha256"}, limit=1024)
+        result = self.unified.get_result(match[1])
+        if result is None:
+            _reject(404, "RESULT_NOT_FOUND")
+        native, source = self._read_native_original(result)
+        if not native["filename"].endswith(".blend"):
+            _reject(422, "BLENDER_GLB_REQUIRES_BLEND")
+        if value["source_sha256"] != native["sha256"]:
+            _reject(409, "BLENDER_GLB_SOURCE_MISMATCH")
+        if not BLENDER_RUN_LOCK.acquire(blocking=False):
+            _reject(409, "BLENDER_BUSY")
+        try:
+            export = self._read_glb_export(result["result_id"], native["sha256"])
+            if export is not None:
+                return handler.send_json(200, export)
+            try:
+                data, factor = blender_adapter.resize(source, {"kind": "export_glb"},
+                                              workspace=self.unified.path.parent, max_bytes=BLEND_LIMIT)
+            except blender_adapter.BlenderRefused as exc:
+                _reject(422, str(exc))
+            self.unified.save_design_glb_export(result["result_id"], native["sha256"],
+                                               "sha256:" + hashlib.sha256(data).hexdigest(), factor, data)
+            return handler.send_json(201, self._read_glb_export(result["result_id"], native["sha256"]))
+        finally:
+            BLENDER_RUN_LOCK.release()
+
+    def _v1_export_cad_review_package(self, handler, match):
+        handler.guard()
+        value=handler.body(fields={"task_id","source_sha256","review_id"},optional={"callout","blender_mesh","background_id"},limit=2048)
+        mesh_bridge=value.get("blender_mesh",False)
+        bg_id = value.get("background_id")
+        if "background_id" in value and (not isinstance(bg_id, str) or not re.fullmatch(r"[a-f0-9]{32}", bg_id)
+                                           or (not mesh_bridge and "callout" not in value)):
+            _reject(422, "CAD_BACKGROUND_MODE_INVALID")
+        if type(mesh_bridge) is not bool or (mesh_bridge and "callout" in value):
+            _reject(422,"FREECAD_REVIEW_PACKAGE_MODE_INVALID")
+        callout=None
+        if "callout" in value:
+            try:
+                callout=inkscape_adapter.review_callout(value["callout"])
+            except inkscape_adapter.InkscapeRefused as exc:
+                _reject(422,str(exc))
+        result=self.unified.get_result(match[1])
+        if not result:
+            _reject(404,"RESULT_NOT_FOUND")
+        if result["task_id"]!=value["task_id"]:
+            _reject(409,"FREECAD_REVIEW_PACKAGE_TASK_MISMATCH")
+        task=self._task_or_404(value["task_id"])
+        attempt=self._attempt_or_404(result["attempt_id"])
+        pack=attempt.get("pack_ref") or {}
+        receipt=result["raw"].get("controlReceipt") or {}
+        if task["kind"]!="design" or pack.get("flavor")!="design_task_pack" or receipt.get("host")!="FreeCAD":
+            _reject(422,"FREECAD_REVIEW_PACKAGE_NATIVE_REQUIRED")
+        native,source=self._read_native_original(result)
+        if (not native["filename"].endswith(".FCStd") or receipt.get("result_sha256")!=native["sha256"]
+                or receipt.get("binding_sha256")!=attempt["binding_sha256"]
+                or result["binding"].get("binding_sha256")!=attempt["binding_sha256"]
+                or binding_rules.canonical_digest(result["raw"])!=result["content_sha256"]):
+            _reject(422,"FREECAD_REVIEW_PACKAGE_NATIVE_MISMATCH")
+        if native["sha256"]!=value["source_sha256"]:
+            _reject(409,"FREECAD_REVIEW_PACKAGE_SOURCE_MISMATCH")
+        def review_current():
+            return self._native_export_review(
+                self.unified.latest_verdict(result["result_id"],"technical"),result,value["review_id"])
+        if not review_current():
+            _reject(409,"FREECAD_REVIEW_PACKAGE_REVIEW_CHANGED")
+        if bg_id is not None:
+            pin = (task["project_id"], task["task_id"], attempt["attempt_id"], result["result_id"],
+                   attempt["revision"], task["revision"], result["content_sha256"], native["sha256"], value["review_id"], mesh_bridge)
+            if not self._cad_background_current(pin):
+                _reject(409, "CAD_BACKGROUND_SOURCE_CHANGED")
+            specification = json.dumps({"source_sha256": native["sha256"], "box": receipt["box"], "callout": callout,
+                                        "mesh_bridge": mesh_bridge, "blend_limit": BLEND_LIMIT,
+                                        "identity": {"task_id": task["task_id"], "result_id": result["result_id"],
+                                                     "review_id": value["review_id"]}},
+                                       sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+            try:
+                job = self.cad_annotation_jobs.start(bg_id, pin, source, specification, self.unified.path.parent)
+            except ReviewJobError as exc:
+                self._reject_cad_background(exc)
+            return handler.send_json(202, job)
+        if not FREECAD_RUN_LOCK.acquire(blocking=False):
+            _reject(409,"FREECAD_BUSY")
+        try:
+            identity={"task_id":task["task_id"],"result_id":result["result_id"],"review_id":value["review_id"]}
+            if mesh_bridge:
+                if not BLENDER_RUN_LOCK.acquire(blocking=False):
+                    _reject(409,"BLENDER_BUSY")
+                try:
+                    try:
+                        data=build_step_mesh(source, {"box": receipt["box"], "source_sha256": native["sha256"],
+                            "identity": identity, "blend_limit": BLEND_LIMIT}, self.unified.path.parent)
+                        manifest={"purpose":"LOCAL_EDITABLE_MESH_ONLY"}
+                    except (freecad_adapter.FreeCADRefused,blender_adapter.BlenderRefused) as exc:
+                        _reject(422,str(exc))
+                finally:
+                    BLENDER_RUN_LOCK.release()
+            else:
+                try:
+                    data,manifest=freecad_adapter.export_review_views(source,workspace=self.unified.path.parent,
+                        source_digest=native["sha256"],expected=receipt["box"],receipt_identity=identity)
+                except freecad_adapter.FreeCADRefused as exc:
+                    _reject(422,str(exc))
+            if callout:
+                if not INKSCAPE_RUN_LOCK.acquire(blocking=False):
+                    _reject(409,"INKSCAPE_BUSY")
+                try:
+                    with zipfile.ZipFile(io.BytesIO(data)) as z:
+                        original_svg=z.read("orthographic-review.svg")
+                    annotated, note=inkscape_adapter.annotate_cad_review(
+                        original_svg,manifest,callout,workspace=self.unified.path.parent)
+                    manifest["annotation"]=note
+                    data=freecad_adapter.review_package_zip(source,original_svg,manifest,annotated)
+                except inkscape_adapter.InkscapeRefused as exc:
+                    _reject(422,str(exc))
+                finally:
+                    INKSCAPE_RUN_LOCK.release()
+            if not review_current():
+                _reject(409,"FREECAD_REVIEW_PACKAGE_REVIEW_CHANGED")
+            return handler.send_json(200,{"export":{"format":"zip", "source_sha256":native["sha256"],
+                    "review_id":value["review_id"],"sha256":"sha256:"+hashlib.sha256(data).hexdigest(),
+                    "byte_size":len(data),"purpose":manifest["purpose"],"annotated":callout is not None,"blender_mesh":mesh_bridge},
+                "content_base64":base64.b64encode(data).decode("ascii")})
+        finally:
+            FREECAD_RUN_LOCK.release()
+
+    @staticmethod
+    def _reject_cad_background(exc):
+        code = str(exc)
+        _reject(404 if code == "CAD_BACKGROUND_NOT_FOUND" else
+                422 if code in ("CAD_BACKGROUND_SOURCE_LIMIT",) else 409, code)
+
+    def _cad_background_current(self, pin):
+        pid, tid, aid, rid, arev, trev, result_sha, source_sha, review_id, _mesh_bridge = pin
+        task = self.unified.get_task(tid)
+        attempt = self.unified.get_attempt(aid)
+        result = self.unified.get_result(rid)
+        metadata = (result or {}).get("raw", {}).get("returnedNative") or {}
+        results = ((task or {}).get("results") or [])
+        return bool(task and attempt and result and task["kind"] == "design"
+                    and task["project_id"] == pid and task["revision"] == trev
+                    and task["current_attempt_id"] == aid and task["lifecycle"] in ("ACTIVE", "COMPLETED")
+                    and attempt["task_id"] == tid and attempt["revision"] == arev
+                    and attempt["execution_state"] == "RESULT_RECEIVED"
+                    and (attempt["pack_ref"] or {}).get("flavor") == "design_task_pack"
+                    and result["task_id"] == tid and result["attempt_id"] == aid
+                    and results and results[-1]["result_id"] == rid
+                    and result["content_sha256"] == result_sha and metadata.get("sha256") == source_sha
+                    and binding_rules.canonical_digest(result["raw"]) == result_sha
+                    and self._native_export_review(self.unified.latest_verdict(rid, "technical"), result, review_id))
+
+    def _cad_background_checked(self, result_id, job_id, identity=None):
+        try:
+            pin, job = self.cad_annotation_jobs.lookup(job_id, result_id)
+        except ReviewJobError as exc:
+            self._reject_cad_background(exc)
+        if identity is not None and identity != (pin[0], pin[1], pin[7], pin[8]):
+            _reject(404, "CAD_BACKGROUND_NOT_FOUND")
+        if not self._cad_background_current(pin):
+            self.cad_annotation_jobs.discard(job_id, pin)
+            _reject(409, "CAD_BACKGROUND_SOURCE_CHANGED")
+        return pin, job
+
+    def _v1_cad_background_status(self, handler, match):
+        handler.guard()
+        _, job = self._cad_background_checked(match[1], match[2])
+        return handler.send_json(200, job)
+
+    def _cad_background_identity(self, handler):
+        values = handler.body(fields={"project_id", "task_id", "source_sha256", "review_id"}, limit=1536)
+        return tuple(values[k] for k in ("project_id", "task_id", "source_sha256", "review_id"))
+
+    def _v1_cad_background_claim(self, handler, match):
+        handler.guard()
+        pin, _ = self._cad_background_checked(match[1], match[2], self._cad_background_identity(handler))
+        # Check actual original bytes again before returning a computed but still unclaimed package.
+        result = self.unified.get_result(pin[3])
+        try:
+            original, _ = self._read_native_original(result)
+        except RequestError:
+            self.cad_annotation_jobs.discard(match[2], pin)
+            _reject(409, "CAD_BACKGROUND_SOURCE_CHANGED")
+        if original["sha256"] != pin[7]:
+            self.cad_annotation_jobs.discard(match[2], pin)
+            _reject(409, "CAD_BACKGROUND_SOURCE_CHANGED")
+        try:
+            data, digest = self.cad_annotation_jobs.claim(match[2], pin)
+        except ReviewJobError as exc:
+            self._reject_cad_background(exc)
+        handler.send_json(200, {"export": {"format": "zip", "source_sha256": pin[7], "review_id": pin[8],
+                                            "sha256": digest, "byte_size": len(data), "annotated": not pin[9],
+                                            "blender_mesh": pin[9], "purpose": ("LOCAL_EDITABLE_MESH_ONLY" if pin[9]
+                                                else "VISIBLE_GEOMETRY_REVIEW_ONLY")},
+                                "content_base64": base64.b64encode(data).decode("ascii")})
+        self.cad_annotation_jobs.served(match[2], pin)
+
+    def _v1_cad_background_discard(self, handler, match):
+        handler.guard()
+        identity = self._cad_background_identity(handler)
+        try:
+            pin, _ = self.cad_annotation_jobs.lookup(match[2], match[1])
+        except ReviewJobError as exc:
+            self._reject_cad_background(exc)
+        if identity != (pin[0], pin[1], pin[7], pin[8]):
+            _reject(404, "CAD_BACKGROUND_NOT_FOUND")
+        self.cad_annotation_jobs.discard(match[2], pin)
+        return handler.send_json(200, {"job_id": match[2], "state": "DISCARDED"})
+
+    def _v1_export_step(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"source_sha256"}, limit=1024)
+        result = self.unified.get_result(match[1])
+        if result is None:
+            _reject(404, "RESULT_NOT_FOUND")
+        receipt = result["raw"].get("controlReceipt") or {}
+        if receipt.get("host") != "FreeCAD" or not receipt.get("box"):
+            _reject(422, "RESULT_STEP_REQUIRES_FREECAD")
+        native, source = self._read_native_original(result)
+        source_sha = native["sha256"]
+        if not native["filename"].endswith(".FCStd") or receipt.get("result_sha256") != source_sha:
+            _reject(422, "RESULT_STEP_NATIVE_MISMATCH")
+        if value["source_sha256"] != source_sha:
+            _reject(409, "RESULT_STEP_SOURCE_CHANGED")
+        if not FREECAD_RUN_LOCK.acquire(blocking=False):
+            _reject(409, "FREECAD_BUSY")
+        try:
+            row = self.unified.read_design_step_export(result["result_id"])
+            if row is None:
+                try:
+                    data = freecad_adapter.export_step(source, workspace=self.unified.path.parent,
+                                                      source_digest=source_sha, expected=receipt["box"])
+                except freecad_adapter.FreeCADRefused as exc:
+                    _reject(422, str(exc))
+                digest = "sha256:" + hashlib.sha256(data).hexdigest()
+                self.unified.save_design_step_export(result["result_id"], source_sha, digest, data)
+                status = 201
+            else:
+                bound, digest, data = row
+                if bound != source_sha or digest != "sha256:" + hashlib.sha256(data).hexdigest():
+                    _reject(422, "RESULT_STEP_READBACK_MISMATCH")
+                status = 200
+            return handler.send_json(status, {
+                "export": {"format": "step", "source_sha256": source_sha, "byte_size": len(data), "sha256": digest},
+                "content_base64": base64.b64encode(data).decode("ascii"),
+            })
+        finally:
+            FREECAD_RUN_LOCK.release()
+
+    def _inkscape_export_scope(self, result, task_id, source_sha256, *, prefix="INKSCAPE_PDF"):
+        if result["task_id"] != task_id:
+            _reject(409, prefix+"_TASK_MISMATCH")
+        task = self._task_or_404(task_id)
+        attempt = self._attempt_or_404(result["attempt_id"])
+        pack = attempt.get("pack_ref") or {}
+        receipt = result["raw"].get("controlReceipt") or {}
+        if (task["kind"] != "design" or attempt["task_id"] != task_id
+                or pack.get("flavor") != "design_task_pack" or receipt.get("host") != "Inkscape"):
+            _reject(422, prefix+"_REQUIRES_REVIEWED_SVG")
+        native, source = self._read_native_original(result)
+        if (not native["filename"].endswith(".svg") or receipt.get("result_sha256") != native["sha256"]
+                or receipt.get("binding_sha256") != attempt["binding_sha256"]
+                or result["binding"].get("binding_sha256") != attempt["binding_sha256"]
+                or binding_rules.canonical_digest(result["raw"]) != result["content_sha256"]):
+            _reject(422, prefix+"_NATIVE_MISMATCH")
+        if native["sha256"] != source_sha256:
+            _reject(409, prefix+"_SOURCE_MISMATCH")
+        return receipt, source
+
+    @staticmethod
+    def _native_export_review(review, result, review_id):
+        return bool(review and review["verification_id"] == review_id and review["axis"] == "technical"
+                    and review["result_id"] == result["result_id"] and review["outcome"] == "PASS"
+                    and review["current_validity"] == "CURRENT"
+                    and review["subject_fingerprint"] == result["content_sha256"]
+                    and review["checks"].get("native_original_matches_readback") is True)
+
+    def _read_inkscape_pdf(self, result, source_sha256, receipt):
+        row = self.unified.read_design_inkscape_pdf(result["result_id"])
+        if row is None:
+            return None
+        source, review_id, digest, data = row
+        review = self.unified.get_verification(review_id)
+        if (source != source_sha256 or digest != "sha256:" + hashlib.sha256(data).hexdigest()
+                or not self._native_export_review(review, result, review_id)):
+            _reject(422, "INKSCAPE_PDF_CACHE_MISMATCH")
+        try:
+            inkscape_adapter.check_vector_pdf(data, receipt["dimensions_mm"])
+        except inkscape_adapter.InkscapeRefused:
+            _reject(422, "INKSCAPE_PDF_CACHE_MISMATCH")
+        return {"export":{"format":"pdf", "version":"1.4", "purpose":"LOCAL_VECTOR_REVIEW_ONLY",
+                          "source_sha256":source, "review_id":review_id, "sha256":digest,
+                          "dimensions_mm":receipt["dimensions_mm"], "byte_size":len(data)},
+                "content_base64":base64.b64encode(data).decode("ascii")}
+
+    def _v1_inkscape_render_diff(self, handler, match):
+        handler.guard()
+        value=handler.body(fields={"task_id","source_sha256","candidate_sha256","source_review_id"},limit=2048)
+        candidate=self.unified.get_result(match[1])
+        if not candidate:
+            _reject(404,"RESULT_NOT_FOUND")
+        candidate_receipt,candidate_bytes=self._inkscape_export_scope(
+            candidate,value["task_id"],value["candidate_sha256"],prefix="INKSCAPE_DIFF")
+        parent_id=candidate_receipt.get("source_result_id")
+        review_id=candidate_receipt.get("source_review_id")
+        review=self.unified.get_verification(review_id) if review_id else None
+        parent=self.unified.get_result(parent_id) if parent_id else None
+        attempt=self._attempt_or_404(candidate["attempt_id"])
+        if (not parent or parent_id==candidate["result_id"] or parent["task_id"]!=candidate["task_id"]
+                or parent["attempt_id"]==candidate["attempt_id"] or not review
+                or review_id!=value["source_review_id"] or review_id!=attempt["base_fingerprint"]
+                or review["result_id"]!=parent_id or review["axis"]!="professional" or review["outcome"]!="PENDING"
+                or (review.get("checks") or {}).get("revision_requested") is not True
+                or review["subject_fingerprint"]!=parent["content_sha256"]
+                or candidate_receipt.get("source_sha256")!=value["source_sha256"]):
+            _reject(409,"INKSCAPE_DIFF_REVISION_BINDING_MISMATCH")
+        source_receipt,source_bytes=self._inkscape_export_scope(parent,value["task_id"],value["source_sha256"],
+                                                                 prefix="INKSCAPE_DIFF")
+        if not INKSCAPE_RUN_LOCK.acquire(blocking=False):
+            _reject(409,"INKSCAPE_BUSY")
+        try:
+            try:
+                png,info=inkscape_adapter.render_revision_diff(source_bytes,candidate_bytes,source_receipt,
+                    candidate_receipt,workspace=self.unified.path.parent)
+            except inkscape_adapter.InkscapeRefused as exc:
+                _reject(422,str(exc))
+            return handler.send_json(200,{"comparison":{**info,"source_result_id":parent_id,"source_review_id":review_id},
+                "overlay_png_base64":base64.b64encode(png).decode("ascii")})
+        finally:
+            INKSCAPE_RUN_LOCK.release()
+
+    def _v1_export_inkscape_title(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"task_id", "source_sha256", "review_id"}, limit=1024)
+        result = self.unified.get_result(match[1])
+        if result is None:
+            _reject(404, "RESULT_NOT_FOUND")
+        receipt, source = self._inkscape_export_scope(
+            result, value["task_id"], value["source_sha256"], prefix="INKSCAPE_TITLE_ASSET")
+        def review_current():
+            return self._native_export_review(
+                self.unified.latest_verdict(result["result_id"], "technical"), result, value["review_id"])
+        if not review_current():
+            _reject(409, "INKSCAPE_TITLE_ASSET_REVIEW_CHANGED")
+        if not INKSCAPE_RUN_LOCK.acquire(blocking=False):
+            _reject(409, "INKSCAPE_BUSY")
+        try:
+            try:
+                data, dimensions = inkscape_adapter.export_editable_title(source, receipt, workspace=self.unified.path.parent)
+            except inkscape_adapter.InkscapeRefused as exc:
+                _reject(422, str(exc))
+            if not review_current():
+                _reject(409, "INKSCAPE_TITLE_ASSET_REVIEW_CHANGED")
+            return handler.send_json(200, {
+                "export": {"format":"svg", "purpose":"LOCAL_EDITABLE_TITLE_ASSET", "target_id":"awl-title",
+                           "source_sha256":value["source_sha256"], "review_id":value["review_id"],
+                           "dimensions_mm":dimensions, "sha256":"sha256:"+hashlib.sha256(data).hexdigest(),
+                           "byte_size":len(data)},
+                "content_base64":base64.b64encode(data).decode("ascii")})
+        finally:
+            INKSCAPE_RUN_LOCK.release()
+
+    def _make_cad_front_review(self,handler,result,target,receipt,review_id,placement,*,trim=False):
+        if (not isinstance(placement,dict) or set(placement)!={"donor_id","donor_sha256","donor_review_id","xy_mm"}
+                or not isinstance(placement["donor_id"],str) or not re.fullmatch(RESULT_ID_PATTERN,placement["donor_id"])
+                or not isinstance(placement["xy_mm"],list) or len(placement["xy_mm"])!=2
+                or any(type(n) not in (int,float) or not 0<=n<=100000 for n in placement["xy_mm"])):
+            _reject(422,"INKSCAPE_FRONT_FIELDS_INVALID")
+        donor_id=placement["donor_id"]
+        donor=self.unified.get_result(donor_id)
+        if not donor or donor["task_id"]!=result["task_id"] or donor_id==result["result_id"]:
+            _reject(409,"INKSCAPE_FRONT_DONOR_SCOPE_MISMATCH")
+        attempt=self._attempt_or_404(donor["attempt_id"])
+        control=donor["raw"].get("controlReceipt") or {}
+        if control.get("host")!="FreeCAD" or not control.get("box"):
+            _reject(422,"INKSCAPE_FRONT_REQUIRES_FREECAD")
+        native,source=self._read_native_original(donor)
+        if (not native["filename"].endswith(".FCStd") or control.get("result_sha256")!=native["sha256"]
+                or control.get("binding_sha256")!=attempt["binding_sha256"]
+                or donor["binding"].get("binding_sha256")!=attempt["binding_sha256"]
+                or binding_rules.canonical_digest(donor["raw"])!=donor["content_sha256"]):
+            _reject(422,"INKSCAPE_FRONT_DONOR_NATIVE_MISMATCH")
+        if native["sha256"]!=placement["donor_sha256"]:
+            _reject(409,"INKSCAPE_FRONT_DONOR_SHA_MISMATCH")
+        donor_review=placement["donor_review_id"]
+        def verified():
+            return all(self._native_export_review(self.unified.latest_verdict(item["result_id"],"technical"),item,vid)
+                       for item,vid in ((result,review_id),(donor,donor_review)))
+        if not verified():
+            _reject(409,"INKSCAPE_FRONT_REVIEW_CHANGED")
+        task=self._task_or_404(result["task_id"])
+        layout_attempt=self._attempt_or_404(result["attempt_id"])
+        def combined_scope():
+            fresh=self.unified.get_task(task["task_id"])
+            latest=(fresh or {}).get("results") or []
+            active=self.unified.get_attempt(layout_attempt["attempt_id"])
+            old=self.unified.get_attempt(attempt["attempt_id"])
+            return bool(fresh and fresh["project_id"]==task["project_id"] and fresh["lifecycle"]=="ACTIVE"
+                        and fresh["revision"]==task["revision"] and fresh["current_attempt_id"]==layout_attempt["attempt_id"]
+                        and active and active["revision"]==layout_attempt["revision"]
+                        and active["execution_state"]=="RESULT_RECEIVED" and old and old["revision"]==attempt["revision"]
+                        and latest and latest[-1]["result_id"]==result["result_id"]
+                        and latest[-1]["content_sha256"]==result["content_sha256"])
+        if trim and not combined_scope():
+            _reject(409,"INKSCAPE_FRONT_TRIM_CURRENT_LAYOUT_REQUIRED")
+        identity={"task_id":result["task_id"],"layout_result_id":result["result_id"],"layout_review_id":review_id,
+                  "cad_result_id":donor_id,"cad_review_id":donor_review}
+        workspace=self.unified.path.parent
+        if not FREECAD_RUN_LOCK.acquire(blocking=False):
+            _reject(409,"FREECAD_BUSY")
+        try:
+            try:
+                blob,manifest=freecad_adapter.export_review_views(source,workspace=workspace,
+                     source_digest=native["sha256"],expected=control["box"],receipt_identity=identity)
+                with zipfile.ZipFile(io.BytesIO(blob)) as source_zip:
+                    svg=source_zip.read("orthographic-review.svg")
+            except freecad_adapter.FreeCADRefused as exc:
+                _reject(422,str(exc))
+        finally:
+            FREECAD_RUN_LOCK.release()
+        if not INKSCAPE_RUN_LOCK.acquire(blocking=False):
+            _reject(409,"INKSCAPE_BUSY")
+        try:
+            try:
+                payload,record=inkscape_adapter.front_elevation_review(
+                    target,receipt,svg,manifest,placement["xy_mm"],identity,workspace=workspace,trim_proof=trim)
+            except inkscape_adapter.InkscapeRefused as exc:
+                _reject(422,str(exc))
+        finally:
+            INKSCAPE_RUN_LOCK.release()
+        if not verified():
+            _reject(409,"INKSCAPE_FRONT_REVIEW_CHANGED")
+        if trim:
+            if not combined_scope():
+                _reject(409,"INKSCAPE_FRONT_TRIM_CURRENT_LAYOUT_REQUIRED")
+            current_result=self.unified.get_result(result["result_id"])
+            fresh_donor=self.unified.get_result(donor_id)
+            if not current_result or not fresh_donor or fresh_donor["task_id"]!=task["task_id"]:
+                _reject(409,"INKSCAPE_FRONT_REVIEW_CHANGED")
+            _,target_readback=self._inkscape_export_scope(current_result,task["task_id"],receipt["result_sha256"])
+            unchanged,cad_readback=self._read_native_original(fresh_donor)
+            if (target_readback!=target or cad_readback!=source or unchanged["sha256"]!=native["sha256"]
+                    or binding_rules.canonical_digest(fresh_donor["raw"])!=donor["content_sha256"] or not verified()):
+                _reject(409,"INKSCAPE_FRONT_REVIEW_CHANGED")
+        return handler.send_json(200,{"export":{"format":"zip","purpose":record["purpose"],"binding":identity,
+            "layout_sha256":record["layout_sha256"],"cad_native_sha256":record["cad_native_sha256"],
+            "sha256":"sha256:"+hashlib.sha256(payload).hexdigest(),"byte_size":len(payload)},
+            "content_base64":base64.b64encode(payload).decode("ascii")})
+
+    def _v1_export_inkscape_pdf(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"task_id", "source_sha256", "review_id"}, optional={"trim_proof","cad_front"}, limit=2048)
+        trim=value.get("trim_proof",False)
+        if type(trim) is not bool:
+            _reject(422, "INKSCAPE_TRIM_MODE_INVALID")
+        result = self.unified.get_result(match[1])
+        if result is None:
+            _reject(404, "RESULT_NOT_FOUND")
+        receipt, source = self._inkscape_export_scope(result, value["task_id"], value["source_sha256"])
+        review_id = value["review_id"]
+        review = self.unified.latest_verdict(result["result_id"], "technical")
+        if not self._native_export_review(review, result, review_id):
+            _reject(409, "INKSCAPE_PDF_REVIEW_CHANGED")
+        if "cad_front" in value:
+            return self._make_cad_front_review(handler,result,source,receipt,review_id,value["cad_front"],trim=trim)
+        if not INKSCAPE_RUN_LOCK.acquire(blocking=False):
+            _reject(409, "INKSCAPE_BUSY")
+        try:
+            if trim:
+                identity={"task_id":result["task_id"],"result_id":result["result_id"],"review_id":review_id}
+                try:
+                    data,manifest=inkscape_adapter.export_trim_proof(source,receipt,identity,workspace=self.unified.path.parent)
+                except inkscape_adapter.InkscapeRefused as exc:
+                    _reject(422,str(exc))
+                if not self._native_export_review(self.unified.latest_verdict(result["result_id"],"technical"),result,review_id):
+                    _reject(409,"INKSCAPE_PDF_REVIEW_CHANGED")
+                return handler.send_json(200,{"export":{"format":"zip","purpose":manifest["purpose"],
+                    "source_sha256":value["source_sha256"],"review_id":review_id,"byte_size":len(data),
+                    "sha256":"sha256:"+hashlib.sha256(data).hexdigest()},
+                    "content_base64":base64.b64encode(data).decode("ascii")})
+            export = self._read_inkscape_pdf(result, value["source_sha256"], receipt)
+            if export is not None:
+                return handler.send_json(200, export)
+            try:
+                data = inkscape_adapter.export_vector_pdf(source, receipt, workspace=self.unified.path.parent)
+                stored = self.unified.save_design_inkscape_pdf(result["result_id"],
+                    value["source_sha256"], review_id, "sha256:" + hashlib.sha256(data).hexdigest(), data)
+            except inkscape_adapter.InkscapeRefused as exc:
+                _reject(422, str(exc))
+            except StoreError as exc:
+                _reject(409, str(exc))
+            return handler.send_json(201 if stored else 200,
+                                     self._read_inkscape_pdf(result, value["source_sha256"], receipt))
+        finally:
+            INKSCAPE_RUN_LOCK.release()
+
     def _v1_get_result(self, handler, match):
         handler.guard()
         result = self.unified.get_result(match[1])
@@ -1283,6 +2890,42 @@ class V1API:
             _reject(404, "RESULT_NOT_FOUND")
         query = _query_pairs(handler)
         if query:
+            if query and query[0] == ("view", "cad-svg-v1"):
+                receipt = result["raw"].get("controlReceipt") or {}
+                if receipt.get("host") != "FreeCAD":
+                    _reject(422, "RESULT_CAD_SVG_REQUIRES_FREECAD")
+                record, _ = self._read_native_original(result)
+                if query != [("view", "cad-svg-v1"), ("source_sha256", record["sha256"])]:
+                    _reject(409, "RESULT_CAD_SVG_SOURCE_CHANGED")
+                if receipt.get("result_sha256") != record["sha256"] or not record["filename"].endswith(".FCStd"):
+                    _reject(422, "RESULT_CAD_SVG_NATIVE_MISMATCH")
+                try:
+                    svg = freecad_svg.project_top_view(receipt)
+                except ValueError:
+                    _reject(422, "RESULT_CAD_SVG_GEOMETRY_UNSUPPORTED")
+                return handler.send_json(200, {
+                    "export": {"format": "svg", "projection": "cad-svg-v1", "source_sha256": record["sha256"],
+                               "sha256": "sha256:" + hashlib.sha256(svg).hexdigest(), "byte_size": len(svg)},
+                    "content_base64": base64.b64encode(svg).decode("ascii"),
+                })
+            if query[0] == ("view", "inkscape-pdf-v1"):
+                if len(query)!=3 or query[1][0]!="task_id" or query[2][0]!="source_sha256":
+                    _reject(400, "INKSCAPE_PDF_SCOPE_REQUIRED")
+                task_id, source_hash = query[1][1], query[2][1]
+                receipt, _ = self._inkscape_export_scope(result, task_id, source_hash)
+                export = self._read_inkscape_pdf(result, source_hash, receipt)
+                if export is None:
+                    _reject(404, "INKSCAPE_PDF_ABSENT")
+                return handler.send_json(200, export)
+            if query == [("view", "glb")]:
+                record, _ = self._read_native_original(result)
+                export = self._read_glb_export(result["result_id"], record["sha256"])
+                if export is None:
+                    _reject(404, "RESULT_GLB_ABSENT")
+                return handler.send_json(200, export)
+            if query == [("view", "native")]:
+                record, data = self._read_native_original(result)
+                return handler.send_json(200, {"native": record, "content_base64": base64.b64encode(data).decode("ascii")})
             if query != [("view", "original")]:
                 _reject(400, "RESULT_VIEW_UNKNOWN")
             attempt = self._attempt_or_404(result["attempt_id"])
@@ -1292,19 +2935,145 @@ class V1API:
             return handler.send_json(200, {"asset": record, "content_base64": base64.b64encode(data).decode("ascii")})
         return handler.send_json(200, result)
 
+    def _ordinary_byte_check(self, handler, result, attempt, value):
+        if set(value) != {"axis", "subject_sha256", "evidence_index", "sample_base64"}:
+            _reject(422, "ORDINARY_BYTE_FIELDS_INVALID")
+        digest = binding_rules.canonical_digest(result["raw"])
+        brief = self._read_ordinary_brief(attempt)
+        if (digest != result["content_sha256"] or value["subject_sha256"] != digest
+                or result["raw"].get("attempt_id") != attempt["attempt_id"]
+                or result["raw"].get("binding_sha256") != brief["binding_sha256"]):
+            _reject(409, "ORDINARY_BYTE_SUBJECT_CHANGED")
+        index = value["evidence_index"]
+        rows = result["raw"].get("evidence")
+        if type(index) is not int or not isinstance(rows, list) or not 0 <= index < len(rows):
+            _reject(422, "ORDINARY_BYTE_ROW_INVALID")
+        row = rows[index]
+        if row.get("role") not in ("historical_declared", "current_rerun"):
+            _reject(422, "ORDINARY_BYTE_ROLE_NOT_CHECKABLE")
+        encoded = value.get("sample_base64")
+        limit = 1024 * 1024
+        if not isinstance(encoded, str) or len(encoded) > ((limit + 2) // 3) * 4:
+            _reject(422, "ORDINARY_BYTE_SAMPLE_INVALID")
+        try:
+            sample = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            _reject(422, "ORDINARY_BYTE_SAMPLE_INVALID")
+        if len(sample) > limit:
+            _reject(422, "ORDINARY_BYTE_SAMPLE_INVALID")
+        actual = hashlib.sha256(sample).hexdigest()
+        matched = actual == row["sha256"]
+        checks = {"ordinary_byte_match": matched, "evidence_index": index,
+                  "declared_sha256": row["sha256"], "observed_sha256": actual, "byte_size": len(sample),
+                  "source_identity_verified": False}
+        # BLOCKED is intentional even on a match: bytes alone don't verify the producing event.
+        record = self.unified.record_verification(result_id=result["result_id"], axis="technical",
+            outcome="BLOCKED", subject_fingerprint=digest, checks=checks, data_origin=result["data_origin"],
+            detail="所选文件摘要与声明一致；仅核对字节，不核证来源。" if matched else
+                   "所选文件摘要与声明不一致；未核证来源。")
+        return handler.send_json(201, record)
+
+    def _v1_ordinary_disposition(self, handler, match):
+        handler.guard()
+        v = handler.body(fields={"subject_sha256", "expected_task_revision", "decision", "reason",
+                                 "expected_last_verification_id"}, limit=8192)
+        last_id = v["expected_last_verification_id"]
+        digest, revision, decision, reason = (v[k] for k in ("subject_sha256", "expected_task_revision", "decision", "reason"))
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or type(revision) is not int or revision < 1
+                or (last_id is not None and (not isinstance(last_id, str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", last_id)))
+                or decision not in ("STOP_WITHOUT_ACCEPTANCE", "RESUME_FOLLOW_UP")
+                or not isinstance(reason, str) or not 0 < len(reason.strip()) <= 1200
+                or not reason.strip().isprintable()):
+            _reject(422, "ORDINARY_DISPOSITION_FIELDS_INVALID")
+        try:
+            note, created = self.unified.record_ordinary_disposition(result_id=match[1], subject_sha256=digest,
+                expected_revision=revision, decision=decision, reason=reason.strip(), expected_last_verification_id=last_id)
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201 if created else 200, {"record": note,
+            "note": "仅登记本机跟进决定，不认证身份，不构成工程通过。"})
+
+    def _v1_open_ordinary_rework(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"subject_sha256", "reason", "expected_task_revision",
+                                     "expected_attempt_revision", "expected_last_verification_id"}, limit=8192)
+        digest, reason = value["subject_sha256"], value["reason"]
+        tr, ar, last_id = (value["expected_task_revision"], value["expected_attempt_revision"],
+                           value["expected_last_verification_id"])
+        if (type(tr) is not int or tr < 1 or type(ar) is not int or ar < 1
+                or (last_id is not None and (not isinstance(last_id, str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", last_id)))
+                or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or not isinstance(reason, str) or not 0 < len(reason.strip()) <= 1200
+                or not reason.strip().isprintable()):
+            _reject(422, "ORDINARY_REWORK_FIELDS_INVALID")
+        try:
+            attempt, created = self.unified.create_ordinary_rework(result_id=match[1],
+                subject_sha256=digest, reason=reason.strip(), candidate_version=self.candidate()["digest"],
+                expected_task_revision=tr, expected_attempt_revision=ar, expected_last_verification_id=last_id)
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        return handler.send_json(201 if created else 200, {"attempt": attempt,
+            "note": "新轮次待准备交接，未发送、未执行、未验收。"})
+
+    def _ordinary_source_review(self, handler, result, value):
+        if set(value) != {"axis", "subject_sha256", "evidence_index", "decision",
+                          "reviewer", "statement", "byte_check_id", "expected_prior_review_id"}:
+            _reject(422, "ORDINARY_SOURCE_FIELDS_INVALID")
+        reviewer, statement = value["reviewer"], value["statement"]
+        digest, byte_id = value["subject_sha256"], value["byte_check_id"]
+        prior_id = value["expected_prior_review_id"]
+        if (not isinstance(reviewer, str) or not 0 < len(reviewer.strip()) <= 120
+                or not reviewer.strip().isprintable()
+                or not isinstance(statement, str) or not 0 < len(statement.strip()) <= 1200
+                or not statement.strip().isprintable()
+                or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or (byte_id is not None and (not isinstance(byte_id, str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", byte_id)))
+                or (prior_id is not None and (not isinstance(prior_id, str)
+                    or not re.fullmatch(r"[a-f0-9]{32}", prior_id)))):
+            _reject(422, "ORDINARY_SOURCE_FIELDS_INVALID")
+        try:
+            record = self.unified.record_ordinary_source_review(
+                result_id=result["result_id"], subject_sha256=digest, index=value["evidence_index"],
+                decision=value["decision"], reviewer=reviewer.strip(), statement=statement.strip(),
+                byte_check_id=byte_id, expected_prior_review_id=prior_id)
+        except StoreError as exc:
+            code = str(exc).split(" ")[0]
+            _reject(422 if code in ("ORDINARY_SOURCE_ROW_INVALID", "ORDINARY_SOURCE_DECISION_INVALID")
+                    else 409, code)
+        return handler.send_json(201, record)
+
     def _v1_verify_result(self, handler, match):
         handler.guard()
         result = self.unified.get_result(match[1])
         if result is None:
             _reject(404, "RESULT_NOT_FOUND")
-        value = handler.body(fields={"axis"},
-                             optional={"professional_verdict", "verifier_ref", "approval_ref",
-                                       "statement"},
-                             limit=16384)
-        axis = _require(value, "axis", "AXIS_REQUIRED")
         attempt = self.unified.get_attempt(result["attempt_id"])
+        ordinary = (attempt.get("pack_ref") or {}).get("flavor") == "ordinary_work_brief"
+        optional = {"professional_verdict", "verifier_ref", "approval_ref", "statement"}
+        if ordinary:
+            optional.update({"subject_sha256", "evidence_index", "sample_base64",
+                             "decision", "reviewer", "byte_check_id", "expected_prior_review_id"})
+        value = handler.body(fields={"axis"}, optional=optional,
+                             limit=1408000 if ordinary else 16384)
+        axis = _require(value, "axis", "AXIS_REQUIRED")
         task = self.unified.get_task(result["task_id"])
+        if ordinary:
+            if axis == "ordinary_bytes":
+                if task["lifecycle"] == "ARCHIVED":
+                    _reject(409, "ORDINARY_DISPOSITION_REOPEN_REQUIRED")
+                return self._ordinary_byte_check(handler, result, attempt, value)
+            if axis == "ordinary_source_review":
+                return self._ordinary_source_review(handler, result, value)
+            _reject(409, "ORDINARY_RECEIPT_VERIFICATION_NOT_SUPPORTED")
         if axis == "technical":
+            if task["kind"] in ("work", "repair") and task["current_attempt_id"] != attempt["attempt_id"]:
+                current = self.unified.get_attempt(task["current_attempt_id"])
+                if current and current["idempotency_key"].startswith("work-rework:"):
+                    _reject(409, "WORK_REWORK_HISTORICAL_RESULT")
             fields = self._technical_fields(result, attempt, task)
             outcome = fields["outcome"]
             if task["kind"] == "work" and attempt["pack_plan_id"]:
@@ -1473,6 +3242,16 @@ class V1API:
             return self._design_technical(result, attempt, task, pack_ref)
         return ("BLOCKED", "无可执行技术规则", [], {"rule_present": False}, "UNVERIFIABLE")
 
+    def _read_native_original(self, result):
+        record = result["raw"].get("returnedNative")
+        if not isinstance(record, dict):
+            _reject(404, "RESULT_NATIVE_ABSENT")
+        data = self.unified.read_design_native_original(result["result_id"])
+        if (data is None or len(data) != record.get("byte_size")
+                or "sha256:" + hashlib.sha256(data).hexdigest() != record.get("sha256")):
+            _reject(422, "RESULT_NATIVE_READBACK_MISMATCH")
+        return record, data
+
     def _read_returned_asset(self, document, pack_ref):
         asset = document.get("returnedAsset")
         if not isinstance(asset, dict) or not all(isinstance(asset.get(key), str) and asset[key]
@@ -1535,6 +3314,14 @@ class V1API:
                 return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
             checks["returned_asset_matches_readback"] = True
             evidence.append(result["raw"]["returnedAsset"]["sha256"])
+        if "returnedNative" in result["raw"]:
+            try:
+                native, _ = self._read_native_original(result)
+            except RequestError as exc:
+                checks["native_original_matches_readback"] = False
+                return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
+            checks["native_original_matches_readback"] = True
+            evidence.append(native["sha256"])
         validity = binding_rules.current_validity(
             pinned_matches=matches and binding_matches,
             superseded=not readback.get("is_latest"),

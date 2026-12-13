@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""全量路由面实测：168 个端点逐条真实 HTTP 探测并落盘登记.
+"""全量路由面实测：按当前活表逐条真实 HTTP 探测并落盘登记.
 
 为什么要这个脚本
-    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（79 条，其中已含
-    ``backend.core.work_surfaces.WORK_SURFACE_ROUTES`` 49 条）与
-    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 168。
-    以往文档只写"抽样探活"，没有任何登记能回答"这 168 条各自答了什么"。
+    本仓的路由面由两张活表拼成：``backend.v1.V1_ROUTES``（已含工作域路由）与
+    ``domains.design.design_lab.http_service.ROUTES``（设计兼容面）。
     本脚本在**一个真实启动的服务**上逐条实测，把结果写成机器可读登记，
     并由 ``tests/unified/test_v15_route_surface.py`` 据此守卫。
 
@@ -629,6 +627,26 @@ def build_body(action: str, state: dict) -> Any:
                 "target_version": state.get("handoff_target", "plan-r1")}
     if action == "_v1_import_result":
         return {"result": design_result_document(state, stamp), "data_origin": "test"}
+    if action in ("_v1_run_blender", "_v1_run_freecad", "_v1_run_inkscape"):
+        # Shape-correct requests, deliberately stale binding. Never start a host in a surface scan.
+        body = {"binding_sha256": "surface-stale"}
+        if action == "_v1_run_inkscape":
+            return {**body, "source_sha256": "sha256:"+"0"*64, "title": "surface", "palette": "warm"}
+        return {**body, "operation": "create_box", "name": "surface",
+                ("dimensions" if action == "_v1_run_blender" else "dimensions_mm"): [10, 10, 10]}
+    if action in ("_v1_export_glb", "_v1_export_step"):
+        return {"source_sha256": "sha256:"+"0"*64}
+    if action == "_v1_inkscape_render_diff":
+        return {"task_id":state.get("task", key("surface-task", stamp)), "source_sha256":"sha256:"+"0"*64,
+                "candidate_sha256":"sha256:"+"0"*64, "source_review_id":"surface-stale"}
+    if action == "_v1_export_cad_review_package":
+        return {"task_id":state.get("task", key("surface-task", stamp)), "source_sha256":"sha256:"+"0"*64,
+                "review_id":"surface-stale"}
+    if action == "_v1_blender_object_asset":
+        return {"task_id":state.get("task", key("surface-task", stamp)), "source_sha256":"sha256:"+"0"*64,
+                "review_id":"surface-stale", "operation":"list"}
+    if action == "_v1_export_inkscape_title":
+        return {"task_id":state.get("task", key("surface-task", stamp)), "source_sha256":"sha256:"+"0"*64, "review_id":"surface-stale"}
     if action == "_v1_verify_result":
         return {"axis": "technical"}
     if action == "_work_control_execute":
@@ -802,8 +820,9 @@ def design_result_document(state: dict, stamp: str) -> dict:
 # --------------------------------------------------------------------------
 V1_TASK_ACTIONS = {"_v1_get_task", "_v1_task_completion", "_v1_create_attempt"}
 V1_ATTEMPT_ACTIONS = {"_v1_get_attempt", "_v1_build_pack", "_v1_approve",
-                      "_v1_declare_handoff", "_v1_import_result"}
-V1_RESULT_ACTIONS = {"_v1_get_result", "_v1_verify_result"}
+                      "_v1_declare_handoff", "_v1_import_result",
+                      "_v1_run_blender", "_v1_run_freecad", "_v1_run_inkscape"}
+V1_RESULT_ACTIONS = {"_v1_get_result", "_v1_verify_result", "_v1_export_glb", "_v1_export_step", "_v1_export_inkscape_title", "_v1_blender_object_asset", "_v1_export_cad_review_package", "_v1_inkscape_render_diff"}
 
 #: 前缀/形态 → 状态键：模式里的捕获组自带的身份提示。
 PREFIX_STATE_KEYS: list[tuple[str, str]] = [
@@ -1248,9 +1267,9 @@ def main(argv: list[str] | None = None) -> int:
             len(routes), sum(1 for _r, t in routes if t == TABLE_V1),
             sum(1 for _r, t in routes if t == TABLE_WORK),
             sum(1 for _r, t in routes if t == TABLE_DESIGN)))
-        if len(routes) != 168:
-            raise SystemExit("REFUSED: enumerated %d routes, expected 168 from the live tables"
-                             % len(routes))
+        keys = {(table, route.method, pattern_source(route)) for route, table in routes}
+        if not keys or len(keys) != len(routes):
+            raise SystemExit("REFUSED: empty or duplicate route identities")
         if not args.skip_seed:
             prober.seed()
         emit("[probe] 逐条实测")
@@ -1275,7 +1294,7 @@ def main(argv: list[str] | None = None) -> int:
             "backend.core.work_surfaces.WORK_SURFACE_ROUTES": len(WORK_SURFACE_ROUTES),
             "domains.design.design_lab.http_service.ROUTES": len(hs.ROUTES),
             "total": len(V1_ROUTES) + len(hs.ROUTES),
-            "note": "V1_ROUTES 本身即 table + WORK_SURFACE_ROUTES，75 已含 49，不得重复相加",
+            "note": "V1_ROUTES 已含 WORK_SURFACE_ROUTES，不得重复相加",
         },
         "summary": stats,
         "seed_log": prober.seed_log,

@@ -193,15 +193,22 @@ class TaskQueries:
             return _envelope('task', {'task': self._task(rows[0])}, truncated=False, cursor=None,
                              states=[rows[0]['state']], count=1)
 
-    def events(self, project_id, job_id, after=0):
+    def events(self, project_id, job_id, after=0, *, attempt_id=None):
         with closing(self._connect(project_id)) as conn:
-            if not self._ready(conn) or len(self._rows(conn, project_id, job_id)) != 1:
+            current = self._rows(conn, project_id, job_id) if self._ready(conn) else []
+            if len(current) != 1:
                 raise ImageAssetError(404, 'TASK_NOT_FOUND')
+            # Binding verification and paging share the same read-only transaction.
+            # The compatibility history remains whole-job when no exact attempt is supplied.
+            if attempt_id is not None and current[0]['attempt_id'] != attempt_id:
+                raise ImageAssetError(409, 'TASK_CURRENT_ATTEMPT_CHANGED')
+            scope = ' AND e.attempt_id=?' if attempt_id is not None else ''
+            values = (job_id, after, attempt_id) if attempt_id is not None else (job_id, after)
             rows = conn.execute(
                 'SELECT e.event_no,e.attempt_id,a.attempt_no,e.from_state,e.to_state,e.at '
                 'FROM attempt_event e JOIN attempt_state a ON a.attempt_id=e.attempt_id '
-                f'WHERE a.job_id=? AND e.event_no>? ORDER BY e.event_no LIMIT {PAGE_LIMIT + 1}',
-                (job_id, after)).fetchall()
+                f'WHERE a.job_id=? AND e.event_no>?{scope} ORDER BY e.event_no LIMIT {PAGE_LIMIT + 1}',
+                values).fetchall()
         page = rows[:PAGE_LIMIT]
         return _envelope('events', {'events': [dict(row) for row in page]},
                          truncated=len(rows) > PAGE_LIMIT,

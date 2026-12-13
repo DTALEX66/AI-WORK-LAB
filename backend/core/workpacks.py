@@ -106,7 +106,7 @@ class WorkPacks:
         return self.verifier(project_id=project_id, project_root=project_root)
 
     # -- build & record --------------------------------------------------------
-    def build_and_record_pack(self, *, project_id: str, project_root: str) -> dict:
+    def build_and_record_pack(self, *, project_id: str, project_root: str, rework_scope: str = "") -> dict:
         """Build the manual pack for one project's open issues and record the draft."""
         issues, _summary, absent_reason = self.issues_now()
         if issues is None:
@@ -127,7 +127,7 @@ class WorkPacks:
         pack, reason = pack_projection.build_repair_pack(
             adapter=None, project_id=project_id, bound_rows=open_rows,
             projects=[attached],
-            registry=None, generated_at=repair_state._now_string(), manual=True)
+            registry=None, generated_at=repair_state._now_string(), manual=True, rework_scope=rework_scope)
         if pack is None:
             raise WorkPackError("WORK_PACK_NOT_BUILT " + repr(reason))
         try:
