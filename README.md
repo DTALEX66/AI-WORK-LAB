@@ -63,6 +63,8 @@ $resultId = Read-Host '结果编号'
 
 Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow-envelope`。提供已登记证据目录内的文件绝对路径 `handle` 和预期 `expectedDigest`，即可读回小于等于 64 KiB 的工作流证据封套摘要。返回的状态和等级来自封套声明，引用的产物仍需逐件核验。
 
+统一工作台的 `GET /api/work/surface-map` 会报告 Control 写入能力是否可用。保留的 `POST /api/work/control/operations` 地址目前不接受 Control 操作合同，不能通过它比较或应用配置，也不能用它创建或派发任务。独立的本机 Control 服务支持的配置比较仅给出计划，不写入文件；它与统一工作台的可用性分开判断。
+
 在工作台证据页点「读取能力探测记录」，可查看本工作区的探测结果、时间和候选版本。当前资格由能力目录结合有效期、数据来源和授权判断。
 
 ## 权威在哪里（不要在这里找状态）

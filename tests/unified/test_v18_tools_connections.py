@@ -171,6 +171,13 @@ def test_host_and_model_tools_never_inherit_a_local_probe(server):
     runtime = _tools(server)["design-lab-service"]
     assert runtime["evidence"] is not None, runtime
     assert runtime["evidence"]["candidate_digest"] == version
+    assert runtime["evidence"]["subject"] in ("local:workspace", "local:design-store")
+    status, raw = server.client.get("/api/v1/qualification-evidence")
+    assert status == 200
+    startup_record = next(row for row in raw["records"]
+                          if row["capability_id"] == runtime["bound_capability"])
+    assert startup_record["subject"] in (str(server.workspace), str(getattr(server.design_service, "db_path", "")))
+    assert startup_record["observed_at"] == runtime["evidence"]["observed_at"]
     # …and none of that reaches Photoshop/ComfyUI/the WORK executors
     for row in _connections(server).values():
         assert row["state"] == "NOT_PROBED", row
@@ -316,6 +323,13 @@ def test_can_invoke_implies_a_record_this_route_can_show(server):
         assert record["outcome"] == "VERIFIED", (row, record)
         assert _moment(record["expires_at"]) > datetime.now(timezone.utc), (row, record)
         assert row["probe"]["observed_at"] == record["observed_at"], (row, record)
+        captured = row["probe"]["subject"]
+        if record["subject"] == str(server.unified.path):
+            assert captured == "local:unified-store"
+        elif record["subject"] == str(server.work.store.path):
+            assert captured == "local:work-store"
+        else:
+            assert str(server.workspace) not in captured
         assert row["unavailable_reasons"] == [], row
         assert row["authorization"] in ("NOT_REQUIRED", "GRANTED"), row
 
@@ -345,6 +359,18 @@ def test_evidence_added_by_a_probe_reaches_every_derived_surface(server):
         assert listed and listed[-1]["connection"] == "CONNECTED", listed
         assert listed[-1]["expires_at"] == tools_row["evidence"]["expires_at"], listed
         assert listed[-1]["matches_running_candidate"] is True, listed
+        assert tools_row["evidence"]["subject"] == listed[-1]["subject"] == "v18 falsifier subject"
+
+        # Different observing machines can leave a Windows absolute path in
+        # this local ledger. The read card must not reproduce that address.
+        foreign_subject = "C:/synthetic/absolute/probe-target.txt"
+        ledger.append({**row, "subject": foreign_subject, "observed_at": "2099-02-01T00:00:00+00:00"})
+        next_read = _connections(server)["work-adapters"]
+        assert next_read["state"] == "CONNECTED"
+        assert next_read["evidence"]["subject"] == "local:other-probe-subject"
+        code, diag = server.client.get("/api/v1/qualification-evidence")
+        assert code == 200
+        assert any(item["subject"] == foreign_subject for item in diag["records"])
     finally:
         ledger.path.write_text(snapshot, encoding="utf-8", newline="\n")
     assert _connections(server)["work-adapters"]["state"] == "NOT_PROBED"

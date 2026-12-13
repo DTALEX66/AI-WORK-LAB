@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""全量路由面实测：166 个端点逐条真实 HTTP 探测并落盘登记.
+"""全量路由面实测：168 个端点逐条真实 HTTP 探测并落盘登记.
 
 为什么要这个脚本
-    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（77 条，其中已含
+    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（79 条，其中已含
     ``backend.core.work_surfaces.WORK_SURFACE_ROUTES`` 49 条）与
-    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 166。
-    以往文档只写"抽样探活"，没有任何登记能回答"这 166 条各自答了什么"。
+    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 168。
+    以往文档只写"抽样探活"，没有任何登记能回答"这 168 条各自答了什么"。
     本脚本在**一个真实启动的服务**上逐条实测，把结果写成机器可读登记，
     并由 ``tests/unified/test_v15_route_surface.py`` 据此守卫。
 
@@ -605,6 +605,8 @@ def build_body(action: str, state: dict) -> Any:
     candidate = state.get("candidate", "surface-candidate-1")
     if action == "_v1_create_project":
         return {"name": "surface-v1-project", "source": "design", "data_origin": "test"}
+    if action == "_v1_save_work_verifier":
+        return {"path": "scripts/check_project_current.py", "expected_sha256": None}
     if action == "_v1_update_design_state":
         return {"expected_revision": 0, "stage": "research", "reason": "surface probe"}
     if action == "_v1_create_task":
@@ -851,6 +853,9 @@ def make_provider(route, state: dict) -> tuple[Callable[[str, int], str | None],
     report = {"real": [], "dummy": []}
 
     def provider(gsrc: str, gno: int) -> str | None:
+        if route.action in {"_v1_work_verifier", "_v1_save_work_verifier"} and state.get("v1_work_project"):
+            report["real"].append("v1_work_project")
+            return state["v1_work_project"]
         if route.action in {"_v1_design_state", "_v1_update_design_state"} and state.get("v1_project"):
             report["real"].append("v1_project")
             return state["v1_project"]
@@ -912,6 +917,7 @@ def make_provider(route, state: dict) -> tuple[Callable[[str, int], str | None],
 HARVEST: dict[str, dict[str, list[str]]] = {
     "_create_project": {"design_project": ["project.id"]},
     "_v1_create_project": {"v1_project": ["project_id"]},
+    "_v1_create_work_project": {"v1_work_project": ["project_id"]},
     "_v1_create_task": {"task": ["task_id"]},
     "_v1_create_attempt": {"attempt": ["attempt_id"]},
     "_v1_build_pack": {"pack_plan_revision": ["attempt.pack_ref.plan_revision"],
@@ -1045,6 +1051,9 @@ class SurfaceProber:
                        build_body("_submit_native_plan", self.state))
         self.seed_step("v1_project", "_v1_create_project", "POST", "/api/v1/projects",
                        build_body("_v1_create_project", self.state))
+        self.seed_step("v1_work_project", "_v1_create_work_project", "POST", "/api/v1/projects",
+                       {"name": "surface-verifier-fixture", "source": "work", "data_origin": "test",
+                        "root_path": str(REPO)})
 
     # -- 逐路由探测 ---------------------------------------------------------
     def probe_route(self, route, table: str) -> dict[str, Any]:
@@ -1239,8 +1248,8 @@ def main(argv: list[str] | None = None) -> int:
             len(routes), sum(1 for _r, t in routes if t == TABLE_V1),
             sum(1 for _r, t in routes if t == TABLE_WORK),
             sum(1 for _r, t in routes if t == TABLE_DESIGN)))
-        if len(routes) != 166:
-            raise SystemExit("REFUSED: enumerated %d routes, expected 166 from the live tables"
+        if len(routes) != 168:
+            raise SystemExit("REFUSED: enumerated %d routes, expected 168 from the live tables"
                              % len(routes))
         if not args.skip_seed:
             prober.seed()

@@ -16,6 +16,7 @@ shapes calls between the unified attempt envelope and that machinery:
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -51,6 +52,59 @@ class WorkPacks:
         """(issues, summary, absent_reason) straight from the migrated projection."""
         return load_issues(self.store)
 
+    # -- owner-selected local verification entry -------------------------------
+    @staticmethod
+    def _root_binding(root: Path) -> str:
+        return hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()
+
+    def verifier(self, *, project_id: str, project_root: str) -> dict:
+        root = Path(project_root)
+        definition = self.store.get_project_definition(project_id) or {}
+        configured = definition.get("owner_verification")
+        if configured is None:
+            return {"state": "UNSET", "entry": None}
+        entry = configured.get("entry") if isinstance(configured, dict) else None
+        if not isinstance(entry, dict):
+            return {"state": "STALE", "entry": None, "stale_reason": "VERIFIER_SETTING_INVALID"}
+
+        def stale(reason: str) -> dict:
+            return {"state": "STALE", "entry": entry, "stale_reason": reason}
+
+        try:
+            if not root.is_dir():
+                return stale("PROJECT_ROOT_UNAVAILABLE")
+            if configured.get("root_binding") != self._root_binding(root):
+                return stale("PROJECT_ROOT_CHANGED")
+        except (OSError, ValueError, RuntimeError):
+            return stale("PROJECT_ROOT_UNAVAILABLE")
+        try:
+            current = pack_projection.inspect_project_verifier(root, entry.get("path"))
+        except ValueError:
+            return stale("VERIFIER_FILE_UNAVAILABLE")
+        if current != entry:
+            return stale("VERIFIER_CONTENT_CHANGED")
+        return {"state": "REGISTERED", "entry": entry}
+
+    def save_verifier(self, *, project_id: str, project_root: str, project_name: str,
+                      path: str | None, expected_sha256: str | None) -> dict:
+        root = Path(project_root)
+        if path is not None:
+            entry = pack_projection.inspect_project_verifier(root, path)
+            if expected_sha256 is None:
+                return {"state": "PREVIEW", "entry": entry}
+            if expected_sha256 != entry["sha256"]:
+                raise WorkPackError("WORK_VERIFIER_CHANGED")
+        elif expected_sha256 is not None:
+            raise WorkPackError("WORK_VERIFIER_PATH_INVALID")
+        definition = self.store.get_project_definition(project_id) or {
+            "project_id": project_id, "display_name": project_name}
+        if path is None:
+            definition.pop("owner_verification", None)
+        else:
+            definition["owner_verification"] = {"entry": entry, "root_binding": self._root_binding(root)}
+        self.store.upsert_project_definition(project_id, definition)
+        return self.verifier(project_id=project_id, project_root=project_root)
+
     # -- build & record --------------------------------------------------------
     def build_and_record_pack(self, *, project_id: str, project_root: str) -> dict:
         """Build the manual pack for one project's open issues and record the draft."""
@@ -66,9 +120,13 @@ class WorkPacks:
                      and (row.get("projectId") is None or row["projectId"] in project_ids)]
         if not open_rows:
             raise WorkPackError("WORK_NO_OPEN_ISSUES")
+        attached = {"projectId": project_id, "root_path": project_root}
+        verifier = self.verifier(project_id=project_id, project_root=project_root)
+        if verifier["state"] != "UNSET":
+            attached["project_verification"] = verifier["entry"] if verifier["state"] == "REGISTERED" else None
         pack, reason = pack_projection.build_repair_pack(
             adapter=None, project_id=project_id, bound_rows=open_rows,
-            projects=[{"projectId": project_id, "root_path": project_root}],
+            projects=[attached],
             registry=None, generated_at=repair_state._now_string(), manual=True)
         if pack is None:
             raise WorkPackError("WORK_PACK_NOT_BUILT " + repr(reason))

@@ -142,7 +142,7 @@ export function handoffQueue(): HTMLElement {
         const project = projectById.get(task.project_id);
         return el('li', { class: 'list-item' }, el('div', {},
           project ? el('a', { href: recordLink(project.project_id, task.task_id) }, task.title) : el('strong', {}, task.title),
-          el('small', {}, `${project?.display_name ?? '项目未读回'} · ${taskKinds[task.kind]} · ${lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)));
+          el('small', {}, `${project?.display_name ?? '项目未读回'} · ${taskKinds[task.kind]} · ${task.lifecycle === 'COMPLETED' ? '已记录完成 · 查看依据' : lifecycleLabels[task.lifecycle] ?? task.lifecycle}`)));
       })) : el('p', {}, '当前没有工作、维护或改进任务记录。'));
       const byProject = new Map<string, TaskRow[]>();
       for (const task of ledger.tasks) {
@@ -234,6 +234,7 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
       projectPick.append(option(project.project_id, project.display_name));
       projectPick.value = project.project_id;
       status.textContent = '工作项目已登记。';
+      if (verifierSettings.open) void loadVerifier();
       newProject.open = false;
     } catch (error) {
       status.textContent = errMsg(error);
@@ -244,8 +245,99 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
   } }, '登记工作项目');
   const newProject = fold('登记本机工作项目', field('工作项目名称', projectName), field('本机项目目录', projectRoot), register);
   newProject.open = !available.length;
+  type Verifier = {state: string; entry: {path: string; sha256: string} | null; stale_reason?: string};
+  const staleGuidance: Readonly<Record<string, string>> = {
+    PROJECT_ROOT_UNAVAILABLE: '原项目目录找不到。把目录放回原位置，或登记移动后的目录为新项目。旧任务包保持不变。',
+    PROJECT_ROOT_CHANGED: '登记路径现在指向不同的项目目录。请恢复原目录，或把新目录登记为新项目。旧任务包保持不变。',
+    VERIFIER_FILE_UNAVAILABLE: '检查脚本找不到或无法读取。恢复原脚本，或填写项目内另一个脚本的路径，再预览并确认。',
+    VERIFIER_CONTENT_CHANGED: '脚本内容已变更。要采用新版本，请先预览并核对新的 SHA-256，再确认登记。旧任务包仍保留原版本。',
+    VERIFIER_SETTING_INVALID: '这条登记无法读取。可以清除后重新预览并确认；旧任务包不受影响。',
+  };
+  const verifierPath = el('input', {maxlength: 255, placeholder: '例如 checks/verify.py'});
+  const verifierStatus = el('p', {role: 'status', 'aria-live': 'polite'});
+  let preview: {project: string; path: string; sha256: string} | null = null;
+  const endpoint = (pid: string) => '/v1/projects/' + encodeURIComponent(pid) + '/work-verifier';
+  const save = el('button', {type: 'button', disabled: true}, '确认登记');
+  const clear = el('button', {type: 'button', disabled: true}, '清除登记');
+  const check = el('button', {type: 'button', disabled: true}, '预览检查入口');
+  const newRoot = el('button', {type: 'button', hidden: true}, '打开新项目登记');
+  newRoot.addEventListener('click', () => {
+    newProject.open = true;
+    projectRoot.focus();
+  });
+  let generation = 0;
+  async function loadVerifier() {
+    const gen = ++generation;
+    const pid = projectPick.value;
+    preview = null;
+    save.disabled = true;
+    clear.disabled = true;
+    check.disabled = true;
+    verifierPath.disabled = true;
+    newRoot.hidden = true;
+    verifierPath.value = '';
+    verifierStatus.textContent = pid ? '正在读取项目登记…' : '请先选择工作项目。';
+    if (!pid) return;
+    try {
+      const v = await api<Verifier>(endpoint(pid));
+      if (gen !== generation) return;
+      verifierPath.value = v.entry?.path ?? '';
+      clear.disabled = v.state === 'UNSET';
+      const reason = v.stale_reason ?? '';
+      const rootUnavailable = v.state === 'STALE' && (reason === 'PROJECT_ROOT_UNAVAILABLE' || reason === 'PROJECT_ROOT_CHANGED');
+      check.disabled = rootUnavailable;
+      verifierPath.disabled = rootUnavailable;
+      newRoot.hidden = !rootUnavailable;
+      verifierStatus.textContent = v.state === 'REGISTERED' ? '已登记，只供人工运行。SHA-256 ' + v.entry?.sha256
+        : v.state === 'STALE' ? (staleGuidance[reason] ?? '这条登记已失效。请核对项目目录和脚本后重新登记。') : '尚未登记。';
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  }
+  const verifierSettings = fold('工作项目的检查入口',
+    el('p', {}, '选择一个项目并登记其目录内无需参数的 Python 检查脚本。工作台只核对文件摘要，不运行脚本；登记只用于新生成的任务包。'),
+    field('项目内相对路径', verifierPath), el('div', {}, check, save, clear, newRoot), verifierStatus);
+  projectPick.addEventListener('change', () => { void loadVerifier(); });
+  verifierSettings.addEventListener('toggle', () => { if (verifierSettings.open) void loadVerifier(); });
+  verifierPath.addEventListener('input', () => { ++generation; preview = null; save.disabled = true; });
+  check.addEventListener('click', async () => {
+    const gen = ++generation;
+    const project = projectPick.value;
+    const path = verifierPath.value.trim();
+    preview = null;
+    save.disabled = true;
+    if (!project || !path) { verifierStatus.textContent = '请先选择工作项目并填写相对路径。'; return; }
+    try {
+      const v = await api<Verifier>(endpoint(project), {path, expected_sha256: null});
+      if (gen !== generation || !v.entry) return;
+      preview = {project, ...v.entry};
+      save.disabled = false;
+      verifierStatus.textContent = '尚未登记。请核对 ' + v.entry.path + ' · SHA-256 ' + v.entry.sha256;
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  });
+  save.addEventListener('click', async () => {
+    const chosen = preview;
+    if (!chosen || chosen.project !== projectPick.value || chosen.path !== verifierPath.value.trim()) return;
+    const gen = ++generation;
+    preview = null;
+    save.disabled = true;
+    try {
+      await api<Verifier>(endpoint(chosen.project), {path: chosen.path, expected_sha256: chosen.sha256});
+      if (gen === generation) await loadVerifier();
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  });
+  clear.addEventListener('click', async () => {
+    const project = projectPick.value;
+    if (!project) return;
+    const gen = ++generation;
+    preview = null;
+    save.disabled = true;
+    clear.disabled = true;
+    try {
+      await api<Verifier>(endpoint(project), {path: null, expected_sha256: null});
+      if (gen === generation) await loadVerifier();
+    } catch (error) { if (gen === generation) verifierStatus.textContent = errMsg(error); }
+  });
   return el('div', { class: 'handoff-page' }, el('div', { class: 'page-head' },
-    el('h2', {}, '新建维护任务'), el('a', { href: '#/dashboard' }, '返回总览')), newProject, form);
+    el('h2', {}, '新建维护任务'), el('a', { href: '#/dashboard' }, '返回总览')), newProject, form, verifierSettings);
 }
 
 async function workHandoffControls(task: Task): Promise<HTMLElement | null> {
@@ -293,7 +385,19 @@ async function workHandoffControls(task: Task): Promise<HTMLElement | null> {
     action('下载维护任务包', async () => {
       downloadFile(new Blob([pack.handoff_text], { type: 'text/markdown' }), `AIWORKLAB-${pack.pack_id}.md`);
     }, false));
-  if (finished) return controls;
+  const verifyLatest = (label: string) => {
+    const latest = task.results.filter(result => result.attempt_id === attempt.attempt_id).at(-1);
+    if (latest) controls.append(action(label, async () => {
+      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: 'technical' });
+    }));
+  };
+  if (finished) {
+    if (task.lifecycle === 'COMPLETED' && attempt.execution_state === 'RESULT_RECEIVED') {
+      controls.append(el('p', {}, '最近一次核验的结果已保存，不代表现场持续正常。'));
+      verifyLatest('重新核验维护结果');
+    }
+    return controls;
+  }
   if (attempt.execution_state === 'WAITING_HANDOFF' && pack.status === 'WAITING_APPROVAL') {
     const grant = el('input', { maxlength: 200 });
     controls.append(field('已获授权编号', grant), action('登记维护授权', async () => {
@@ -321,10 +425,7 @@ async function workHandoffControls(task: Task): Promise<HTMLElement | null> {
       await api(endpoint + '/results', { result, data_origin: attempt.data_origin });
     }));
   } else if (attempt.execution_state === 'RESULT_RECEIVED') {
-    const latest = task.results.filter(result => result.attempt_id === attempt.attempt_id).at(-1);
-    if (latest) controls.append(action('运行维护技术核验', async () => {
-      await api(`/v1/results/${encodeURIComponent(latest.result_id)}/verifications`, { axis: 'technical' });
-    }));
+    verifyLatest('运行维护技术核验');
   }
   return controls;
 }
@@ -344,7 +445,8 @@ async function importImage(project: Project, file: File): Promise<AssetRecord> {
 }
 
 export async function renderHandoffs(target: HTMLElement): Promise<void> {
-  const params = new URLSearchParams(window.location.hash.split('?')[1]);
+  const routeHash = window.location.hash;
+  const params = new URLSearchParams(routeHash.split('?')[1]);
   const { unified } = await api<{ unified: Project[] }>('/v1/projects');
   if (!Array.isArray(unified)) {
     target.append(el('h2', {}, '任务交接'), ...shapeNoticeRows({ [SHAPE_MISSING]: ['unified'] }));
@@ -371,6 +473,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       `/v1/tasks/${encodeURIComponent(task.task_id)}/completion`);
     const state = support.supported ? '当前完成依据已读回' : support.historical_fact
       ? '有历史通过记录，当前完成依据不足' : '当前完成依据不足';
+    const lifecycleState = task.lifecycle === 'COMPLETED' && support.supported !== true
+      ? '当前完成依据不足' : lifecycleLabels[task.lifecycle] ?? task.lifecycle;
     const workControls = await workHandoffControls(task);
     const { delivery, materials } = task.acceptance;
     const workBrief = delivery || materials ? section('任务要求',
@@ -389,7 +493,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
           : el('p', {}, '暂无核验记录。'));
     });
     target.append(el('div', { class: 'page-head' }, el('div', {}, el('h2', {}, task.title),
-      el('p', {}, `${project.display_name} · ${taskKinds[task.kind]} · ${lifecycleLabels[task.lifecycle] ?? task.lifecycle} · ${originLabel(project)}`)), back),
+      el('p', {}, `${project.display_name} · ${taskKinds[task.kind]} · ${lifecycleState} · ${originLabel(project)}`)), back),
     section('账本完成依据', el('p', {}, state),
       ...(support.problems.length ? [el('ul', {}, ...support.problems.map(problem => el('li', {}, problem)))] : [])),
     ...(workBrief ? [workBrief] : []),
@@ -466,7 +570,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         `${stageLabels[row.from_stage] ?? row.from_stage} → ${stageLabels[row.to_stage] ?? row.to_stage} · ${row.reason}`))),
       el('dl', {}, ...Object.entries(state.objects).flatMap(([key, ref]) => [el('dt', {}, key), el('dd', {}, ref)])));
     if (history) history.open = modes[currentMode].disclosure === 'high';
-    const review = el('div', {}, el('p', {}, '用当前工作区的数据库与签字台账运行以下命令参数，签字后粘贴回执。'),
+    const review = el('div', {}, el('p', {}, '用当前工作区的数据库与签字台账运行以下命令。便携版用 runtime\\python.exe 替换 python，签字后粘贴回执。'),
       instructions, field('阶段签字回执编号', approval));
     const syncReview = () => {
       const selected = modes[mode.value];
@@ -475,7 +579,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         ? '需要阶段签字：' + selected.human_approval_points.map(value => stageLabels[value] ?? value).join('、')
         : '该模式无额外阶段签字要求。';
       modeHint.textContent = signoff + (selected.auto_quality_gate ? ' 导入成果后自动核验。' : ' 导入成果后手动核验。');
-      instructions.textContent = 'scripts/human_approval.py --store <数据库> --ledger <签字台账>'
+      instructions.textContent = 'python -m backend.human_approval --store <数据库> --ledger <签字台账>'
         + ` --design-project-id ${project.project_id} --target-stage ${stage.value}`;
       approval.value = '';
     };
@@ -694,20 +798,74 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     }
   }
 
+  type OriginalSelection = {
+    projectId: string; taskId: string; resultId: string; assetId: string; versionId: string; sha256: string;
+  };
+  const historyKey = 'awlHandoffOriginal';
+  const entryState = (): Record<string, unknown> => {
+    const state: unknown = window.history.state;
+    return state && typeof state === 'object' && !Array.isArray(state) ? state as Record<string, unknown> : {};
+  };
+  const stored = entryState()[historyKey];
+  const saveSelection = (value?: OriginalSelection): void => {
+    const state = { ...entryState() };
+    if (value) state[historyKey] = value;
+    else if (Object.hasOwn(state, historyKey)) delete state[historyKey];
+    else return;
+    window.history.replaceState(state, '');
+  };
+  const sameEntry = () => right.isConnected && window.location.hash === routeHash;
+  let requestVersion = 0;
+  let clearVisible: (() => void) | undefined;
+  let reopenOriginal: (() => Promise<void>) | undefined;
   for (const [index, result] of task.results.entries()) {
     const asset = result.raw.returnedAsset;
     const history = section('返回版本 v' + (index + 1), el('p', {}, result.raw.summary));
     right.append(history);
     if (asset) {
-      const preview = el('div');
-      history.append(action('查看原件 · ' + (result.raw.filename || asset.id), async () => {
-        const read = await api<AssetContentResponse>(`/v1/results/${result.result_id}?view=original`);
-        if (read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
-          throw new Error('当前原件与收到的版本不符。');
-        const src = 'data:' + read.asset.media_type + ';base64,' + read.content_base64;
-        preview.replaceChildren(el('img', { src, alt: result.raw.summary, class: 'handoff-preview' }),
-          el('a', { href: src, download: result.raw.filename || '原件' }, '保存原件'));
-      }), preview);
+      const identity: OriginalSelection = {
+        projectId: project.project_id, taskId: task.task_id, resultId: result.result_id,
+        assetId: asset.id, versionId: asset.version_id, sha256: asset.sha256,
+      };
+      const preview = el('div', { class: 'handoff-original', 'aria-live': 'polite' });
+      const open = el('button', { type: 'button', class: 'handoff-action', 'aria-expanded': 'false',
+        onclick: () => { void showOriginal(); } }, '查看原件 · ' + (result.raw.filename || asset.id));
+      const close = el('button', { type: 'button', class: 'ghost-btn', onclick: () => {
+        requestVersion += 1;
+        if (sameEntry()) saveSelection();
+        clearVisible?.();
+        clearVisible = undefined;
+        open.focus();
+      } }, '关闭原件');
+      async function showOriginal(restoring = false): Promise<void> {
+        if (!sameEntry()) return;
+        const request = ++requestVersion;
+        clearVisible?.();
+        if (!restoring) saveSelection();
+        clearVisible = () => { preview.replaceChildren(); open.setAttribute('aria-expanded', 'false'); };
+        open.setAttribute('aria-expanded', 'true');
+        preview.replaceChildren(close, el('p', {}, '正在读取原件…'));
+        try {
+          const read = await api<AssetContentResponse>(`/v1/results/${encodeURIComponent(identity.resultId)}?view=original`);
+          if (request !== requestVersion || !sameEntry()) return;
+          if (read.asset.id !== identity.assetId || read.asset.version_id !== identity.versionId
+              || read.asset.sha256 !== identity.sha256) {
+            saveSelection();
+            throw new Error('当前原件与收到的版本不符。');
+          }
+          const src = 'data:' + read.asset.media_type + ';base64,' + read.content_base64;
+          preview.replaceChildren(close, el('img', { src, alt: result.raw.summary, class: 'handoff-preview' }),
+            el('a', { href: src, download: result.raw.filename || '原件' }, '保存原件'));
+          saveSelection(identity);
+        } catch (error) {
+          if (request === requestVersion && sameEntry()) preview.replaceChildren(close, el('p', {}, errMsg(error)));
+        }
+      }
+      history.append(open, preview);
+      if (stored && typeof stored === 'object'
+          && Object.entries(identity).every(([key, value]) => (stored as Record<string, unknown>)[key] === value)) {
+        reopenOriginal = () => showOriginal(true);
+      }
     }
     for (const review of result.verifications) {
       const label = review.checks?.revision_requested ? '已退回修改' :
@@ -755,11 +913,14 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
             requestAnimationFrame(() => { statement.focus(); statement.select(); });
           }));
       }
-      history.append(fold('登记专业验收', el('p', {}, '请在本机运行 scripts/human_approval.py，为此版本签字。'),
-        el('code', {}, result.result_id), ...scoreFields, field('签字回执编号', approval), action('登记通过', async () => {
+      history.append(fold('登记专业验收', el('p', {}, '请由评阅人在本机运行以下命令。便携版用 runtime\\python.exe 替换 python；数据库和签字台账都在当前工作区。'),
+        el('code', {}, `python -m backend.human_approval --store <数据库> --ledger <签字台账> --result-id ${result.result_id}`), ...scoreFields, field('签字回执编号', approval), action('登记通过', async () => {
           await api(path, { axis: 'professional', professional_verdict: 'PASS', approval_ref: needed(approval.value, '请填写回执编号。') });
           reload();
         })));
     }
   }
+  // The shell renders off-DOM and commits in its promise continuation.
+  // Reopen after that commit so the same-entry guard sees the live panel.
+  if (reopenOriginal) window.setTimeout(() => { void reopenOriginal?.(); }, 0);
 }

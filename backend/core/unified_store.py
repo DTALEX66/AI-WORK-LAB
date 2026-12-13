@@ -43,6 +43,7 @@ request data.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import sqlite3
@@ -399,6 +400,15 @@ class UnifiedStore:
     def set_task_lifecycle(self, task_id: str, lifecycle: str, *,
                            expected_revision: int | None = None,
                            current_attempt_id: str | None = None) -> dict:
+        result = self._write_task_lifecycle(task_id, lifecycle,
+                                            expected_revision=expected_revision,
+                                            current_attempt_id=current_attempt_id)
+        self.conn.commit()
+        return result
+
+    def _write_task_lifecycle(self, task_id: str, lifecycle: str, *,
+                             expected_revision: int | None = None,
+                             current_attempt_id: str | None = None) -> dict:
         if lifecycle not in TASK_LIFECYCLE:
             raise StoreError(_unknown("TASK_LIFECYCLE_UNKNOWN", lifecycle, TASK_LIFECYCLE))
         row = self.conn.execute(
@@ -420,7 +430,6 @@ class UnifiedStore:
         self.conn.execute(
             "UPDATE tasks SET lifecycle=?, revision=?, current_attempt_id=?, updated_at=? WHERE task_id=?",
             (lifecycle, new_revision, new_attempt, updated_at, task_id))
-        self.conn.commit()
         return self.get_task(task_id)
 
     # -- attempts --------------------------------------------------------------
@@ -601,7 +610,12 @@ class UnifiedStore:
         return [self.get_result(row["result_id"]) for row in ids]
 
     # -- verifications --------------------------------------------------------
-    def record_verification(self, *, result_id: str, axis: str, outcome: str,
+    def record_verification(self, **fields) -> dict:
+        row = self._insert_verification(**fields)
+        self.conn.commit()
+        return row
+
+    def _insert_verification(self, *, result_id: str, axis: str, outcome: str,
                             subject_fingerprint: str = "", command_ref: str | None = None,
                             evidence_refs: list | None = None, verifier_ref: str | None = None,
                             detail: str | None = None, data_origin: str = "live",
@@ -637,8 +651,36 @@ class UnifiedStore:
              evidence_json, verifier_ref, approval_ref, identity_state, checks_json, validity,
              candidate_version, _dumps(chain), detail, effective,
              origins.PROVENANCE_ENFORCED, observed_at))
-        self.conn.commit()
         return self.get_verification(verification_id)
+
+    def record_work_recheck(self, **fields) -> tuple[dict, str]:
+        """Append a WORK technical verdict and publish its current task state together.
+
+        This applies only when no WorkPacks outcome write is due. Own a short
+        connection so the shared connection's normal methods cannot commit this
+        transaction early, and use this same connection for the support read.
+        """
+        if self.read_only or fields.get("axis") != "technical":
+            raise StoreError("WORK_RECHECK_WRITE_REFUSED")
+        view = copy.copy(self)
+        view.conn = sqlite3.connect(str(self.path))
+        try:
+            view.conn.row_factory = sqlite3.Row
+            view.conn.execute("PRAGMA foreign_keys=ON")
+            view.conn.execute("BEGIN IMMEDIATE")
+            with view.conn:
+                result = view.get_result(fields["result_id"])
+                task = view.get_task(result["task_id"]) if result else None
+                if not task or task["kind"] != "work":
+                    raise StoreError("WORK_RECHECK_SUBJECT_REFUSED")
+                if fields["subject_fingerprint"] != result["content_sha256"]:
+                    raise StoreError("WORK_RECHECK_SUBJECT_CHANGED")
+                row = view._insert_verification(**fields)
+                state = "COMPLETED" if view.completion_support(task["task_id"])["supported"] else "ACTIVE"
+                view._write_task_lifecycle(task["task_id"], state)
+            return row, state
+        finally:
+            view.conn.close()
 
     def get_verification(self, verification_id: str) -> dict | None:
         row = self.conn.execute(
@@ -672,12 +714,17 @@ class UnifiedStore:
         return out
 
     def latest_verdict(self, result_id: str, axis: str) -> dict | None:
-        """The newest verdict on this axis — what says what is true *now*.
+        """The current verdict for one result and axis, not its display history.
 
-        Ordered by (observed_at, verification_id) so a tie inside one second still
-        resolves the same way on every read. An earlier PASS does not answer a
-        later FAIL.
+        Technical verification rows are append-only. SQLite's write order is
+        authoritative even if the system clock moves backward; observed_at is
+        still exposed unchanged in the history. Other axes retain their order.
         """
+        if axis == "technical":
+            row = self.conn.execute(
+                "SELECT verification_id FROM verifications WHERE result_id=? AND axis=? "
+                "ORDER BY rowid DESC LIMIT 1", (result_id, axis)).fetchone()
+            return self.get_verification(row["verification_id"]) if row else None
         rows = [row for row in self.list_verifications(result_id) if row["axis"] == axis]
         return rows[-1] if rows else None
 

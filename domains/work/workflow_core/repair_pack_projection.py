@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -88,10 +89,12 @@ def _slug(value: str, limit: int) -> str:
     return "".join(c if c.isalnum() or c in "._-" else "-" for c in value)[:limit]
 
 
-def _pack_id(project_id: str, adapter: str, fingerprints: list[str]) -> str:
+def _pack_id(project_id: str, adapter: str, fingerprints: list[str], verifier_identity: Any = None) -> str:
     """Content-addressed so re-running the same facts yields the same pack id (and a re-delivery dedupes)."""
-    blob = json.dumps({"project": project_id, "adapter": adapter, "issues": sorted(fingerprints)},
-                     sort_keys=True, ensure_ascii=False)
+    facts = {"project": project_id, "adapter": adapter, "issues": sorted(fingerprints)}
+    if verifier_identity is not None:
+        facts["project_verifier"] = verifier_identity
+    blob = json.dumps(facts, sort_keys=True, ensure_ascii=False)
     digest = hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
     return f"rp-{_slug(project_id, 40)}-{_slug(adapter, 20)}-{digest}"
 
@@ -115,7 +118,9 @@ def _evidence_phrase(evidence_refs: list[str]) -> str:
 def _steps(project_id: str, evidence_refs: list[str], verification: dict[str, Any]) -> list[dict[str, Any]]:
     refs = _evidence_phrase(evidence_refs)
     verify_action = (
-        f"跑读数确认问题不再出现：{verification['command']}" if verification["known"] else
+        (f"跑读数确认问题不再出现：{verification['command']}"
+         + (f"；{verification['basis']}" if verification["basis"].startswith("项目已登记") else ""))
+        if verification["known"] else
         "跑目标项目自己的检查并把命令与退出码原样交回；WORK-LAB 不知道该项目的命令，"
         "本包因此标 verification-command-unknown，而不是编一条命令"
     )
@@ -167,6 +172,45 @@ def _verification(root: Path) -> dict[str, Any]:
         return {"known": True, "command": OWN_GATE_COMMAND,
                 "basis": f"{root.as_posix()}/{OWN_GATE_RELATIVE_PATH} 实测存在"}
     return {"known": False, "command": "", "basis": "目标项目根下没有 WORK-LAB 认识的检查入口"}
+
+
+
+def _registered_verification(root: Path, entry: Any) -> dict[str, Any]:
+    missing = {"known": False, "command": "",
+               "basis": "已登记的检查入口缺失、内容已改变或项目目录已换；请重新登记"}
+    if not isinstance(entry, Mapping):
+        return missing
+    relative, expected = entry.get("path"), entry.get("sha256")
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        return missing
+    try:
+        if inspect_project_verifier(root, relative)["sha256"] != expected:
+            return missing
+    except ValueError:
+        return missing
+    return {"known": True, "command": f"python {relative}",
+            "basis": f"项目已登记；仅供人工运行。SHA-256 {expected}"}
+
+
+def inspect_project_verifier(root: Path, relative: Any) -> dict[str, str]:
+    # The workbench only displays a path and digest. This read never imports,
+    # executes or transmits the script and does not accept an arbitrary command.
+    if (not isinstance(relative, str) or len(relative) > 255
+            or not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\.py", relative)):
+        raise ValueError("WORK_VERIFIER_PATH_INVALID")
+    try:
+        base = root.resolve(strict=True)
+        target = (base / relative).resolve(strict=True)
+        if (not target.is_relative_to(base) or target.relative_to(base).as_posix() != relative
+                or not target.is_file()):
+            raise ValueError("WORK_VERIFIER_PATH_INVALID")
+        with target.open("rb") as fh:
+            data = fh.read(1_048_577)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("WORK_VERIFIER_PATH_UNREADABLE") from exc
+    if len(data) > 1_048_576:
+        raise ValueError("WORK_VERIFIER_FILE_TOO_LARGE")
+    return {"path": relative, "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def _adapter_refusal(adapter: str, registry: Mapping[str, Any]) -> str | None:
@@ -227,12 +271,14 @@ def build_repair_pack(*, adapter: str | None, project_id: str, bound_rows: list[
     if not root.exists():
         return None, "project-root-missing"
 
-    verification = _verification(root)
+    registered = "project_verification" in project
+    verification = (_registered_verification(root, project.get("project_verification"))
+                    if registered else _verification(root))
     fingerprints = [str(row.get("fingerprint") or "") for row in bound_rows]
     evidence_refs = [str(row.get("evidenceRef") or "") for row in bound_rows]
     # The pack id is content-addressed over the executor LABEL. A manual pack and an adapter pack for the
     # same issues are different materials, so they may not share an id.
-    pack_id = _pack_id(project_id, executor_label, fingerprints)
+    pack_id = _pack_id(project_id, executor_label, fingerprints, verification if registered else None)
     blocked = not verification["known"]
     plan = _plan_body(pack_id=pack_id, project_id=project_id, project_root=root_value,
                       executor_label=executor_label, operation=TARGET_OPERATIONS[target_kind],
