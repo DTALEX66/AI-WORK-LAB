@@ -1216,7 +1216,7 @@ def requirement_claims() -> dict[str, dict]:
                 "basis": "候选合同、独立验收门（拒绝伪 PASS）与升级/恢复的数据合同在；" + PARTIAL_MARKER
                         + "本行交付原文把执行划为 P3（09 分期表 L32 完整自改写激活与回退未实现）。"},
         "U09": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                "basis": "提示词文件只在只读任务包内（01_STITCH_完整前端提示词.txt），其交付物——前端设计稿与实现——本轮未产生，实测登记 FRONTEND_STITCH 为未运行；"
+                "basis": "旧提示词原件见 docs/archived-handoff-20261029/01_STITCH_完整前端提示词.txt（只读历史材料），其交付物——前端设计稿与实现——本轮未产生，实测登记 FRONTEND_STITCH 为未运行；"
                         "F01-F10 帧与 J1-J9 在本仓没有任何对应实现或断言，本行是缺口而不是延期项（09 分期表把它列为必做波次的交接物）。"},
         "U10": {"location": find_binding("V1_ROUTES", "backend/v1.py"), "evidence": "tests/unified/test_v02_surface.py::test_health_is_real_service_metadata;" + manual,
                 "status": "IMPLEMENTED_VERIFIED",

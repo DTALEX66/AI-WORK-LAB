@@ -123,7 +123,9 @@ python -m backend --workspace "新工作区目录" --workbench
 | `docs/` | 审计入口、机器审计状态及历次独立复审 | 文档 |
 | `vendor/` | 随包第三方件 | 惰性第三方 |
 | `workspace/` | 运行期工作区（被 Git 忽略，本机数据） | 运行产物 |
-| `AI-WORK-LAB_HANDOFF_20261029/` | 项目内验收与追溯基线 | 保留生成器读取的定义和对应证据 |
+| `AI-WORK-LAB_HANDOFF_20261029/` | 项目内验收与追溯基线 | 保留生成器读取的定义和对应证据，不按其中日期旧流程开展当前工作 |
+
+旧交接说明里的 STITCH 提示词已移入[历史材料](docs/archived-handoff-20261029/)，文件名和原字节不变。它不是现在的前端需求或开工入口。当前任务从 [PROJECT_CURRENT.md](PROJECT_CURRENT.md) 开始；可用工作台按[启动步骤](#打开任务交接工作台)打开。
 
 ## 边界（如实，不夸大）
 

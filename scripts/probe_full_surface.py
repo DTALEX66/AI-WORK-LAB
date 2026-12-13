@@ -647,6 +647,30 @@ def build_body(action: str, state: dict) -> Any:
                 "review_id":"surface-stale", "operation":"list"}
     if action == "_v1_export_inkscape_title":
         return {"task_id":state.get("task", key("surface-task", stamp)), "source_sha256":"sha256:"+"0"*64, "review_id":"surface-stale"}
+    # Deliver the required JSON shape without pointing at an active draft,
+    # review job or result. The expected domain responses are not workflow
+    # completion, but they distinguish a real handler from a bad envelope.
+    if action == "_v1_ordinary_draft_write":
+        return {"project_id": hex_id("surface-missing-ordinary-project", 32),
+                "task_id": hex_id("surface-missing-ordinary-task", 32),
+                "binding_sha256": "0" * 64, "expected_attempt_revision": 1,
+                "expected_version": 0, "draft": None}
+    if action in ("_v1_cad_background_claim", "_v1_cad_background_discard",
+                  "_v1_export_inkscape_pdf"):
+        payload = {"task_id": hex_id("surface-missing-design-task", 32),
+                   "source_sha256": "sha256:" + "0" * 64,
+                   "review_id": hex_id("surface-missing-review", 32)}
+        if action != "_v1_export_inkscape_pdf":
+            payload["project_id"] = hex_id("surface-missing-design-project", 32)
+        return payload
+    if action in ("_v1_open_ordinary_rework", "_v1_ordinary_disposition"):
+        payload = {"subject_sha256": "0" * 64, "reason": "route probe",
+                   "expected_task_revision": 1, "expected_last_verification_id": None}
+        if action == "_v1_open_ordinary_rework":
+            payload["expected_attempt_revision"] = 1
+        else:
+            payload["decision"] = "STOP_WITHOUT_ACCEPTANCE"
+        return payload
     if action == "_v1_verify_result":
         return {"axis": "technical"}
     if action == "_work_control_execute":
