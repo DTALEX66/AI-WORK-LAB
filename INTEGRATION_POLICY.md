@@ -1,8 +1,8 @@
 # AI-WORK-LAB 本轮融合执行策略（LOCAL_ONLY_NO_REMOTE_ACTIONS）
 
 版本：2026-10-29 R1（由本地后端融合执行任务在 P0 写入）
-依据：`AI-WORK-LAB_HANDOFF_20261029/02_ZCODE_本地后端闭环提示词.txt` §0 与
-`09_任务分期与验收.json`；用户 2026-10-29 会话内补充决定见文末。
+依据：`docs/archived-handoff-20261029/02_ZCODE_本地后端闭环提示词.txt` §0 与
+`docs/acceptance/20261029/09_任务分期与验收.json`；用户 2026-10-29 会话内补充决定见文末。
 
 ## 1. 执行边界
 

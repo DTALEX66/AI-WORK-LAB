@@ -45,7 +45,7 @@ sys.path.insert(0, str(TARGET_ROOT / "scripts"))
 #: venv 解释器的布局是平台的，不是机器的：Windows 是 Scripts/python.exe，POSIX 是 bin/python（审计 N05）。
 VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 BUILDER = TARGET_ROOT / "scripts" / "build_requirement_traceability.py"
-HANDOFF = TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029"
+HANDOFF = TARGET_ROOT / "docs/acceptance/20261029"
 MIGRATION = TARGET_ROOT / "migration"
 EVIDENCE_DIR = TARGET_ROOT / ".project-local" / "audit" / "20261030-qoder-ed9037"
 

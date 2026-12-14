@@ -101,11 +101,12 @@ Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow
 | `config/` | 阻断登记、适配器注册表等机器可读配置 | 现行配置 |
 | `tests/` | 统一面套件 `tests/unified` 与迁移来的一般回归 `tests/legacy` | 现行测试 |
 | `migration/` | 验收、能力、路由登记和退役记录 | 登记 |
-| `research/` | 迁入的研究资料与 `RESEARCH-INPUTS.json` 合同 | 登记资料 |
-| `docs/` | 审计入口、机器审计状态及历次独立复审 | 文档 |
-| `vendor/` | 随包第三方件 | 惰性第三方 |
+| `research/` | 随包加载的[候选分类表](research/candidates/CANDIDATE-TAXONOMY.json) | 登记资料 |
+| `docs/` | [文档索引](docs/README.md)、验证基线及历次审计 | 文档 |
+| `vendor/` | 第三方来源与版本登记 | 惰性第三方 |
 | `workspace/` | 运行期工作区（被 Git 忽略，本机数据） | 运行产物 |
-| `AI-WORK-LAB_HANDOFF_20261029/` | 项目内验收与追溯基线 | 保留生成器读取的定义和对应证据 |
+
+验收基线与历史提示词已分开保存。请从[文档索引](docs/README.md)查找原件、用途和现行登记；不要用当时的任务说明替代当前要求。
 
 ## 边界（如实，不夸大）
 

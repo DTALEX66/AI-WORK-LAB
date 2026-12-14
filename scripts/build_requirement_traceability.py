@@ -3,7 +3,7 @@
 
 Why this exists
 ---------------
-``AI-WORK-LAB_HANDOFF_20261029/`` ships four tables that together describe the whole
+``docs/acceptance/20261029/`` ships four tables that together describe the whole
 product promise -- 56 legacy UI entries (04), 30 capability families (05), 25 explicit
 requirements and preferences (11) and 15 proposed API endpoints (08). The closure
 documents only ever cited the 198 WORK gap rows and the per-file source coverage, so
@@ -63,7 +63,7 @@ from published_stamp import keeping_the_recorded_stamp  # noqa: E402
 from atomic_register import publish_bytes  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-HANDOFF = REPO_ROOT / "AI-WORK-LAB_HANDOFF_20261029"
+HANDOFF = REPO_ROOT / "docs/acceptance/20261029"
 UI_TABLE = HANDOFF / "04_原界面入口映射.csv"
 FAMILY_TABLE = HANDOFF / "05_能力族分期.csv"
 REQUIREMENT_TABLE = HANDOFF / "11_需求追溯.csv"
@@ -1216,7 +1216,7 @@ def requirement_claims() -> dict[str, dict]:
                 "basis": "候选合同、独立验收门（拒绝伪 PASS）与升级/恢复的数据合同在；" + PARTIAL_MARKER
                         + "本行交付原文把执行划为 P3（09 分期表 L32 完整自改写激活与回退未实现）。"},
         "U09": {"location": ABSENT, "evidence": NO_EVIDENCE, "status": "GAP",
-                "basis": "提示词文件只在只读任务包内（01_STITCH_完整前端提示词.txt），其交付物——前端设计稿与实现——本轮未产生，实测登记 FRONTEND_STITCH 为未运行；"
+                "basis": "旧提示词原件见 docs/archived-handoff-20261029/01_STITCH_完整前端提示词.txt（只读历史材料），其交付物——前端设计稿与实现——本轮未产生，实测登记 FRONTEND_STITCH 为未运行；"
                         "F01-F10 帧与 J1-J9 在本仓没有任何对应实现或断言，本行是缺口而不是延期项（09 分期表把它列为必做波次的交接物）。"},
         "U10": {"location": find_binding("V1_ROUTES", "backend/v1.py"), "evidence": "tests/unified/test_v02_surface.py::test_health_is_real_service_metadata;" + manual,
                 "status": "IMPLEMENTED_VERIFIED",
@@ -1257,7 +1257,7 @@ def requirement_claims() -> dict[str, dict]:
                 "basis": "我方一侧的交付齐了可被独立审的东西：候选摘要、原始日志、逐条反例与重跑记录；" + PARTIAL_MARKER
                         + "「由本地 Codex 审计」这一步在 owner 侧执行，其结论不由本仓生成也无法本仓自证，所以不能标 VERIFIED。"
                         "位置列只给出审计入口文件，不作为完成依据。"},
-        "U16": {"location": "AI-WORK-LAB_HANDOFF_20261029/00_阅读顺序与需求确认.txt:1",
+        "U16": {"location": "docs/acceptance/20261029/00_阅读顺序与需求确认.txt:1",
                 "evidence": NO_EVIDENCE,
                 "status": "IMPLEMENTED_UNVERIFIED",
                 "basis": "共同约定文本已随任务包只读留存并在 08 与三份提示词中成形，本登记把它拆成 25 条逐行可对账的要求；"
@@ -1274,7 +1274,7 @@ def requirement_claims() -> dict[str, dict]:
                 "status": "IMPLEMENTED_UNVERIFIED",
                 "basis": "共用 token 与深色/冷色布局在迁入的 workbench 样式内延续，未改成暖色；"
                         "这是视觉判断，需人审，本仓无 token 断言，故不标 VERIFIED。"},
-        "P04": {"location": "apps/workbench/shell.ts:346", "evidence": NO_EVIDENCE,
+        "P04": {"location": ui_claims()["design:dashboard"]["location"], "evidence": NO_EVIDENCE,
                 "status": "IMPLEMENTED_UNVERIFIED",
                 "basis": "导航是「入口 + 按需详情」的紧凑结构，未新增巨大流程仪表盘；"
                         "同样属视觉/信息密度判断，无自动断言，需人审，故不标 VERIFIED。"},
@@ -1559,7 +1559,7 @@ def main(argv=None) -> int:
     api_payload = {
         "schema": "ai-work-lab/api-contract-check/v1",
         "generated_at": now(),
-        "source": "AI-WORK-LAB_HANDOFF_20261029/08_前后端交接约定.json",
+        "source": "docs/acceptance/20261029/08_前后端交接约定.json",
         "protocol": document["protocol"],
         "source_status": document["status"],
         "method": "逐条与实测路由表比对（backend.v1.V1_ROUTES / design_lab.http_service.ROUTES），"

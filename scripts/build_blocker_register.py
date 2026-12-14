@@ -21,7 +21,7 @@ from published_stamp import keeping_the_recorded_stamp  # noqa: E402
 
 TARGET_ROOT = Path(__file__).resolve().parents[1]
 CLAUSES = TARGET_ROOT / "migration" / "task-acceptance.csv"
-PACK = TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029" / "09_任务分期与验收.json"
+PACK = TARGET_ROOT / "docs/acceptance/20261029" / "09_任务分期与验收.json"
 OUT = TARGET_ROOT / "config" / "blocker-register.json"
 OPERATIONAL_BLOCKERS = TARGET_ROOT / "config" / "operational-blockers.json"
 AUDIT_ENTRY = TARGET_ROOT / "docs" / "CODEX-AUDIT-ENTRY.md"
