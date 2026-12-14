@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from published_stamp import keeping_the_recorded_stamp  # noqa: E402
 
 TARGET_ROOT = Path(__file__).resolve().parents[1]
-PACK = TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029" / "09_任务分期与验收.json"
+PACK = TARGET_ROOT / "docs/acceptance/20261029" / "09_任务分期与验收.json"
 OUT = TARGET_ROOT / "migration" / "deferral-register.json"
 
 #: capability id -> (seam files, what would lift it). Seams are checked, not asserted.
@@ -97,7 +97,7 @@ def build() -> dict:
         generated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         rule="延期项必须点名接缝（真实存在的文件或包）、依赖与验收条款；"
              "接缝缺失时本生成器直接失败，不输出「已保留接缝」的空话",
-        pack=str(PACK), entries=entries,
+        pack=PACK.relative_to(TARGET_ROOT).as_posix(), entries=entries,
         counts=dict(capabilities=sum(1 for e in entries if e["kind"] == "capability"),
                     human_gates=sum(1 for e in entries if e["kind"] == "human_gate"),
                     tasks=sum(1 for e in entries if e["kind"] == "task")),

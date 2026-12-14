@@ -48,7 +48,7 @@ sys.path.insert(0, str(TARGET_ROOT / "scripts"))
 
 from build_task_acceptance_register import _resolve  # noqa: E402
 
-PACK_DIR = TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029"
+PACK_DIR = TARGET_ROOT / "docs/acceptance/20261029"
 A_SOURCE = PACK_DIR / "03_CODEX_独立审计提示词.txt"
 F_SOURCE = TARGET_ROOT / "docs" / "CODEX_REWORK_ITEMS_F01-F10.md"
 PACK_JSON = PACK_DIR / "09_任务分期与验收.json"

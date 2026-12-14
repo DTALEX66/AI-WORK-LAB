@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 TARGET_ROOT = Path(__file__).resolve().parents[1]
-PACK = TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029" / "09_任务分期与验收.json"
+PACK = TARGET_ROOT / "docs/acceptance/20261029" / "09_任务分期与验收.json"
 OUT_CSV = TARGET_ROOT / "migration" / "task-acceptance.csv"
 OUT_JSON = TARGET_ROOT / ".project-local" / "audit" / "20261031-fullclosure" / "task-acceptance.json"
 

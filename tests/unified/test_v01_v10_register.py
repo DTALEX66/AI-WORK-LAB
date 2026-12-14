@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """V01–V10 reconciliation: every frozen acceptance id points at something real.
 
-``AI-WORK-LAB_HANDOFF_20261029/09_任务分期与验收.json`` freezes the acceptance ids
+``docs/acceptance/20261029/09_任务分期与验收.json`` freezes the acceptance ids
 ``V01`` … ``V10``. Until 2026-10-31 nothing mapped them: the test directory happens
 to contain files named ``test_v02`` … ``test_v14``, which looks like coverage while
 answering nothing — a renamed test, a deleted assertion, or an id with no file at
@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 TARGET_ROOT = Path(__file__).resolve().parents[2]
-ACCEPTANCE_SOURCE = (TARGET_ROOT / "AI-WORK-LAB_HANDOFF_20261029"
+ACCEPTANCE_SOURCE = (TARGET_ROOT / "docs/acceptance/20261029"
                      / "09_任务分期与验收.json")
 UNIFIED_DIR = Path(__file__).resolve().parent
 
