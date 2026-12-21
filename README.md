@@ -1,5 +1,7 @@
 # AIWORKLAB / AI-WORK-LAB
 
+云端入口、分支职责和旧引用恢复见[云端仓库治理](docs/CLOUD-REPOSITORY.md)。[当前 V2 集成候选](https://github.com/DTALEX66/AI-WORK-LAB/blob/integration/aiwork-current/docs/aiwork-v2/INTEGRATION-CANDIDATE.md)中的验证不等于主线已发布。
+
 > 当前状态、能力和未完成项**只有一个入口**：
 > **[PROJECT_CURRENT.md](PROJECT_CURRENT.md)** — 先读它，再读其他任何文件。
 > 项目级执行规则见 [AGENTS.md](AGENTS.md)，执行边界与授权沿革见 [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md)。

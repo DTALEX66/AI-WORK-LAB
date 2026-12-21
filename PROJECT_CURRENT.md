@@ -34,7 +34,7 @@
   `main` 当时与远端同格、六个标签已全部在远端，所以"全部"落下来只剩这一条分支）。
   上一次"已推并被并入"仍属 2026-11-04 那一批（owner「推送吧」+「合并并打标签」，PR #1 由快进自动标为
   MERGED）。远端到底在哪个头，用
-  `git ls-remote origin refs/heads/main refs/heads/audit/backend-closure-20261103 refs/tags/closure-20261104`
+  `git ls-remote --heads origin`（旧批次分支和原标签查[历史归档](https://github.com/DTALEX66/AI-WORK-LAB/blob/archive/aiwork-history/docs/history/branch-consolidation-20261221/README.md)）
   现读，不在这里抄写——本行所在的提交本身就会被推上去，任何写死的 SHA 都会在下一秒落后一格。
   授权记录在 `.project-local/push-authorization-<日期>.json`（每次一份，最新的是
   `push-authorization-20261107.json`），按 `head_commit` 绑定被推的那个头，
@@ -43,12 +43,7 @@
   上一次"已推送到 origin 并被公开克隆独立复跑"的核验仍是 2026-11-02，见 §15.27——那条不描述本批。
 - 依托提交：全量收据所测的那棵树是 `b5e1bfcd7a8d`（旧完成数以其原始收据为准，不是下方现行台账的声明用例数；该收据自己的候选摘要 `521cc12bcb4ab0ad…`、912 个文件；来源仓状态按收据登记）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。
   本分支与 `main` 的真实 SHA 一律用 `git rev-parse HEAD` / `git rev-parse main` 自读，不要抄本文件任何数字
-- 远程：`DTALEX66/AI-WORK-LAB`（public），**默认分支是 `main`**；2026-11-04 起远端多一条
-  `audit/backend-closure-20261103`（`git branch -r` 现读两条：`origin/main` 与它，`origin/HEAD` 仍指 main）。
-  那条融合批次分支已在 2026-11-02 按 owner「没问题就把分支合并到主线啊」退掉（退掉前核过：两指针互无独有提交，
-  三个标签指向的提交全部在 `main` 历史内，恢复点即 main 尖端）；标签 `closure-20261102`、
-  `fusion-candidate-20261102`、`cut-independent-20261102` 已推送；`.git/hooks/pre-push` 现在是
-  "带授权记录才放行并逐项检查"的守卫，不再是一律拦截，也不用 `--no-verify`
+- 远程：`DTALEX66/AI-WORK-LAB`（公开），默认分支为 `main`。[云端仓库治理](docs/CLOUD-REPOSITORY.md)区分稳定基线、唯一集成线和历史归档；实际 SHA 用 `git ls-remote --heads origin` 读回，不把旧审计分支当现行入口。
 - 入口三件套：本文件 + `README.md` + `AGENTS.md`（同在本仓根目录，读序见 `AGENTS.md` §1）
 
 <!-- entry-figures:start -->
@@ -121,10 +116,10 @@ AIWORKLAB 已在两个来源仓移走后通过启动探针。应用、工作台�
 | 文档 / 登记 | 已核：登记互相勾稽，7 台生成器 `--check` 全 rc=0 |
 | 代码 | 已核：静态与反例断言在套件内 |
 | 构建 | 已核：Python 侧可导入安装（离线隔离安装 PASS，见 `config/isolated-install-verdict.json`）；`apps/workbench` bundle 离线可重建，且"committed 字节 == 现构建字节"由 `scripts/check_workbench_bundle_drift.py` 现算、`tests/unified/test_v36_workbench_bundle_rebuild.py` 断言（该行曾写"不可重建"，是 §15.50 之后没跟着改的旧状态，见 §五 1 ②） |
-| 运行 | 已核：168 端点逐路由实测（`migration/route-surface.csv`），loopback HTTP |
+| 运行 | 历史全扫按原绑定收据读取。当前 [路由登记](migration/route-surface.csv)是端点目录；新 XCF 的可达与输入拒绝探针不等于正向业务验收。后者按[集成候选](docs/aiwork-v2/INTEGRATION-CANDIDATE.md)区分同版本证据。 |
 | 外部 Agent / 宿主真实往返 | 未做：`NOT_RUN`，不拿合成回执冒充 |
 | 迁移恢复 | 已核（合成夹具与副本）：崩溃注入下旧字节不被半写；真实私有数据迁移仍 `NOT_RUN` |
-| 安装态 | 已核：wheel 安装后读回通过，含随包发布的领域包校验器可载入 |
+| 安装态 | 历史 wheel 已安装并读回；[原隔离安装裁决](config/isolated-install-verdict.json)不授予当前候选安装资格。当前候选须另核 wheel 和安装产物。 |
 | 用户验收 | 未做：真人专业签字是 Human Gate，不由 Agent 代签 |
 
 ## 四、唯一维护位置（防止出现第二套当前权威）

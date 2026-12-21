@@ -7,10 +7,11 @@
 | 分支 | 用途 |
 |---|---|
 | `main` | 稳定主线，只接收通过验收且获准交付的提交 |
-| `integration/<主题>-YYYYMMDD` | 一批逻辑相关的工作，从当前 `main` 开始。已有审计分支可继续完成其批次 |
+| `integration/aiwork-current` | 唯一长期现行集成线；从其确切 HEAD 创建独立本地工作树 |
+| `archive/aiwork-history` | 只供历史索引与恢复，不合到主线 |
 
 - 不重写已推送的历史：`--force` / `--force-with-lease` / `commit --amend` 已推送的提交都是禁止动作。
-- 打标签只用带注标签，且必须指向一次全量收据对应的提交。
+- Git 检查点不等于发布。获准的 `history-archive`、`integration-current` 是非发布带注锚点；正式发布标签仍须指向经全量收据验收的候选，按现行权限单独放行。详见[云端仓库治理](docs/CLOUD-REPOSITORY.md)。
 
 ## 评审与合并
 

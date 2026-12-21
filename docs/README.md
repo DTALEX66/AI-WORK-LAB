@@ -1,5 +1,7 @@
 # AI-WORK-LAB 文档索引
 
+[云端仓库治理](CLOUD-REPOSITORY.md) · [V2 当前候选](aiwork-v2/INTEGRATION-CANDIDATE.md)。历史归档通过治理入口进入，不复制到本分支。
+
 回到[当前状态](../PROJECT_CURRENT.md) · [启动工作台](../README.md#打开任务交接工作台) · [复验步骤](../CONTRIBUTING.md#新检出复验)
 
 ## 当前登记
