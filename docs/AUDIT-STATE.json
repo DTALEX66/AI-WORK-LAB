@@ -52,14 +52,18 @@
     "files_in_head_commit_observed": 1226,
     "prepush_hook": {
       "path": ".git/hooks/pre-push",
-      "present": true,
-      "sha256_observed": "036bfc7f0666d130383284566ff9f5d29c9613e133a9fe28f91d65dae3f94d68",
+      "present_at_upload": true,
+      "sha256_observed_at_upload": "036bfc7f0666d130383284566ff9f5d29c9613e133a9fe28f91d65dae3f94d68",
+      "bytes_at_upload": 2081,
+      "blocks_push_when_invoked_at_upload": true,
+      "present_on_this_machine": false,
+      "sha256_observed_on_this_machine": null,
+      "bytes_on_this_machine": 0,
+      "blocks_push_when_invoked_on_this_machine": false,
       "bytes_observed": 443,
       "was_removed": false,
       "was_bypassed_with_no_verify": false,
-      "note": "per §6 the hook was temporarily relocated for the single authorised push and put back byte-for-byte; this record re-reads its digest now",
-      "bytes": 2081,
-      "blocks_push_when_invoked": true
+      "note": "per §6 the hook was temporarily relocated for the single authorised push and put back byte-for-byte; the *_at_upload values are that observation, and the *_on_this_machine values are what the machine that generated this record could see (a clone has no .git/hooks directory, and neither does a worktree, whose .git is a file)"
     },
     "evidence_directory": ".project-local/push-20261031",
     "evidence_directory_is_gitignored": true,
@@ -103,7 +107,7 @@
       "rows": 48
     },
     "migration/route-surface.csv": {
-      "rows": 166
+      "rows": 168
     },
     "migration/ui-entry-disposition.csv": {
       "rows": 56

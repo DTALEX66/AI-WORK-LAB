@@ -141,3 +141,44 @@ Owner 批准恢复可审计的推送校验；本批只可将经过检查的归�
 - 验证日志与授权文件留在本机或隔离环境，不提交、不外发。操作人根据当批 Owner 决定创建 `aiwork.push-authorization/v1` 记录（`repository, ref, candidate, base, expires_at, authorized`）。JSON 不会自行证明用户身份，也不能替代 Owner 授权。独立运行覆盖新增代码和包内容的测试，保留原始报告；`aiwork.push-receipt/v1` 记录 `candidate, base, tree, failed, checks`，其中 `governance_tests`、`wheel_parity` 的 `exit_code, report, sha256` 分别绑定本批真实报告。每份报告使用 `aiwork.push-check/v1`，正文也必须声明同一 `candidate, base, tree`、对应检查名、零退出码和至少一项已验证断言。
 - 普通 Git 操作可在**独立检出**先记录现有 `core.hooksPath`，检查无其他已用守卫后设置 `git config --local core.hooksPath .githooks`，并设置 `AIWORK_PUSH_AUTHORIZATION`、`AIWORK_PUSH_RECEIPT` 为授权和回执文件的绝对路径；`AIWORK_PUSH_PYTHON` 可指定经核实的 Python。不要覆盖他人 hook 或改全局 Git 配置。不使用 `--no-verify`。
 - 云端仅在同一精确提交上执行 `python -B scripts/check_push_gate.py --candidate <新SHA> --expected-base <旧SHA> --authorization <授权文件> --receipt <回执文件>` 通过后，才可用官方 GitHub 连接更新已核对的集成 ref。更新前重读远端旧 SHA，禁止强推；更新后读回新 SHA、父提交与树。该脚本是出站操作门禁，不宣称是 GitHub 服务器强制保护或系统级出站隔离。
+
+### 授权追加：2026-12-21 本轮收口上传（集成分支版本化推送校验流程下）
+
+Owner 原话（逐字）：「完成本轮 停止任务 该上传的全部上传」。这是会话内指令，无外部任务包、
+无源哈希，按 §4 的先例登记；本节只**定点放行**下列动作，其余边界不变。
+
+放行的动作：
+
+1. 把本轮候选提交快进到 `refs/heads/integration/aiwork-current`。候选是
+   `932956f097193fb25210023ca28bb326acfe0c1b`，其父提交正是该 ref 的当前尖端
+   `912b7946a3c8933c0dcb6054615d574bbd47a251`（单一直接快进）。本轮先读了远端：
+   远端当时只有 `main`（`0de0bb1`）、`archive/aiwork-history`（`d162dba`）、
+   `integration/aiwork-current`（`912b7946`）三条分支。
+2. 走完上一节（2026-12-21 集成分支版本化推送校验）的流程：生成
+   `aiwork.push-check/v1` 报告与 `aiwork.push-receipt/v1` 收据、生成
+   `aiwork.push-authorization/v1` 授权记录、`scripts/check_push_gate.py` 通过，
+   然后才用官方 GitHub 连接更新那一条 ref。更新前重读远端旧 SHA，禁止强推；
+   更新后读回新 SHA、父提交与树。
+3. 授权记录与收据留在本机 `.project-local/`，**不提交、不外发**。
+
+不放行的（继续禁止）：`--force` / `--force-with-lease`、改写已推送历史、
+删除或移动已推送标签、`main` 的快进并入、PR、Release、发布、部署、触发远程 CI、
+上传 `.project-local/` 的任何内容（数据库、日志、报告、截图、任务包）、
+改动远端可见性。
+
+本轮同样未做、也不在授权范围内的：启动任何真实宿主（Adobe）或外部模型、
+签真人验收、读真实私有库或凭据、访问 E:/F: 盘。
+
+本批候选的实测依据（留在本机，不入 Git）：
+
+- 隔离安装验证 `scripts/verify_isolated_install.py`：`overall=PASS`，
+  `failed_required=[]`、`blocked=[]`；三类结果分开读：
+  `source-audit` 3 pass（仓库自身的引用守卫在**同 SHA 的完整独立检出**里 16 passed）、
+  `installed-behavior` 15 pass（含新增的 `runtime-origin`：
+  `runtime_origin=packaged` 且 `bundle_origin=packaged`）、
+  `environment-health` 1 pass。
+- 公开面危害扫描 `scripts/check_public_hazards.py --check --commit <候选>`：
+  954 个跟踪文件全部读完，findings 5（全部 example-literal），`blocking` 0，rc=0。
+- 工作台前端：按 `config/rebuilt-artifacts.json` 声明的 vite 6.4.6 与
+  `package.json` 的 typescript ~5.6.3 在隔离目录重建，两次独立构建摘要逐字节相同；
+  `scripts/check_workbench_bundle_drift.py` 判 `MATCH`、rc=0。

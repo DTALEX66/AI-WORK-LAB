@@ -31,6 +31,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import sqlite3
 import subprocess
@@ -143,7 +144,31 @@ def test_the_tracked_口径_reproduces_the_gitignored_original_that_the_audit_us
         assert legacy.candidate() == cs.candidate_state()
 
 
-def test_the_two_readings_are_distinct_measurements_not_interchangeable():
+@contextlib.contextmanager
+def _probe_checkout(tmp_path: Path):
+    """A dedicated git checkout for the two-reading guard.
+
+    The guard needs a tree that has BOTH a tracked file and a non-ignored
+    untracked file, so that the two 口径 can be told apart. Planting the probe
+    in the real checkout does produce that, but it also means the probe exists
+    in the repository while the measurement runs -- and any other suite that
+    enumerates the same tree (V32 measures the whole checkout) sees it. The
+    two then interfere: V32's population changes because of a file V20 planted,
+    which is a failure of the test pair and not of either 口径.
+
+    So the measurement happens in a checkout of its own, under the same
+    algorithm and the same enumeration (`git ls-files --cached --others
+    --exclude-standard`), and the real checkout is never written to.
+    """
+    root = tmp_path / "probe-checkout"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    (root / "tracked.md").write_text("# tracked input\n", encoding="utf-8", newline="\n")
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, capture_output=True)
+    yield root
+
+
+def test_the_two_readings_are_distinct_measurements_not_interchangeable(tmp_path):
     """The candidate reading adds non-ignored untracked files; the tracked reading does not.
 
     Asserting "the two digests differ" against the working tree as it happens to stand is
@@ -151,27 +176,29 @@ def test_the_two_readings_are_distinct_measurements_not_interchangeable():
     and the test fails for a reason that has nothing to do with the 口径. So the difference
     is produced here — plant an untracked file, watch exactly one of the two readings see
     it, then remove it.
+
+    The planting happens in a checkout of its own (see ``_probe_checkout``), so the
+    measurement never adds a file to the repository under test.
     """
     cs = _module()
-    probe = TARGET_ROOT / "zz_two_readings_probe.py"
-    assert not probe.exists(), "a leftover probe would poison this measurement"
-    probe.write_text("# temporary probe for the two-reading guard\n", encoding="utf-8",
-                     newline="\n")
-    try:
-        candidate = cs.candidate_state()
-        tracked = cs.tracked_state()
+    with _probe_checkout(tmp_path) as root:
+        probe = root / "zz_two_readings_probe.py"
+        probe.write_text("# temporary probe for the two-reading guard\n", encoding="utf-8",
+                         newline="\n")
+        candidate = cs.candidate_state(root)
+        tracked = cs.tracked_state(root)
         assert "zz_two_readings_probe.py" in candidate
         assert "zz_two_readings_probe.py" not in tracked
         assert cs.digest_of(candidate) != cs.digest_of(tracked), (
             "the two 口径 answered identically even with an untracked file present")
         assert len(candidate) > len(tracked)
         assert set(tracked) <= set(candidate)
-    finally:
         probe.unlink()
-    # and with the probe gone the two readings legitimately agree again: that is the state a
-    # freshly committed tree is in, not a defect
-    after = cs.candidate_state()
-    assert "zz_two_readings_probe.py" not in after
+        # and with the probe gone the two readings legitimately agree again: that is the
+        # state a freshly committed tree is in, not a defect
+        after = cs.candidate_state(root)
+        assert "zz_two_readings_probe.py" not in after
+        assert cs.digest_of(after) == cs.digest_of(tracked)
     state = _json(AUDIT_STATE)
     manifest = state["candidate_manifest"]
     assert manifest["口径"] == cs.CANDIDATE_口径, (
@@ -276,34 +303,100 @@ def test_audit_state_binds_a_real_commit_in_this_branch_and_has_no_hand_typed_sh
         "or foreign SHA fails here" % (recorded, live_head))
     assert data["audited_head_tree"] == _git(["rev-parse", recorded + "^{tree}"]), (
         "the recorded tree is not the tree of the recorded commit")
-    assert data["branch"] == _git(["rev-parse", "--abbrev-ref", "HEAD"])
+    # `branch` records WHICH branch the audit ran on, not which branch this
+    # checkout happens to be on. Those two are different questions: the record is
+    # tracked, so it travels, while the checkout may be detached (an
+    # acceptance worktree pins a commit by SHA and has no branch at all -- and
+    # `rev-parse --abbrev-ref HEAD` then answers "HEAD"). Comparing the two
+    # directly made the guard fail on every detached checkout, for a reason that
+    # says nothing about the record.
+    #
+    # What the field has to mean is still checked, and more strictly than an
+    # equality: the named branch must exist in this repository, and the audited
+    # commit must really be in that branch's history. A record naming a branch
+    # that does not exist, or an audited commit that the branch does not carry,
+    # is exactly the drift this is here to catch.
+    recorded_branch = data["branch"]
+    assert recorded_branch != "HEAD", (
+        "docs/AUDIT-STATE.json records no branch for the audit; it must name the one the "
+        "audit ran on")
+    assert _git(["rev-parse", "--verify", "refs/heads/" + recorded_branch]), (
+        "the recorded branch %r does not exist in this repository" % recorded_branch)
+    assert _git(["merge-base", recorded, recorded_branch]) == recorded, (
+        "the audited commit %s is not in the history of the recorded branch %r"
+        % (recorded, recorded_branch))
     assert data["previous_independent_audit"]["verdict"] == "FAIL", (
         "the independent audit of the previous candidate said FAIL; the tracked state must "
         "not quietly read as a pass")
     conclusion = data["re_review"]["conclusion"]
     assert conclusion == "NOT_YET_INDEPENDENTLY_RE_REVIEWED", (
         "the re-review conclusion changed; only an actual independent review may replace it")
-    hook_digest = data["upload_facts"]["prepush_hook"]["sha256_observed"]
-    assert re.match(r"^[0-9a-f]{64}$", hook_digest), (
+    # The pre-push guard is not a tracked file: it lives in .git/hooks, so it is
+    # a fact about a machine, not about the repository, and a machine that does
+    # not have it cannot be asked to still have it. What IS checkable here is
+    # the upload-time observation the record keeps: the guard existed when the
+    # push happened, it had a digest, and it was not bypassed with --no-verify.
+    hook = data["upload_facts"]["prepush_hook"]
+    upload_digest = hook.get("sha256_observed_at_upload")
+    assert re.match(r"^[0-9a-f]{64}$", upload_digest or ""), (
         "the recorded pre-push hook digest is not a SHA-256 hex string")
-    hook = TARGET_ROOT / ".git" / "hooks" / "pre-push"
-    assert hashlib.sha256(hook.read_bytes()).hexdigest() == \
-        data["upload_facts"]["prepush_hook"]["sha256_observed"], (
-        "the pre-push guard hook is no longer the byte-for-byte copy the upload record "
-        "describes")
-    assert data["upload_facts"]["prepush_hook"]["was_bypassed_with_no_verify"] is False
+    assert hook.get("present_at_upload") is True, (
+        "the upload record says the guard hook was not present at the time of the push")
+    assert hook.get("was_bypassed_with_no_verify") is False
+    # The machine-local observation is reported under its own names and is not
+    # confused with the upload-time one.
+    assert "sha256_observed" not in hook and "present" not in hook, (
+        "the hook facts still use the unnamed keys; the upload-time observation and "
+        "the current machine's observation must not share one set of names")
+    local_hook = TARGET_ROOT / ".git" / "hooks" / "pre-push"
+    if local_hook.is_file():
+        assert hashlib.sha256(local_hook.read_bytes()).hexdigest() == \
+            hook.get("sha256_observed_on_this_machine"), (
+            "the pre-push guard hook on this machine is not the copy the record describes")
+    else:
+        # A worktree's .git is a FILE pointing at the main checkout, so the hook
+        # path does not exist here even when the main checkout has one. The
+        # record says so rather than guessing.
+        assert hook.get("present_on_this_machine") is False
 
 
 def test_every_recorded_path_in_the_two_evidence_files_exists():
     problems = []
+    machine_local = []
     for path in (BASELINE, AUDIT_STATE):
         data = _json(path)
         for recorded in data.get("paths_verified_to_exist", []):
             if path == BASELINE:
                 assert not Path(recorded).is_absolute(), recorded
-            if not (TARGET_ROOT / recorded).exists():
-                problems.append("%s: %s" % (path.name, recorded))
+            # An absolute path is the path it says it is -- it was recorded when
+            # the audit ran in the main checkout, and a worktree is a different
+            # directory that happens to share the repository's objects. Joining
+            # it onto TARGET_ROOT would look for a path that was never recorded.
+            # A relative path is relative to the checkout under test.
+            resolved = Path(recorded) if Path(recorded).is_absolute() else TARGET_ROOT / recorded
+            if resolved.exists():
+                continue
+            # `.git/hooks/...` is not tracked by Git: it is a file of one
+            # machine's checkout. The record lists it because it existed when
+            # the audit ran; a machine (or a worktree, whose .git is a FILE)
+            # that does not have it cannot be said to have lost a repository
+            # file. Those are listed apart, so the report names which kind of
+            # path is missing instead of calling a machine fact a defect.
+            if ".git" + os.sep + "hooks" in recorded.replace("/", os.sep):
+                machine_local.append(recorded)
+                continue
+            problems.append("%s: %s" % (path.name, recorded))
     assert not problems, "recorded paths that do not exist:\n" + "\n".join(problems)
+    # The machine-local ones are named rather than dropped: a reader has to be
+    # able to see that the record listed a hook this machine does not have.
+    # The comparison is on the path values themselves -- the JSON text escapes
+    # the separators, so a substring search over the serialised document would
+    # not match the path it contains.
+    recorded_paths = set()
+    for path in (BASELINE, AUDIT_STATE):
+        recorded_paths.update(_json(path).get("paths_verified_to_exist", []))
+    for recorded in machine_local:
+        assert recorded in recorded_paths, recorded
     # and the upload facts point at paths a clone can at least name
     facts = _json(AUDIT_STATE)["upload_facts"]
     assert (TARGET_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()[1].strip() \

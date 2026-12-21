@@ -2021,7 +2021,7 @@ ${delivery || "未填写"}
   const creating = params.get("create") === "1";
   const fresh = params.get("fresh") === "1";
   if (!fresh) freshRequirement = null;
-  const project2 = projectId !== null ? projects2.find((row) => row.project_id === projectId) : designProject !== null ? projects2.find((row) => row.root_path === designProject) : fresh || creating && projects2.length > 1 ? void 0 : projects2[0];
+  const project2 = projectId !== null ? projects2.find((row) => row.project_id === projectId) : designProject !== null ? projects2.find((row) => row.root_path === designProject) : fresh || creating ? void 0 : projects2[0];
   const notice = el("p", { role: "status", "aria-live": "polite", class: "handoff-notice" });
   const panel = el("fieldset", { class: "handoff-board", "aria-label": "任务交接" });
   const left = el("div", { class: "handoff-index" });
@@ -2102,15 +2102,12 @@ ${delivery || "未填写"}
     { "aria-label": "选择设计项目", onchange: () => refresh2(projectBox.value, "", creating) },
     ...projects2.map((p) => option(p.project_id, p.display_name))
   );
-  left.append(section(
-    "设计项目",
-    ...projects2.length ? [projectBox] : [],
-    fold("新建设计项目", field("项目名称", name), createProject)
-  ));
+  const createProjectFold = fold("新建设计项目", field("项目名称", name), createProject);
+  left.append(section("设计项目", ...projects2.length ? [projectBox] : [], createProjectFold));
   if (!project2) {
     if (projects2.length) projectBox.selectedIndex = -1;
     right.append(el("p", {}, designProject !== null ? "未找到本项目的统一交接记录。" : projects2.length ? "请选择现有项目。" : "创建一个设计项目，开始第一次任务交接。"));
-    if (!projects2.length || fresh) left.querySelector("details").open = true;
+    if (creating || !projects2.length || fresh) createProjectFold.open = true;
     if (fresh && freshRequirement) right.append(el("p", {}, "本次需求（尚未保存）：", freshRequirement.text));
     return;
   }

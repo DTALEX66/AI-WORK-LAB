@@ -60,6 +60,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
@@ -181,13 +182,107 @@ REQUIRED_ROUTES = ("/api/health", "/api/domains", "/api/target-profiles",
 CHECKS: list[dict] = []
 REQUIRED_IDS: list[str] = []
 
+#: The three questions a verification run answers, kept apart.
+#:
+#: They used to be one list, and one list cannot say which of them failed: a red
+#: row might be a product defect, or a fact about the machine, or a fact about
+#: the checkout the run happened to be made from. Conflating them is what let
+#: "the suite is red" be reported without saying what is actually broken.
+#:
+#: * ``source-audit`` -- the repository's own contents, read in a COMPLETE
+#:   checkout of the same SHA. These rows need the tracked bytes, the git
+#:   index and the repository's own facts.
+#: * ``installed-behavior`` -- the product as an installed user meets it: the
+#:   install directory, the real launcher, a non-source working directory.
+#:   These rows must not depend on the checkout.
+#: * ``environment-health`` -- what THIS machine can and cannot observe. A
+#:   missing read-only source root, a hook this machine does not have, an
+#:   interpreter version that differs from the recorded one: these are
+#:   prerequisites, and a row in this class says which prerequisite is absent
+#:   rather than calling the product broken.
+CHECK_CLASSES = ("source-audit", "installed-behavior", "environment-health")
+
+#: Which class each check belongs to. A check that is not listed here is a
+#: programming error in this file, not a silent default: ``record`` refuses.
+CHECK_CLASS_OF = {
+    "isolated-install-present": "installed-behavior",
+    "install-tree-matches-wheel": "installed-behavior",
+    "imports-origin": "installed-behavior",
+    "runtime-origin": "installed-behavior",
+    "third-party-deps": "environment-health",
+    "console-script-entry": "installed-behavior",
+    "cli-entry-listening": "installed-behavior",
+    "route-sweep": "installed-behavior",
+    "resource-readback": "installed-behavior",
+    "work-contract-read": "installed-behavior",
+    "work-config-registry": "installed-behavior",
+    "workbench-ui-assets": "installed-behavior",
+    "capability-library-assets": "installed-behavior",
+    "host-adapter-bridge-assets": "installed-behavior",
+    "legacy-regression": "installed-behavior",
+    "regression-path-loading-test": "installed-behavior",
+    "source-citation-provenance": "source-audit",
+    "source-audit-in-clean-checkout": "source-audit",
+    "source-tree-read-only": "source-audit",
+}
+
 
 def record(check_id: str, verdict: str, *, summary: str, evidence: dict,
            required: bool = False) -> None:
-    CHECKS.append({"id": check_id, "verdict": verdict, "summary": summary, **evidence})
+    check_class = CHECK_CLASS_OF.get(check_id)
+    if check_class is None:
+        raise SystemExit("check %r has no class; add it to CHECK_CLASS_OF so the report "
+                         "can say WHICH question it answers" % check_id)
+    CHECKS.append({"id": check_id, "class": check_class, "verdict": verdict,
+                   "summary": summary, **evidence})
     if required:
         REQUIRED_IDS.append(check_id)
-    print(f"[{verdict}] {check_id}: {summary}", flush=True)
+    print(f"[{verdict}] {check_class}/{check_id}: {summary}", flush=True)
+
+
+def classify(checks: list[dict]) -> dict:
+    """Group the checks by the question they answer, with the failure counts."""
+    grouped: dict[str, dict] = {}
+    for name in CHECK_CLASSES:
+        rows = [row for row in checks if row.get("class") == name]
+        grouped[name] = {
+            "checks": [row["id"] for row in rows],
+            "pass": sum(1 for row in rows if row["verdict"] == "PASS"),
+            "fail": sum(1 for row in rows if row["verdict"] == "FAIL"),
+            "blocked": sum(1 for row in rows if row["verdict"] == "BLOCKED"),
+            "verdicts": {row["id"]: row["verdict"] for row in rows},
+        }
+    return grouped
+
+
+def clone_for_audit(workdir: Path) -> Path:
+    """A complete independent checkout of the SAME SHA, for the repository's own audit.
+
+    The clone is made from this checkout's HEAD, so the audit reads the commit
+    under test rather than whatever the working tree happens to hold. It is
+    made with --no-hardlinks (a hardlinked clone shares objects with the
+    original, and the guard this runs reads git objects) and into a short root,
+    because Windows MAX_PATH bites a nested temporary path.
+
+    The clone lives inside ``workdir``, which the report already declares as
+    the only place this run writes.
+    """
+    root = workdir / "audit-clone"
+    completed = subprocess.run(
+        ["git", "clone", "--quiet", "--no-hardlinks", "--no-shared",
+         str(SOURCE_ROOT), str(root)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800)
+    if completed.returncode != 0:
+        raise OSError("git clone failed: %s" % completed.stderr[-400:])
+    return root
+
+
+def clone_for_audit_sha(root: Path) -> str:
+    """The SHA the audit clone actually checked out."""
+    completed = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(root),
+                               capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=60)
+    return completed.stdout.strip()
 
 
 def tail(text: str, limit: int = 1500) -> str:
@@ -327,6 +422,28 @@ if task == "imports":
         except Exception as exc:  # noqa: BLE001
             deps[mod] = {"resolved": False, "error": "%s: %s" % (type(exc).__name__, exc)}
     out.update({"imported": imported, "deps": deps, "module_count": len(imported)})
+elif task == "origin":
+    # WHICH copy is running, and WHICH bundle it would serve. The module
+    # imports were checked; this asks the other question: an installed tree
+    # that serves the checkout's bundle passes every import check and is still
+    # not the product the wheel built. Measured on this machine: started from
+    # inside the checkout, the service reported bundleOrigin "source" while
+    # every module still imported from the install.
+    from backend.core import runtime_origin
+    observed = runtime_origin.observe()
+    out["runtime_origin"] = observed
+    if observed["runtime_origin"] != "packaged":
+        problems.append("runtime origin is %r, not 'packaged': %s"
+                        % (observed["runtime_origin"], observed["basis"]))
+    package_root = Path(observed["package_root"]).resolve()
+    if not (isolated == package_root or isolated in package_root.parents):
+        problems.append("the running package root is outside the install directory: %s"
+                        % package_root)
+    served = runtime_origin.bundle_origin()
+    out["bundle_origin"] = served
+    if served != "packaged":
+        problems.append("the bundle this process would serve is %r, not 'packaged' -- the "
+                        "installed tree would serve the checkout's build" % served)
 elif task == "resources":
     from importlib.resources import files
     from design_lab.runtime.state_resources import repo_resource, state_schema
@@ -664,8 +781,32 @@ def run_regression(python: Path, staging: Path, env: dict, cmd_tail: list[str],
 
 def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
                targets: list[str]) -> dict:
-    cmd = [str(python), "-B", "-m", "pytest", *cmd_tail, "--rootdir", str(root),
-           *targets]
+    """Run pytest with a basetemp this run owns.
+
+    Without one, pytest uses the shared
+    ``%TEMP%\\pytest-of-<user>\\pytest-current`` and cleans it up at session
+    end. On this machine that directory cannot be cleaned --
+    ``PermissionError: [WinError 5]`` -- so the run exits 1 AFTER its assertions
+    have passed, and the report shows "no summary line" for a run that was
+    green. Measured on this machine: the same V32 file is ``16 passed`` with
+    its own basetemp and exits 1 with the shared one.
+
+    The shared directory is neither written to nor deleted here; each run gets
+    a fresh directory of its own under the system temporary directory.
+
+    The system temporary directory and not the checkout: pytest removes its
+    basetemp at the end of a session, and a run that produces hundreds of
+    temporary files asks for a bulk delete. On this machine a bulk delete
+    inside the repository is refused by a deletion guard, which turns a green
+    run into a teardown error -- the same shape as the shared-directory
+    failure, one level further out. The scratch tree this verification owns
+    stays where it is; only pytest's own scratch moves.
+    """
+    basetemp = Path(tempfile.gettempdir()) / (
+        "awl-basetemp-" + uuid.uuid4().hex[:12])
+    basetemp.mkdir(parents=True, exist_ok=True)
+    cmd = [str(python), "-B", "-m", "pytest", *cmd_tail,
+           "--basetemp", str(basetemp), "--rootdir", str(root), *targets]
     finished = subprocess.run(cmd, cwd=str(root), env=env, text=True,
                               encoding="utf-8", errors="replace", timeout=2400,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -678,6 +819,7 @@ def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
                                                   "no tests ran"))),
                    "no summary line")
     return {"command": cmd, "cwd": str(root), "exit_code": finished.returncode,
+            "basetemp": str(basetemp),
             "summary_line": summary, "failed": failed, "failed_count": len(failed),
             "stdout_tail": tail(finished.stdout, 4000), "stderr_tail": tail(finished.stderr,
                                                                             2000)}
@@ -838,6 +980,38 @@ def main(argv: list[str] | None = None) -> int:
                      "resolved_files": imports_out.get("imported"),
                      "problems": imports_out.get("problems"),
                      "stderr_tail": tail(proc.stderr)})
+
+    # 2b. WHICH copy is running, and WHICH bundle it would serve.
+    #
+    # The import check above proves the modules came out of the install. This
+    # asks the question that check cannot: an installed tree that serves the
+    # CHECKOUT's bundle satisfies every import assertion and still is not the
+    # product the wheel built. Measured on this machine: started from inside
+    # the source checkout, the service reported bundleOrigin "source" while
+    # every module still imported from the install directory. A verification
+    # that reported PASS there would be reporting the wrong thing.
+    origin_proc = run_child(python, child_script, workdir, iso_env,
+                            ["origin", str(SOURCE_ROOT), str(isolated), "{}"])
+    origin_out = parse_child(origin_proc.stdout)
+    observed = origin_out.get("runtime_origin") or {}
+    record("runtime-origin",
+           "PASS" if origin_proc.returncode == 0 and origin_out.get("ok") else "FAIL",
+           summary=("the running tree is the installed package and it serves the installed "
+                    "bundle (runtime_origin=packaged, bundle_origin=packaged)"
+                    if origin_out.get("ok") else
+                    "the running tree is not the installed product: runtime_origin=%r, "
+                    "bundle_origin=%r (%s)"
+                    % (observed.get("runtime_origin"), origin_out.get("bundle_origin"),
+                       observed.get("basis") or "no basis recorded")),
+           evidence={"command": "%s -B %s origin %s %s" % (python, child_script,
+                                                          SOURCE_ROOT, isolated),
+                     "cwd": str(workdir), "interpreter": str(python),
+                     "exit_code": origin_proc.returncode,
+                     "pythonpath": iso_env["PYTHONPATH"],
+                     "runtime_origin": observed,
+                     "bundle_origin": origin_out.get("bundle_origin"),
+                     "problems": origin_out.get("problems"),
+                     "stderr_tail": tail(origin_proc.stderr)})
 
     deps = imports_out.get("deps", {})
     missing = sorted(name for name, info in deps.items() if not info.get("resolved"))
@@ -1194,20 +1368,82 @@ def main(argv: list[str] | None = None) -> int:
                required=True)
 
         # No Git metadata or source modules are copied into the isolated test root.
-        # Re-run the citation ledger/accountability guard from this actual checkout,
-        # without replacing its index or laundering its failures into an installed PASS.
-        source_provenance = run_pytest(
-            python, SOURCE_ROOT, base_env, cmd_tail,
-            ["tests/unified/test_v32_population_measurements.py"])
-        record("source-citation-provenance",
-               "PASS" if source_provenance["exit_code"] == 0 else "FAIL",
-               summary=("Source checkout with its real Git index and tracked bytes; "
-                        "not wheel evidence: " + source_provenance["summary_line"]),
-               evidence={"source_test": source_provenance,
-                         "dependencies": ["git ls-files", "complete actual checkout",
-                                          "config/citation-exemptions.json", "migration/copies.json"],
-                         "full_staged_suite_is_diagnostic": True},
-               required=False)
+        #
+        # The repository's own audit runs in a COMPLETE INDEPENDENT CHECKOUT of
+        # the same SHA, not in this working tree. Two reasons, and both are
+        # about not laundering a fact:
+        #
+        #   * the working tree may carry uncommitted edits, so a run there
+        #     measures bytes that are not the commit under test;
+        #   * a clone has its own git index and its own tracked bytes, which is
+        #     what the citation ledger guard is about -- running it against the
+        #     directory it happens to sit in proves less than running it
+        #     against a checkout that was made from the commit.
+        #
+        # The clone is made with --no-hardlinks into a short root (Windows
+        # MAX_PATH bites otherwise) and is removed when the run ends.
+        audit_clone = None
+        clone_error = None
+        try:
+            audit_clone = clone_for_audit(workdir)
+            clone_sha = clone_for_audit_sha(audit_clone)
+        except (OSError, subprocess.SubprocessError) as exc:
+            clone_error = "%s: %s" % (type(exc).__name__, exc)
+        if audit_clone is None:
+            record("source-audit-in-clean-checkout", "BLOCKED",
+                   summary=("the repository audit needs a complete independent checkout of "
+                            "the same SHA, and this machine could not make one: %s"
+                            % (clone_error or "unknown reason")),
+                   evidence={"clone_error": clone_error,
+                             "note": "the citation guard below was still run against this "
+                                     "working tree, and its result is reported as such"},
+                   required=False)
+            source_provenance = run_pytest(
+                python, SOURCE_ROOT, base_env, cmd_tail,
+                ["tests/unified/test_v32_population_measurements.py"])
+            record("source-citation-provenance",
+                   "PASS" if source_provenance["exit_code"] == 0 else "FAIL",
+                   summary=("Source checkout with its real Git index and tracked bytes; "
+                            "not wheel evidence: " + source_provenance["summary_line"]),
+                   evidence={"source_test": source_provenance,
+                             "ran_in": "this working tree (no independent checkout available)",
+                             "dependencies": ["git ls-files", "complete actual checkout",
+                                              "config/citation-exemptions.json",
+                                              "migration/copies.json"],
+                             "full_staged_suite_is_diagnostic": True},
+                   required=False)
+        else:
+            audit_env = child_env([str(audit_clone),
+                                   str(audit_clone / "domains" / "design")])
+            audit_run = run_pytest(
+                python, audit_clone, audit_env, cmd_tail,
+                ["tests/unified/test_v32_population_measurements.py"])
+            record("source-audit-in-clean-checkout",
+                   "PASS" if audit_run["exit_code"] == 0 else "FAIL",
+                   summary=("the repository's own citation guard ran in an independent clone "
+                            "of %s and answered: %s"
+                            % (audit_clone.name, audit_run["summary_line"])),
+                   evidence={"clone": str(audit_clone),
+                             "clone_sha": clone_sha,
+                             "command": audit_run["command"],
+                             "cwd": audit_run["cwd"],
+                             "exit_code": audit_run["exit_code"],
+                             "summary_line": audit_run["summary_line"],
+                             "failed": audit_run["failed"],
+                             "stdout_tail": audit_run["stdout_tail"],
+                             "stderr_tail": audit_run["stderr_tail"]},
+                   required=True)
+            record("source-citation-provenance",
+                   "PASS" if audit_run["exit_code"] == 0 else "FAIL",
+                   summary=("Source checkout with its real Git index and tracked bytes; "
+                            "not wheel evidence: " + audit_run["summary_line"]),
+                   evidence={"source_test": audit_run,
+                             "ran_in": "an independent clone of the same SHA",
+                             "dependencies": ["git ls-files", "complete actual checkout",
+                                              "config/citation-exemptions.json",
+                                              "migration/copies.json"],
+                             "full_staged_suite_is_diagnostic": True},
+                   required=False)
 
         # the projection test that used to be excluded by construction: it now imports its
         # subject as a package module, so an install can actually be judged on it
@@ -1247,6 +1483,11 @@ def main(argv: list[str] | None = None) -> int:
                        if c["id"] in REQUIRED_IDS and c["verdict"] != "PASS"]
     blocked = [c["id"] for c in CHECKS if c["verdict"] == "BLOCKED"]
     report["checks"] = CHECKS
+    # The three questions, answered separately. A reader who wants to know
+    # "is the product broken" reads installed-behavior; "what is wrong with the
+    # repository" reads source-audit; "what could this machine not observe"
+    # reads environment-health. One overall verdict cannot carry all three.
+    report["by_class"] = classify(CHECKS)
     report["failed_required"] = failed_required
     report["blocked"] = blocked
     report["overall"] = ("FAIL" if failed_required else
@@ -1255,6 +1496,9 @@ def main(argv: list[str] | None = None) -> int:
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({"overall": report["overall"], "failed_required": failed_required,
                       "blocked": blocked, "report": str(report_path),
+                      "by_class": {name: {"pass": row["pass"], "fail": row["fail"],
+                                          "blocked": row["blocked"]}
+                                   for name, row in report["by_class"].items()},
                       "scratch_dir": str(workdir)}, ensure_ascii=False), flush=True)
     return 1 if failed_required else 0
 

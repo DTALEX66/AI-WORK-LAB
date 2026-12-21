@@ -700,7 +700,13 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   if (!fresh) freshRequirement = null;
   const project = projectId !== null ? projects.find(row => row.project_id === projectId)
     : designProject !== null ? projects.find(row => row.root_path === designProject)
-    : fresh || (creating && projects.length > 1) ? undefined : projects[0];
+    // `?create=1` means "open the create form", so no project is selected and
+    // the create fold is opened. It used to be `creating && projects.length > 1`,
+    // which made the route behave differently depending on how many projects
+    // happened to exist: with none, or with two or more, the form opened; with
+    // exactly ONE it silently selected that project instead and left the form
+    // folded -- the same URL, two different screens, decided by a count.
+    : fresh || creating ? undefined : projects[0];
   const notice = el('p', { role: 'status', 'aria-live': 'polite', class: 'handoff-notice' });
   const panel = el('fieldset', { class: 'handoff-board', 'aria-label': '任务交接' });
   const left = el('div', { class: 'handoff-index' });
@@ -762,13 +768,20 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   });
   const projectBox = el('select', { 'aria-label': '选择设计项目', onchange: () => refresh(projectBox.value, '', creating) },
     ...projects.map(p => option(p.project_id, p.display_name)));
-  left.append(section('设计项目', ...(projects.length ? [projectBox] : []),
-    fold('新建设计项目', field('项目名称', name), createProject)));
+  const createProjectFold = fold('新建设计项目', field('项目名称', name), createProject);
+  left.append(section('设计项目', ...(projects.length ? [projectBox] : []), createProjectFold));
   if (!project) {
     if (projects.length) projectBox.selectedIndex = -1;
     right.append(el('p', {}, designProject !== null ? '未找到本项目的统一交接记录。'
       : projects.length ? '请选择现有项目。' : '创建一个设计项目，开始第一次任务交接。'));
-    if (!projects.length || fresh) left.querySelector('details')!.open = true;
+    // `?create=1` MEANS "open the create form". Arriving with the form folded
+    // away makes the route say one thing and the page do another: the person
+    // who followed a "新建" link lands on a collapsed summary and has to
+    // guess that it opens anything. The form is therefore opened whenever the
+    // route asked for it -- and the fold is addressed directly, not through
+    // `left.querySelector('details')`, which picks the FIRST details in the
+    // column and so silently opens some other card when one is added above.
+    if (creating || !projects.length || fresh) createProjectFold.open = true;
     if (fresh && freshRequirement) right.append(el('p', {}, '本次需求（尚未保存）：', freshRequirement.text));
     return;
   }

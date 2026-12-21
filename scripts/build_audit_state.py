@@ -117,13 +117,29 @@ def git(args: list[str], cwd: pathlib.Path | None = None) -> str:
 
 
 def hook_facts() -> dict:
-    facts = {"path": ".git/hooks/pre-push", "present": HOOK.is_file()}
-    if HOOK.is_file():
+    """What THIS machine observes about the pre-push hook.
+
+    Two different facts live here and they used to share one set of keys:
+    what the 2026-11-02 upload observed (the hook was there, it was put back
+    byte-for-byte, it was not bypassed with --no-verify) and what the machine
+    running this generator can see right now. When the two shared keys, a
+    machine without the hook overwrote the historical digest with null and the
+    record stopped being able to say what happened during the upload.
+
+    So the current observation gets its own names, and the historical ones stay
+    where the reader expects them.
+    """
+    facts = {"path": ".git/hooks/pre-push"}
+    present = HOOK.is_file()
+    facts["present_on_this_machine"] = present
+    if present:
         blob = HOOK.read_bytes()
-        facts.update(sha256_observed=hashlib.sha256(blob).hexdigest(), bytes=len(blob),
-                     blocks_push_when_invoked=b"exit 1" in blob)
+        facts.update(sha256_observed_on_this_machine=hashlib.sha256(blob).hexdigest(),
+                     bytes_on_this_machine=len(blob),
+                     blocks_push_when_invoked_on_this_machine=b"exit 1" in blob)
     else:
-        facts.update(sha256_observed=None, bytes=0, blocks_push_when_invoked=False)
+        facts.update(sha256_observed_on_this_machine=None, bytes_on_this_machine=0,
+                     blocks_push_when_invoked_on_this_machine=False)
     return facts
 
 
@@ -264,6 +280,15 @@ def merge(existing: dict, updates: dict) -> dict:
             for sub, sub_value in value.items():
                 if sub == "prepush_hook" and isinstance(facts.get(sub), dict):
                     hook = dict(facts[sub])
+                    # The earlier round recorded the hook as the UPLOAD saw it.
+                    # The generator now reports what THIS machine sees, under
+                    # its own names, so the upload-time observation is renamed
+                    # rather than overwritten: a machine without the hook must
+                    # not be able to erase the fact that the guard existed
+                    # during the push it describes.
+                    for historical, renamed in HOOK_HISTORICAL_KEYS.items():
+                        if historical in hook:
+                            hook[renamed] = hook.pop(historical)
                     hook.update(sub_value)
                     facts[sub] = hook
                 else:
@@ -304,11 +329,22 @@ def merge(existing: dict, updates: dict) -> dict:
 #: What genuinely rotates is the ``audited_candidate_*`` pair: that 口径 reads the working tree
 #: (git cached plus non-ignored untracked), so it changes whenever an uncommitted document
 #: changes, even while the binding stays put.
+#:
+#: ``branch`` joins them for the same kind of reason: it records which branch THIS
+#: checkout was on when the record was produced. The record is tracked, so it
+#: travels to other checkouts, and a checkout may be detached -- an acceptance
+#: worktree pins a commit by SHA and has no branch at all, which
+#: ``rev-parse --abbrev-ref HEAD`` answers as "HEAD". That is a fact about the
+#: checkout, not a disagreement about the audit, so folding it is what keeps the
+#: check's verdict about the RECORD rather than about the shape of the tree it
+#: is read from. The field's substance is checked where it can be checked:
+#: tests/unified/test_v20_inrepo_evidence.py asserts that the named branch exists
+#: and that the audited commit is really in its history.
 ROTATING_FIELDS = ("generated_at", "head_sha_now",
                    "audited_candidate_digest", "audited_candidate_files",
                    "working_tree_candidate_digest_observed",
                    "working_tree_candidate_files_observed",
-                   "commit_count_observed")
+                   "commit_count_observed", "branch")
 ROTATING_NESTED = ("remote_ref_observed",)
 
 
@@ -361,6 +397,18 @@ ABSENCE_FIELDS = frozenset({"root", "head_observed", SOURCE_NOT_OBSERVED_KEY})
 MACHINE_LOCAL_FACTS = frozenset({"remote_name", "remote_url", "remote_ref_observed",
                                  "remote_branches_observed", "prepush_hook",
                                  "core_hooks_path"})
+
+#: The pre-push hook keys the EARLIER round wrote, and the names they carry
+#: now. The old names said "present" / "sha256_observed" without saying WHEN
+#: they were observed, so a machine that no longer has the hook overwrote the
+#: upload-time observation with its own. The renamed keys name the moment:
+#: the upload saw these.
+HOOK_HISTORICAL_KEYS = {
+    "present": "present_at_upload",
+    "sha256_observed": "sha256_observed_at_upload",
+    "bytes": "bytes_at_upload",
+    "blocks_push_when_invoked": "blocks_push_when_invoked_at_upload",
+}
 
 
 def _changed_fields(before, after) -> set | None:
@@ -573,13 +621,18 @@ def main(argv: list[str]) -> int:
                           "head_now": document["head_sha_now"]}, ensure_ascii=True))
         return 1
     OUT.write_text(text, encoding="utf-8", newline="\n")
-    # A clone has no hook file, so sha256_observed is None there. Slicing it unconditionally made
-    # the write path raise exactly where the record is meant to say "this machine did not have one".
-    hook_digest = document["upload_facts"]["prepush_hook"]["sha256_observed"]
+    # A clone has no hook file, so the machine's own digest is None there. Slicing it
+    # unconditionally made the write path raise exactly where the record is meant to
+    # say "this machine did not have one". The upload-time digest is reported
+    # separately: it is a fact about the push, not about the machine running this.
+    hook = document["upload_facts"]["prepush_hook"]
+    hook_digest = hook.get("sha256_observed_on_this_machine")
+    upload_digest = hook.get("sha256_observed_at_upload")
     print(json.dumps(dict(written=str(OUT), audited_head_sha=document["audited_head_sha"],
                           candidate_files=document["audited_candidate_files"],
                           head_is_ancestor=ancestry.returncode == 0,
                           hook_sha256=(hook_digest[:12] + "…" if hook_digest else None),
+                          hook_sha256_at_upload=(upload_digest[:12] + "…" if upload_digest else None),
                           binding_moved_this_run=(
                               existing.get("audited_head_sha") != document["audited_head_sha"])),
                       ensure_ascii=True))
