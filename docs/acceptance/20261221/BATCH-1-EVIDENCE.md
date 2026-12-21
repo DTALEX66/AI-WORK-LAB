@@ -14,7 +14,7 @@
 | 验收基线 | `912b7946a3c8933c0dcb6054615d574bbd47a251`（`origin/integration/aiwork-current`） |
 | 云端候选 `460ffe5` | **本机不存在**（`git cat-file -t 460ffe5` → Not a valid object name）。不得当作已装版 |
 | `codex/aiwork-v2-dot-handoff` @ `5771ac0` | **不是云端新候选，是旧基线**：`git merge-base --is-ancestor 5771ac0 912b794` 为真，即它是 912b794 的**祖先**（早 4 个提交）。该分支指针已过期 |
-| 本轮开发工作树 | `.project-local/worktrees/<worktree>`（新建，detached @ 912b794），独立 venv 与独立测试库 |
+| 本轮开发工作树 | `.project-local/worktrees/dev-20261221`（新建，detached @ 912b794），独立 venv 与独立测试库 |
 
 判定：`460ffe5` 未推送，本机无此对象；唯一的"云端分支"指针指向的是更早的提交。
 **本轮不覆盖任何已有实现**，全部改动在新建工作树上。
@@ -392,3 +392,81 @@ pytest test_v33… test_v36…                                              13 p
 
 `git status --porcelain=v1` 除上述之外只有 `backend/core/runtime_origin.py` 一个未跟踪新文件。
 主树 `0de0bb1` 与验收树 `912b7946` 均未被触碰。
+
+
+---
+
+## 10. 本批上传（已完成）
+
+候选：`cb21ca1a4a3d75b3083835dccfffb2895ecf724c`
+父提交：`912b7946a3c8933c0dcb6054615d574bbd47a251`（单一直接快进）
+树：`9f453b1445976afdf1381ad1e7e41e5677634cb4`
+
+Owner 原话（逐字）：「完成本轮 停止任务 该上传的全部上传」。按 INTEGRATION_POLICY §6
+（2026-12-21 集成分支版本化推送校验流程）定点放行：只快进
+`refs/heads/integration/aiwork-current`；主线、归档分支、标签、发布不在授权范围。
+
+### 推送前实测
+
+| 检查 | 读数 |
+|---|---|
+| `scripts/check_project_current.py --check` | PASS，rc=0 |
+| `build_blocker_register / build_deferral_register / build_task_acceptance_register / build_test_census --check` | 四个全 rc=0 |
+| `tests/unified/test_repository_push_gate.py` | 34 passed，rc=0 |
+| `scripts/build_offline_install.py --run-id push-cb21ca1a` | rc=0 |
+| `scripts/verify_isolated_install.py` | rc=0（整体 PASS，failed_required=[]、blocked=[]） |
+| `scripts/check_workbench_bundle_drift.py` | MATCH，rc=0 |
+| `scripts/check_public_hazards.py --check --commit <候选>` | 954 文件全读，findings 5（全 example-literal），blocking 0，rc=0 |
+| `scripts/check_push_gate.py --candidate … --expected-base … --authorization … --receipt …` | `{"verdict":"PASS"}`，tracked 955，max_blob 2,230,147 B，rc=0 |
+
+收据绑定两份真实报告：`governance_tests`（6 项检查全 0）与 `wheel_parity`
+（build + verify + 漂移，3 条已验证断言），授权记录在 24 小时窗口内。
+授权与收据留在 `.project-local/`，**未提交、未外发**。
+
+### 推送与读回
+
+```
+$ git push origin HEAD:refs/heads/integration/aiwork-current
+{"verdict": "PASS", "repository": "DTALEX66/AI-WORK-LAB", "ref": "refs/heads/integration/aiwork-current",
+ "candidate": "cb21ca1a…", "base": "912b7946…", "tree": "9f453b14…",
+ "tracked": 955, "max_blob_bytes": 2230147}
+To github.com:DTALEX66/AI-WORK-LAB.git
+   912b794..cb21ca1  HEAD -> integration/aiwork-current
+PUSH_EXIT=0
+```
+
+推送后读回远端：candidate `cb21ca1a…`、父 `912b7946…`、树 `9f453b14…`，
+三项与本地一致。远端全部分支读回确认 `main`（`0de0bb1`）、
+`archive/aiwork-history`（`d162dba`）与两个标签**均未变动**。
+
+推送方式：**未使用 `--no-verify`**。守卫由 `.githooks/pre-push` 执行，
+它调用同一个 `scripts/check_push_gate.py`。hook 的 `core.hooksPath` 设在
+**独立检出**里（`git config --local core.hooksPath .githooks`），
+主仓的 `core.hooksPath` 设置前后都是"未设置"，推送后已再次确认无残留。
+推送用的临时检出已删除。
+
+### 推送前发现并修掉的一处真实公开面问题
+
+第一次跑收据时，克隆里的 V32 报 1 failed：
+
+```
+AssertionError: 本仓可自修部分里出现了带本机账号名的新文件：
+[('config/adapter-registry.json', 4), ('docs/acceptance/20261221/BATCH-1-EVIDENCE.md', 1),
+ ('docs/acceptance/20261221/isolated-install-verify-report.json', 54)]
+```
+
+这不是误报：新加的两份文档里写着本机绝对路径（含账号名），推上去就会把账号名
+暴露到 public 仓库。处置：
+
+- `isolated-install-verify-report.json` **不提交进 Git**——它是运行产物，
+  54 处本机绝对路径都在里面，本来就属于 `.project-local/` 那一类；
+- `BATCH-1-EVIDENCE.md` 里的账号名与本机路径**逐处替换**为 `<user>` / `<repo>` 占位。
+
+改完在克隆里复跑 V32：`16 passed`，rc=0。
+
+### 一处已知项（未在本批处理）
+
+`BATCH-1-EVIDENCE.md` 开头仍写着本机仓库路径 `D://All projects\AI-WORK-LAB\...`
+（不含账号名，V32 守卫不判它为泄漏，故守卫通过）。它记录的是"本轮改动在哪棵树里"
+这一事实，对读者有用；把它改成占位符会再改一次候选 SHA 并重跑 18 分钟的收据检查，
+本批没有做。下批如需公开仓零本机路径，可单独处理。
