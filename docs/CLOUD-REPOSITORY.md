@@ -12,7 +12,7 @@
 
 - 日常接续看[当前状态](../PROJECT_CURRENT.md)和[现行集成候选](aiwork-v2/INTEGRATION-CANDIDATE.md)。借助 `git ls-remote --heads origin` 核实当前分支，不复用旧分支或写死的 SHA。
 - 历史原件读[引用清单](https://github.com/DTALEX66/AI-WORK-LAB/blob/archive/aiwork-history/docs/history/branch-consolidation-20261221/refs.json)或[标签对象](https://github.com/DTALEX66/AI-WORK-LAB/blob/archive/aiwork-history/docs/history/branch-consolidation-20261221/tag-objects.json)，不要复制到现行 docs/history 形成第二份索引。清理前核对原对象可达、远端未变化和外部引用。
-- `history-archive`、`integration-current` 是待建立的非发布带注检查点，不代替正式版本标签或全量验收。公开发布必须另行授权。不提交原始日志、真库、令牌、缓存和私有路径。
+- `history-archive`、`integration-current` 是已建立的非发布带注检查点，不代替正式版本标签或全量验收。公开发布必须另行授权。不提交原始日志、真库、令牌、缓存和私有路径。
 
 ## 合入或发布前
 
