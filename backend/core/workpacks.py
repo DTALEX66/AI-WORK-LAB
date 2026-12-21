@@ -96,8 +96,22 @@ class WorkPacks:
         if not isinstance(pack, dict) or pack.get("packId") != plan_id:
             raise WorkPackError("WORK_PACK_SNAPSHOT_MISSING")
         return {"pack_id": plan_id, "status": record["status"], "version": record["version"],
+                "authorization_state": self._handoff_authorization(record, plan_id),
                 "readiness": pack.get("readiness"),
                 "handoff_text": pack_projection.render_handoff_text(pack)}
+
+    def _handoff_authorization(self, record: dict, plan_id: str) -> str:
+        """Current decision eligibility, without exposing the grant reference or ledger."""
+        if record["status"] == "WAITING_APPROVAL":
+            return "PENDING"
+        if record["status"] != "APPROVED":
+            return "NOT_APPLICABLE"
+        grants, _ = repair_state.load_grants(self.grants_path)
+        approval = record["payload"].get("approval") or {}
+        reference = approval.get("authorizationRef")
+        if isinstance(reference, str) and repair_state.grant_covers(grants.get(reference), plan_id):
+            return "ACTIVE"
+        return "UNAVAILABLE"
 
     # -- lifecycle ---------------------------------------------------------------
     def approve(self, plan_id: str, *, authorization_ref: str, expected_version: int) -> dict:
@@ -106,11 +120,20 @@ class WorkPacks:
             raise WorkPackError("WORK_GRANTS_ABSENT approval without a resolvable grant is self-grant")
         return repair_state.approve_pack(self.store, plan_id,
                                          authorization_ref=authorization_ref,
-                                         grants=grants, expected_version=expected_version)
+                                         grants=grants, expected_version=expected_version,
+                                         renew_unavailable=True)
 
     def declare_handoff(self, plan_id: str, *, claim: str, expected_version: int,
                         target_version: str | None = None, channel: str | None = None,
                         claimed_recipient: str | None = None) -> dict:
+        record = self.read_record(plan_id)
+        if not record or record["status"] != "APPROVED":
+            raise WorkPackError("WORK_HANDOFF_APPROVAL_REQUIRED")
+        # The same observed record version is enforced by the downstream SQLite CAS.
+        if record["version"] != expected_version:
+            raise WorkPackError("ACTION_PLAN_VERSION_CONFLICT")
+        if self._handoff_authorization(record, plan_id) != "ACTIVE":
+            raise WorkPackError("WORK_HANDOFF_AUTHORIZATION_UNAVAILABLE")
         return repair_state.declare_handoff(
             self.store, plan_id, claim=claim, expected_version=expected_version,
             target_version=target_version, channel=channel,

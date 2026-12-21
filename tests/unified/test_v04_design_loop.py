@@ -606,7 +606,7 @@ from types import SimpleNamespace
 import pytest
 
 #: 登记行「当前实现位置」那一列的原样，节点直接拿它对照路由表，不另抄一份说法。
-ASSETS_ROUTE = r"/api/projects/([0-9a-f]{32})/assets(?:/(img-[0-9a-f]{64})/content)?"
+ASSETS_ROUTE = r"/api/projects/([0-9a-f]{32})/assets(?:/(img-[0-9a-f]{64})/content(?:\?version_id=(v-[0-9a-f]{32})&sha256=([0-9a-f]{64}))?)?"
 RASTER_ID_PATTERN = re.compile(r"img-[0-9a-f]{64}")
 VERSION_ID_PATTERN = re.compile(r"v-[0-9a-f]{32}")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
@@ -1973,6 +1973,11 @@ def test_the_import_receipt_says_whether_freshness_was_judged_at_all(server):
         "result": _design_result_document(dated, "res-dated"), "data_origin": "test"})
     assert status == 201, imported
     assert imported["staleness"] == "CURRENT", imported
+    result = "/api/v1/results/" + imported["result"]["result_id"]
+    status, manifest = server.client.get(result + "?view=attachments")
+    assert status == 200 and all(row == {"state": "NOT_REGISTERED"} for row in manifest["roles"].values())
+    status, missing = server.client.get(result + "?view=preview")
+    assert (status, missing["error"]) == (404, "RESULT_PREVIEW_ABSENT")
 
     undated = _handed_off_attempt(server, "undated")
     status, silent = server.client.post(f"/api/v1/attempts/{undated['attempt_id']}/results", {
@@ -1989,10 +1994,14 @@ def test_the_import_receipt_says_whether_freshness_was_judged_at_all(server):
     assert refused["error"] == "RESULT_STALE", refused
 
 
-def test_returned_image_is_bound_to_the_original_version_and_verified_bytes(server):
+@pytest.mark.parametrize(("image_format", "media_type"), [("PNG", "image/png"), ("JPEG", "image/jpeg")])
+def test_returned_image_is_bound_to_the_original_version_and_verified_bytes(server, image_format, media_type):
     ctx = _handed_off_attempt(server, "image-return")
     project = ctx["design_project_id"]
-    pixels = _synthetic_png(5, 4, (80, 90, 110))
+    fixture = io.BytesIO()
+    from PIL import Image
+    Image.new("RGB", (5, 4), (80, 90, 110)).save(fixture, format=image_format)
+    pixels = fixture.getvalue()
     asset = _import_asset(server, project, pixels, "return-v1")["asset"]
     ref = {key: asset[key] for key in ("id", "version_id", "sha256")}
     doc = _design_result_document(ctx, "cover-v1", returnedAsset={**ref, "sha256": "sha256:" + "a" * 64})
@@ -2008,10 +2017,33 @@ def test_returned_image_is_bound_to_the_original_version_and_verified_bytes(serv
                           artifact_name="reference.png", scope="image-import")
     status, original = server.client.get(result + "?view=original")
     assert status == 200 and base64.b64decode(original["content_base64"]) == pixels
+    status, preview = server.client.get(result + "?view=preview")
+    assert (status, preview) == (200, original)
+    assert preview["asset"]["media_type"] == media_type
+    status, manifest = server.client.get(result + "?view=attachments")
+    assert status == 200
+    assert manifest == {"result_id": imported["result"]["result_id"],
+                        "roles": {"preview": {"state": "AVAILABLE",
+                                              "source": "VERIFIED_RETURNED_RASTER",
+                                              "asset": original["asset"]},
+                                  "editable_original": {"state": "NOT_REGISTERED"},
+                                  "exchange": {"state": "NOT_REGISTERED"}}}
+    for view, code in [("editable-original", "RESULT_EDITABLE_ORIGINAL_ABSENT"),
+                       ("exchange", "RESULT_EXCHANGE_ABSENT")]:
+        status, body = server.client.get(result + "?view=" + view)
+        assert status == 404 and body["error"] == code
+    assert server.client.get(result + "?view=preview&view=original")[0] == 400
+    assert server.client.get(result + "?view=attachments", token=None)[0] == 401
     status, check = server.client.post(result + "/verifications", {"axis": "technical"})
     assert status == 201 and check["checks"]["returned_asset_matches_readback"] is True
     # Corrupt only the first file in this test's private workspace.
     Path(_artifact_paths(server.design_service, asset["id"])[0]).write_bytes(b"broken")
+    status, manifest = server.client.get(result + "?view=attachments")
+    assert status == 200
+    assert manifest["roles"]["preview"] == {"state": "UNREADABLE", "reason": "RETURNED_ASSET_UNREADABLE"}
+    for view in ("preview", "original"):
+        status, unreadable = server.client.get(result + "?view=" + view)
+        assert (status, unreadable["error"]) == (422, "RETURNED_ASSET_UNREADABLE")
     status, check = server.client.post(result + "/verifications", {"axis": "technical"})
     assert status == 201 and check["outcome"] == "FAIL"
     assert check["checks"]["returned_asset_matches_readback"] is False
@@ -2357,3 +2389,137 @@ def test_design_mode_auto_checks_only_the_pinned_result_and_leaves_human_review_
         status, readback = server.client.get("/api/v1/results/" + result["result_id"])
         assert status == 200, readback
         assert [row["axis"] for row in readback["verifications"]] == (["technical"] if mode == "director" else [])
+
+
+def test_plan_export_refuses_stale_expected_revision_without_substituting_latest(server):
+    from design_lab.assistance_plan import AssistancePlans
+
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "固定方案导出样例", "source": "design", "data_origin": "test"})
+    assert status == 201
+    pid = project["root_path"]
+    v1 = _create_plan(server, pid)
+    plan_id = v1["plan"]["plan_id"]
+    export = f"/api/projects/{pid}/assistance-plans/{plan_id}/export?format=markdown"
+    status, first = server.client.get(export + "&expected_revision=1")
+    assert status == 200 and first["revision"] == 1
+    plans = AssistancePlans(server.design_service)
+    updated = plans.revise(pid, plan_id, {
+        "objective": "另一个全新的导出目标", "output_type": PLAN_OUTPUT_TYPE,
+        "created_by": "owner", "expected_revision": 1,
+    })
+    assert updated["revision"] == 2
+    status, stale = server.client.get(export + "&expected_revision=1")
+    assert status == 409 and stale["error"] == "PLAN_EXPORT_REVISION_CONFLICT"
+    assert "body" not in stale
+    status, ambiguous = server.client.get(export + "&expected_revision=1&expected_revision=2")
+    assert (status, ambiguous["error"]) == (400, "PLAN_EXPORT_EXPECTED_REVISION_INVALID")
+    status, latest = server.client.get(export)
+    assert status == 200 and latest["revision"] == 2
+    assert latest["body_sha256"] != first["body_sha256"]
+    status, historical = server.client.get(f"/api/v1/design/plans/{plan_id}/revisions/1")
+    assert status == 200 and historical["content_sha256"] == v1["plan"]["content_sha256"]
+
+
+def test_design_completion_distinguishes_historical_pass_from_current_plan(server):
+    from design_lab.assistance_plan import AssistancePlans
+
+    status, project = server.client.post("/api/v1/projects", {
+        "name": "两个固定修订策略", "source": "design", "data_origin": "test"})
+    assert status == 201
+    pid = project["root_path"]
+    plan = _create_plan(server, pid)["plan"]
+    tid = plan["plan_id"]
+    pairs = {}
+    for policy in ("LATEST_AT_PACK", "IMMUTABLE_PIN"):
+        status, task = server.client.post("/api/v1/tasks", {
+            "project_id": project["project_id"], "kind": "design", "title": policy,
+            "input_refs": [{"kind": "design_plan_ref", "design_project_id": pid, "plan_id": tid}],
+            "acceptance": {"professional_required": True, "data_origin": "test",
+                           "revision_policy": policy},
+        })
+        assert status == 201, task
+        task_path = "/api/v1/tasks/" + task["task_id"]
+        status, attempt = server.client.post(task_path + "/attempts", {"idempotency_key": policy})
+        assert status == 201, attempt
+        path = "/api/v1/attempts/" + attempt["attempt_id"]
+        status, pack = server.client.post(path + "/pack", {})
+        assert status == 201
+        assert pack["pack_ref"]["plan_revision"] == 1
+        status, handoff = server.client.post(path + "/handoff-declarations", {
+            "claim": "userDeclaredHandoff", "target_version": "plan-r1", "actor": "fixture"})
+        assert status == 200
+        status, imported = server.client.post(path + "/results", {
+            "result": {"schemaVersion": "ai-work-lab/design-result/v1",
+                       "resultId": "synthetic-" + policy, "designProjectId": pid,
+                       "planId": tid, "planRevision": 1, "targetVersion": "plan-r1",
+                       "producedAt": produced_after(handoff), "summary": "固定原方案夹具",
+                       "evidenceRefs": ["design-plan-readback:" + tid]},
+            "data_origin": "test"})
+        assert status == 201, imported
+        result = imported["result"]
+        result_path = "/api/v1/results/" + result["result_id"]
+        status, technical = server.client.post(result_path + "/verifications", {"axis": "technical"})
+        assert status == 201 and technical["outcome"] == "PASS"
+        status, before_human = server.client.get(task_path + "/completion")
+        assert status == 200 and not before_human["supported"]
+        token = _fixture_approval(server, result["result_id"], result["content_sha256"])
+        status, signed = server.client.post(result_path + "/verifications", {
+            "axis": "professional", "professional_verdict": "PASS", "approval_ref": token})
+        assert status == 201 and signed["data_origin"] == "test"
+        assert signed["task_lifecycle_after"] == "COMPLETED"
+        status, verified = server.client.get(task_path + "/completion")
+        assert status == 200 and verified["supported"]
+        status, before = server.client.get(result_path)
+        assert status == 200
+        pairs[policy] = task_path, result_path, before
+
+    revised = AssistancePlans(server.design_service).revise(pid, tid, {
+        "objective": "修订后的另一个目标", "output_type": PLAN_OUTPUT_TYPE,
+        "created_by": "fixture", "expected_revision": 1})
+    assert revised["revision"] == 2
+
+    for policy, (task_path, result_path, before) in pairs.items():
+        status, after = server.client.get(task_path + "/completion")
+        assert status == 200
+        assert after["supported"] is (policy == "IMMUTABLE_PIN")
+        assert after["chain"]["design_plan_validity"] == (
+            "CURRENT" if policy == "IMMUTABLE_PIN" else "SUPERSEDED")
+        assert after["historical_fact"] and after["lifecycle"] == "COMPLETED"
+        status, untouched = server.client.get(result_path)
+        assert status == 200 and untouched == before  # GET never adds a verdict.
+        status, explicit = server.client.post(result_path + "/verifications", {"axis": "technical"})
+        assert status == 201 and explicit["task_lifecycle_after"] == "COMPLETED"
+        assert explicit["outcome"] == ("PASS" if policy == "IMMUTABLE_PIN" else "BLOCKED")
+        assert explicit["current_validity"] == after["chain"]["design_plan_validity"]
+
+
+def test_local_raster_pinned_read_preserves_old_bytes_and_rejects_disagreement(server):
+    project = _design_project(server, "Fixed project material")
+    other = _design_project(server, "Other project material")
+    before = _synthetic_png(4, 3, (170, 20, 10))
+    after = _synthetic_png(7, 5, (10, 160, 20))
+    first = _import_asset(server, project, before, "fixed-source")["asset"]
+    aid = first["id"]
+    second = _publish_next_version(server, project, aid, kind="raster",
+                                   data=after, idempotency_key="fixed-source-v2",
+                                   artifact_name="reference.png", scope="image-import")
+    pinned = f'?version_id={first["version_id"]}&sha256={first["sha256"].removeprefix("sha256:")}'
+    status, returned = server.client.get(_content_url(project, aid) + pinned)
+    assert (status, returned) == (200, {"asset": first,
+                                        "content_base64": base64.b64encode(before).decode("ascii")})
+    status, current = server.client.get(_content_url(project, aid))
+    assert status == 200 and current["asset"] == second
+    assert base64.b64decode(current["content_base64"]) == after
+    assert server.client.get(_content_url(other, aid) + pinned) == (
+        404, {"error": "ASSET_NOT_FOUND"})
+    disagreement = f'?version_id={first["version_id"]}&sha256={second["sha256"].removeprefix("sha256:")}'
+    assert server.client.get(_content_url(project, aid) + disagreement) == (
+        409, {"error": "ASSET_PINNED_DIGEST_MISMATCH"})
+    assert server.client.get(_content_url(project, aid) + "?version_id=" + first["version_id"]) == (
+        404, {"error": "NOT_FOUND"})
+    artifact = Path(_artifact_row(server.design_service, aid, first["version_id"])[2])
+    artifact.write_bytes(after)
+    assert server.client.get(_content_url(project, aid) + pinned) == (
+        409, {"error": "ARTIFACT_HASH_MISMATCH"})
+    assert server.client.get(_content_url(project, aid))[1]["asset"] == second

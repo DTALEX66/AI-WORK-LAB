@@ -1474,7 +1474,7 @@ const TASK_ROW = (cancel) => ({ kind: 'photoshop-native', state: 'SUCCEEDED', jo
                      started_at: 'now', ended_at: 'now' } });
 const resolveDeliverables = (requests, tasks) => {
   for (const request of requests)
-    request.resolve(response(request.path.endsWith('/bundles') ? { bundles: [BUNDLE_ROW] }
+    request.resolve(response(request.path.endsWith('/bundles?history=1') ? { bundles: [BUNDLE_ROW] }
       : { tasks }));
 };
 const PREFLIGHT_READBACK = {
@@ -1524,7 +1524,7 @@ const profileSelect = byElementId(routeView, 'bundle-preflight-profile');
 if (!bundleSelect || !profileSelect) throw new Error('预检缺少交付包或 profile 选择器');
 const outcomeHost = byElementId(routeView, 'bundle-preflight-outcome');
 if (!outcomeHost) throw new Error('预检读回区不可定位 —— 它没有把结论挂在屏上的稳定位置');
-bundleSelect.value = BUNDLE_ID;
+bundleSelect.value = BUNDLE_ID + '@' + BUNDLE_ROW.version_id;
 profileSelect.value = 'print';
 if (outcomeHost.textContent.includes('INCOMPLETE'))
   throw new Error('预检结论在没有点击之前就出现在屏幕上');
@@ -1532,19 +1532,25 @@ if (outcomeHost.textContent.includes('INCOMPLETE'))
 runButton.onclick();
 const first = shell.pending.splice(0, shell.pending.length);
 if (first.length !== 1) throw new Error(`一次点击发出了 ${first.length} 个请求，应为 1 个`);
-if (first[0].path !== `/api/projects/p1/bundles/${BUNDLE_ID}/preflight?profile=print`)
+if (first[0].path !== `/api/projects/p1/bundles/${BUNDLE_ID}/preflight?profile=print&version_id=${BUNDLE_ROW.version_id}`)
   throw new Error(`点击预检打到了 ${first[0].path} —— 必须是所选交付包自己的路由`);
-first[0].resolve(response(PREFLIGHT_READBACK));
+const pinnedPreflight = (row) => ({...PREFLIGHT_READBACK, findings: [
+  {id:'archive-digest', severity:'blocker', outcome:'PASS', detail:'按登记读取', criterion:'摘要必须相符',
+    measured:{bundle_id:row.id,version_id:row.version_id,version_no:row.version_no,sha256:row.sha256,
+      scope:'CURRENT_MEASUREMENT_OF_PINNED_ARCHIVE'}},
+  ...PREFLIGHT_READBACK.findings
+]});
+first[0].resolve(response(pinnedPreflight(BUNDLE_ROW)));
 await flush();
 const outcomeText = outcomeHost.textContent;
-for (const must of ['INCOMPLETE', 'missing-links', 'NOT_MEASURED', '未量 1 项 / 共 2 项',
+for (const must of ['INCOMPLETE', 'missing-links', 'NOT_MEASURED', '未量 1 项 / 共 3 项',
                     '判据：印刷交付应为 CMYK（ISO 12647 语境）',
                     'PASS 要求每条适用检查都被真量过且通过。'])
   if (!outcomeText.includes(must))
     throw new Error(`预检读回缺少 ${must}：${outcomeText.slice(0, 200)}`);
 
 // The refusal half: a rejected preflight must not leave the previous verdict standing.
-bundleSelect.value = BUNDLE_ID;
+bundleSelect.value = BUNDLE_ID + '@' + BUNDLE_ROW.version_id;
 runButton.onclick();
 const second = shell.pending.splice(0, shell.pending.length);
 if (second.length !== 1) throw new Error(`第二次点击发出了 ${second.length} 个请求`);
@@ -1721,7 +1727,7 @@ const evidencePaths = evidenceBuild.map((request) => request.path);
 for (const forbidden of ['/preflight', '/receipt'])
   if (evidencePaths.some((path) => path.includes(forbidden)))
     throw new Error(`构建证据页时就在运行交付结论 ${forbidden} —— 没有人选中交付包`);
-const expects = ['/api/projects/p1/design-layer', '/api/projects/p1/bundles',
+const expects = ['/api/projects/p1/design-layer', '/api/projects/p1/bundles?history=1',
                  '/api/projects/p1/jury', '/api/projects/p1/rights'];
 for (const expected of expects)
   if (!evidencePaths.includes(expected))
@@ -1729,7 +1735,7 @@ for (const expected of expects)
 const answerEvidence = (requests, jury, bundles, rights) => {
   for (const request of requests) {
     if (request.path.endsWith('/jury')) request.resolve(response(jury));
-    else if (request.path.endsWith('/bundles')) request.resolve(response(bundles));
+    else if (request.path.endsWith('/bundles?history=1')) request.resolve(response(bundles));
     else if (request.path.endsWith('/rights')) request.resolve(response(rights ?? {}));
     else request.resolve(response(DESIGN_LAYER_EMPTY));
   }
@@ -1796,7 +1802,7 @@ if (receiptButton.disabled || preflightButton.disabled)
   throw new Error('有交付登记时两个读回按钮都不得是禁用的');
 if (receiptBox.textContent.includes('PARTIAL'))
   throw new Error('收据结论在没有点击之前就出现在屏幕上');
-bundlePicker.value = EVIDENCE_BUNDLE.id;
+bundlePicker.value = EVIDENCE_BUNDLE.id + '@' + EVIDENCE_BUNDLE.version_id;
 profilePicker.value = 'print';
 receiptButton.onclick();
 const receiptRequests = shell.pending.splice(0, shell.pending.length);
@@ -1929,9 +1935,9 @@ const preflightReads = shell.pending.splice(0, shell.pending.length);
 if (preflightReads.length !== 1)
   throw new Error(`一次预检点击发出了 ${preflightReads.length} 个请求，应为 1 个`);
 if (preflightReads[0].path
-  !== `/api/projects/p1/bundles/${EVIDENCE_BUNDLE.id}/preflight?profile=print`)
+  !== `/api/projects/p1/bundles/${EVIDENCE_BUNDLE.id}/preflight?profile=print&version_id=${EVIDENCE_BUNDLE.version_id}`)
   throw new Error(`证据页预检打到了 ${preflightReads[0].path}`);
-preflightReads[0].resolve(response(PREFLIGHT_READBACK));
+preflightReads[0].resolve(response(pinnedPreflight(EVIDENCE_BUNDLE)));
 await flush();
 if (!preflightBox.textContent.includes('INCOMPLETE') || !preflightBox.textContent.includes('missing-links'))
   throw new Error('预检读回没有进入证据页自己的框');
@@ -1948,7 +1954,7 @@ await flush();
 const blindBox = byElementId(shell.elements.get('route-view'), 'evidence-receipt-outcome');
 const blindButton = byElementId(shell.elements.get('route-view'), 'evidence-receipt-run');
 const blindPicker = byElementId(shell.elements.get('route-view'), 'evidence-delivery-target');
-blindPicker.value = EVIDENCE_BUNDLE.id;
+blindPicker.value = EVIDENCE_BUNDLE.id + '@';
 blindButton.onclick();
 const strayReceipt = shell.pending.splice(0, shell.pending.length);
 if (strayReceipt.length)

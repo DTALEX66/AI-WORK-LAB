@@ -539,6 +539,92 @@ class UnifiedStore:
         A caller that wants to record a result against an attempt it cannot name
         has to fail here, not in a later audit script.
         """
+        with self._tx, self.conn:
+            result_id = self._insert_result(
+                task_id=task_id, attempt_id=attempt_id, pack_id=pack_id,
+                subject_fingerprint=subject_fingerprint, artifact_refs=artifact_refs,
+                content_sha256=content_sha256, raw=raw, data_origin=data_origin,
+                declared_result_id=declared_result_id, binding=binding,
+                candidate_version=candidate_version, origin_chain=origin_chain,
+                digest_vocabulary=digest_vocabulary)
+        return self.get_result(result_id)
+
+    def record_handoff_result(self, *, expected_revision: int, **fields) -> tuple[dict, dict]:
+        """Commit the bound result and its attempt transition together, or neither."""
+        attempt_id = fields["attempt_id"]
+        with self._tx:
+            with self.conn:
+                # The observed revision came from the same attempt used for all
+                # route-level binding checks. A second process cannot change it
+                # while we check, insert and advance the state.
+                self.conn.execute("BEGIN IMMEDIATE")
+                attempt = self.get_attempt(attempt_id)
+                if attempt is None or attempt["revision"] != expected_revision:
+                    raise StoreError("ATTEMPT_REVISION_CONFLICT")
+                if attempt["execution_state"] != "HANDOFF_DECLARED":
+                    raise StoreError("ATTEMPT_STATE")
+                if self.conn.execute("SELECT 1 FROM results WHERE attempt_id=? LIMIT 1",
+                                     (attempt_id,)).fetchone() is not None:
+                    # Older installations may already hold an interrupted result.
+                    # Never overwrite or duplicate it; reconciliation is separate.
+                    raise StoreError("RESULT_ALREADY_RECORDED")
+                binding = fields.get("binding") or {}
+                if "editable_original_ref" in binding:
+                    from .native_return_store import NativeReturnStore
+                    ref = binding["editable_original_ref"]
+                    NativeReturnStore.read_in_transaction(
+                        self.conn, project_id=binding["project_id"], task_id=fields["task_id"],
+                        attempt_id=attempt_id, binding_sha256=fields["subject_fingerprint"],
+                        artifact_id=ref["id"], sha256=ref["sha256"], require_current=True)
+                result_id = self._insert_result(**fields)
+                updated = self.conn.execute(
+                    "UPDATE attempts SET revision=revision+1, execution_state=?, updated_at=?"
+                    " WHERE attempt_id=? AND revision=? AND execution_state=?",
+                    ("RESULT_RECEIVED", _now(), attempt_id, expected_revision, "HANDOFF_DECLARED"))
+                if updated.rowcount != 1:
+                    raise StoreError("ATTEMPT_REVISION_CONFLICT")
+                result = self.get_result(result_id)
+                advanced = self.get_attempt(attempt_id)
+            return result, advanced
+
+    def amend_handoff_native_original(self, *, attempt_id: str, base_result_id: str,
+                                     ref: dict, candidate_version: str) -> tuple[dict, dict]:
+        """Append a same-round result version without modifying the older subject."""
+        from . import binding as binding_rules
+        from .native_return_store import NativeReturnStore, amendment_base
+
+        with self._tx, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            attempt = self.get_attempt(attempt_id)
+            if not attempt or attempt["execution_state"] != "RESULT_RECEIVED":
+                raise StoreError("NATIVE_RETURN_AMENDMENT_STATE_CONFLICT")
+            base = amendment_base(self.conn, attempt_id, base_result_id, attempt["binding_sha256"])
+            record = self.get_result(base_result_id)
+            binding = record["binding"]
+            artifact, _ = NativeReturnStore.read_in_transaction(
+                self.conn, project_id=binding.get("project_id"), task_id=base["task_id"],
+                attempt_id=attempt_id, binding_sha256=base["subject_fingerprint"],
+                artifact_id=ref["id"], sha256=ref["sha256"], require_current=True,
+                current_state="RESULT_RECEIVED")
+            if origins.combine(artifact["data_origin"], base["data_origin"]) != base["data_origin"]:
+                raise StoreError("NATIVE_RETURN_AMENDMENT_ORIGIN_MISMATCH")
+            raw = {**record["raw"], "returnedEditableOriginal": ref, "amendsResultId": base_result_id}
+            new_id = self._insert_result(
+                task_id=base["task_id"], attempt_id=attempt_id, pack_id=base["pack_id"],
+                subject_fingerprint=base["subject_fingerprint"],
+                artifact_refs=record["artifact_refs"], content_sha256=binding_rules.canonical_digest(raw),
+                raw=raw, data_origin=base["data_origin"], declared_result_id=base["declared_result_id"],
+                binding={**binding, "editable_original_ref": ref, "amends_result_id": base_result_id},
+                candidate_version=candidate_version, origin_chain=record["origin_chain"],
+                digest_vocabulary=DIGEST_V2)
+            return self.get_result(new_id), attempt
+
+    def _insert_result(self, *, task_id: str, attempt_id: str, pack_id: str | None,
+                       subject_fingerprint: str, artifact_refs: list, content_sha256: str,
+                       raw: dict, data_origin: str = "live", declared_result_id: str = "",
+                       binding: dict | None = None, candidate_version: str = "",
+                       origin_chain: dict | None = None,
+                       digest_vocabulary: str = DIGEST_V2) -> str:
         origins.check(data_origin)
         attempt = self.get_attempt(attempt_id)
         if attempt is None:
@@ -564,8 +650,7 @@ class UnifiedStore:
              artifact_json, content_sha256, digest_vocabulary, binding_json, candidate_version,
              chain_json, raw_json, effective, origins.PROVENANCE_ENFORCED,
              received_at))
-        self.conn.commit()
-        return self.get_result(result_id)
+        return result_id
 
     def get_result(self, result_id: str) -> dict | None:
         row = self.conn.execute(
@@ -601,6 +686,23 @@ class UnifiedStore:
         return [self.get_result(row["result_id"]) for row in ids]
 
     # -- verifications --------------------------------------------------------
+    def request_current_result_revision(self, *, result: dict, detail: str) -> dict:
+        """Serialize a return-for-revision with same-round native supplements."""
+        with self._tx, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            task = self.get_task(result["task_id"])
+            newest = self.conn.execute(
+                "SELECT result_id FROM results WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
+                (result["attempt_id"],)).fetchone()
+            if (not task or task["lifecycle"] == "COMPLETED"
+                    or task["current_attempt_id"] != result["attempt_id"]
+                    or not newest or newest["result_id"] != result["result_id"]):
+                raise StoreError("REVIEW_SUBJECT_NOT_CURRENT")
+            return self.record_verification(
+                result_id=result["result_id"], axis="professional", outcome="PENDING",
+                subject_fingerprint=result["content_sha256"], detail=detail,
+                checks={"revision_requested": True}, data_origin=result["data_origin"])
+
     def record_verification(self, *, result_id: str, axis: str, outcome: str,
                             subject_fingerprint: str = "", command_ref: str | None = None,
                             evidence_refs: list | None = None, verifier_ref: str | None = None,

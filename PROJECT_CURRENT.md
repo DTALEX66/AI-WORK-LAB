@@ -41,7 +41,7 @@
   pre-push 守卫逐条核（blob 上限、危害扫描现跑），不用 `--no-verify`。合并前专门为"要被并入的那一格"
   跑了一次终端闭环审计（CLOSED 14/14 @ `f77ceac`），落地过程见 docs/CODEX-AUDIT-ENTRY.md §15.39。
   上一次"已推送到 origin 并被公开克隆独立复跑"的核验仍是 2026-11-02，见 §15.27——那条不描述本批。
-- 依托提交：全量收据所测的那棵树是 `b5e1bfcd7a8d`（693 passed, 3 subtests passed in 602.84s (0:10:02)，该收据自己的候选摘要 `521cc12bcb4ab0ad…`、912 个文件；来源仓状态按收据登记）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。
+- 依托提交：全量收据所测的那棵树是 `b5e1bfcd7a8d`（旧完成数以其原始收据为准，不是下方现行台账的声明用例数；该收据自己的候选摘要 `521cc12bcb4ab0ad…`、912 个文件；来源仓状态按收据登记）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。
   本分支与 `main` 的真实 SHA 一律用 `git rev-parse HEAD` / `git rev-parse main` 自读，不要抄本文件任何数字
 - 远程：`DTALEX66/AI-WORK-LAB`（public），**默认分支是 `main`**；2026-11-04 起远端多一条
   `audit/backend-closure-20261103`（`git branch -r` 现读两条：`origin/main` 与它，`origin/HEAD` 仍指 main）。
@@ -61,12 +61,12 @@ capability_families = 30
 capability_implemented_verified = 18
 capability_partial = 12
 crlf_tracked_files = 102
-lf_tracked_files = 565
-route_endpoints = 166
-spdx_claimed_files = 241
+lf_tracked_files = 567
+route_endpoints = 168
+spdx_claimed_files = 242
 spdx_malformed_lines = 0
-suite_test_files = 41
-suite_test_nodes = 682
+suite_test_files = 42
+suite_test_nodes = 693
 task_acceptance_clauses = 48
 workbench_verdict_cases = 11
 workbench_verdict_count = 11
@@ -121,7 +121,7 @@ AIWORKLAB 已在两个来源仓移走后通过启动探针。应用、工作台�
 | 文档 / 登记 | 已核：登记互相勾稽，7 台生成器 `--check` 全 rc=0 |
 | 代码 | 已核：静态与反例断言在套件内 |
 | 构建 | 已核：Python 侧可导入安装（离线隔离安装 PASS，见 `config/isolated-install-verdict.json`）；`apps/workbench` bundle 离线可重建，且"committed 字节 == 现构建字节"由 `scripts/check_workbench_bundle_drift.py` 现算、`tests/unified/test_v36_workbench_bundle_rebuild.py` 断言（该行曾写"不可重建"，是 §15.50 之后没跟着改的旧状态，见 §五 1 ②） |
-| 运行 | 已核：166 端点逐路由实测（`migration/route-surface.csv`），loopback HTTP |
+| 运行 | 已核：168 端点逐路由实测（`migration/route-surface.csv`），loopback HTTP |
 | 外部 Agent / 宿主真实往返 | 未做：`NOT_RUN`，不拿合成回执冒充 |
 | 迁移恢复 | 已核（合成夹具与副本）：崩溃注入下旧字节不被半写；真实私有数据迁移仍 `NOT_RUN` |
 | 安装态 | 已核：wheel 安装后读回通过，含随包发布的领域包校验器可载入 |

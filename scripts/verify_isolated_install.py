@@ -642,23 +642,42 @@ def run_regression(python: Path, staging: Path, env: dict, cmd_tail: list[str],
         staged_apps = staging / "apps" / "workbench"
         staged_apps.mkdir(parents=True, exist_ok=True)
         shutil.copy2(shell_source, staged_apps / "shell.ts")
+    # The v32 module reads this tracked ledger at import time. Stage the exact
+    # bytes for collection, not a substitute. A staged tree deliberately has no
+    # Git index; tracked-population assertions still belong to the source checkout.
+    fixture = Path("config/citation-exemptions.json")
+    (staging / fixture.parent).mkdir(parents=True)
+    if (SOURCE_ROOT / fixture).is_file():
+        shutil.copy2(SOURCE_ROOT / fixture, staging / fixture)
     # tests/legacy/design/*.py create their temp cases under
     # <root>/.project-local/task-runtime; without the directory they error out in
     # both modes and the comparison would be meaningless.
     (staging / ".project-local" / "task-runtime").mkdir(parents=True)
     (staging / ".project-local" / "task-artifacts").mkdir(parents=True)
-    cmd = [str(python), "-B", "-m", "pytest", *cmd_tail, "--rootdir", str(staging),
+    result = run_pytest(python, staging, env, cmd_tail, targets)
+    result["scope"] = "staged-tests"
+    result["source_fixture_sha256"] = (
+        sha256_file(staging / fixture) if (staging / fixture).is_file() else None)
+    result["checkout_metadata_staged"] = False
+    return result
+
+
+def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
+               targets: list[str]) -> dict:
+    cmd = [str(python), "-B", "-m", "pytest", *cmd_tail, "--rootdir", str(root),
            *targets]
-    finished = subprocess.run(cmd, cwd=str(staging), env=env, text=True,
+    finished = subprocess.run(cmd, cwd=str(root), env=env, text=True,
                               encoding="utf-8", errors="replace", timeout=2400,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     lines = [line.strip() for line in (finished.stdout or "").splitlines()]
     failed = [line.split(" ", 1)[1] for line in lines
               if line.startswith("FAILED ") or line.startswith("ERROR ")]
     summary = next((line for line in reversed(lines)
-                    if "passed" in line or "failed" in line or "error" in line),
+                    if "::" not in line and any(marker in line for marker in
+                                                 (" passed", " failed", " error", " collected",
+                                                  "no tests ran"))),
                    "no summary line")
-    return {"command": cmd, "cwd": str(staging), "exit_code": finished.returncode,
+    return {"command": cmd, "cwd": str(root), "exit_code": finished.returncode,
             "summary_line": summary, "failed": failed, "failed_count": len(failed),
             "stdout_tail": tail(finished.stdout, 4000), "stderr_tail": tail(finished.stderr,
                                                                             2000)}
@@ -1110,7 +1129,7 @@ def main(argv: list[str] | None = None) -> int:
                summary="skipped by --skip-regression; not evidence of anything",
                evidence={"command": "not run"}, required=False)
     else:
-        cmd_tail = ["-q", "-p", "no:cacheprovider", "--tb=no", "-rf"]
+        cmd_tail = ["-q", "-p", "no:cacheprovider", "--tb=short", "-rfE"]
         legacy_installed = run_regression(python, workdir / "legacy-installed", iso_env,
                                           cmd_tail, ["tests/legacy"])
         legacy_baseline = run_regression(python, workdir / "legacy-baseline-source",
@@ -1151,8 +1170,8 @@ def main(argv: list[str] | None = None) -> int:
                          "new_failures_in_installed": new_failures,
                          "pythonpath_installed": iso_env["PYTHONPATH"],
                          "pythonpath_baseline": base_env["PYTHONPATH"],
-                         "staged_copy": "tests/, migration/, packages/, scripts/ and the single "
-                                        "file apps/workbench/shell.ts are copied into a scratch "
+                         "staged_copy": "tests/, migration/, packages/, scripts/, the citation "
+                                        "exemption ledger, and apps/workbench/shell.ts are copied into a scratch "
                                         "root, and <scratch>/.project-local/task-runtime is "
                                         "created, because the committed tests open "
                                         "repository-root-relative paths (mapping.csv, "
@@ -1164,13 +1183,31 @@ def main(argv: list[str] | None = None) -> int:
                                         "shadow the install and void the proof. shell.ts is "
                                         "staged by name (no node_modules, no other apps/ bytes) "
                                         "because the wheel does not package it; the module under "
-                                        "test still comes from the install.",
+                                        "test still comes from the install. Staged full-suite "
+                                        "results are diagnostic; repository provenance has its own "
+                                        "source-checkout run and is not an install claim.",
                          "packaged_workbench_files": "design_lab/resources/workbench ships "
                                                      "index.html, style.css and build/main.js "
                                                      "only (pyproject package-data), so the "
                                                      "TypeScript picker source an installed user "
                                                      "cannot get is staged instead and said so"},
                required=True)
+
+        # No Git metadata or source modules are copied into the isolated test root.
+        # Re-run the citation ledger/accountability guard from this actual checkout,
+        # without replacing its index or laundering its failures into an installed PASS.
+        source_provenance = run_pytest(
+            python, SOURCE_ROOT, base_env, cmd_tail,
+            ["tests/unified/test_v32_population_measurements.py"])
+        record("source-citation-provenance",
+               "PASS" if source_provenance["exit_code"] == 0 else "FAIL",
+               summary=("Source checkout with its real Git index and tracked bytes; "
+                        "not wheel evidence: " + source_provenance["summary_line"]),
+               evidence={"source_test": source_provenance,
+                         "dependencies": ["git ls-files", "complete actual checkout",
+                                          "config/citation-exemptions.json", "migration/copies.json"],
+                         "full_staged_suite_is_diagnostic": True},
+               required=False)
 
         # the projection test that used to be excluded by construction: it now imports its
         # subject as a package module, so an install can actually be judged on it

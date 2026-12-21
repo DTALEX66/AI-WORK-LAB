@@ -82,7 +82,7 @@ class Bundles:
     def __init__(self,service):
         self.service=service;self.paths=service.paths
 
-    def list(self,project_id):
+    def list(self,project_id, *, history=False):
         if self.service.get_project(project_id) is None:raise ImageAssetError(404,'PROJECT_NOT_FOUND')
         path=self.paths.database_path(self.service.database)
         with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as conn:
@@ -92,12 +92,12 @@ class Bundles:
  JOIN asset_version v ON v.asset_id=a.asset_id JOIN artifact f ON f.version_id=v.version_id
  WHERE a.project_id=? AND a.asset_kind='other' AND a.asset_id LIKE 'bundle-%'
  AND v.state='ACTIVE'
- AND v.version_no=(SELECT MAX(b.version_no) FROM asset_version b
-                   WHERE b.asset_id=a.asset_id AND b.state='ACTIVE')
+ AND (? OR v.version_no=(SELECT MAX(b.version_no) FROM asset_version b
+                   WHERE b.asset_id=a.asset_id AND b.state='ACTIVE'))
  AND f.artifact_id=(SELECT g.artifact_id FROM artifact g WHERE g.version_id=v.version_id
    ORDER BY CASE g.role WHEN 'deliverable' THEN 0 ELSE 1 END, g.path LIMIT 1)
- ORDER BY a.asset_id LIMIT 101''',(project_id,)).fetchall()
-        return {'bundles':[dict(id=r['asset_id'],kind='design-bundle',version_id=r['version_id'],
+ ORDER BY a.asset_id, v.version_no DESC, v.version_id LIMIT 101''',(project_id, history)).fetchall()
+        return {**({'has_more':len(rows)>100} if history else {}), 'bundles':[dict(id=r['asset_id'],kind='design-bundle',version_id=r['version_id'],
             version_no=r['version_no'],byte_size=r['byte_size'],
             sha256='sha256:'+r['sha256'].removeprefix('sha256:'),
             rights='NOT_REVIEWED',verification='METADATA_ONLY') for r in rows[:100]]}

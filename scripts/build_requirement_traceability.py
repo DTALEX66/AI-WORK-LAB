@@ -1054,7 +1054,7 @@ def family_claims() -> dict[str, dict]:
                                     "由植入校验器的节点证明：读不到清单的包不被丢弃，而是带着名字出现，"
                                     "投影也没有把任何一种结论写死。"},
         "design-assets": {
-                          "location": "GET /api/projects/([0-9a-f]{32})/assets(?:/(img-[0-9a-f]{64})/content)?",
+                          "location": r"GET /api/projects/([0-9a-f]{32})/assets(?:/(img-[0-9a-f]{64})/content(?:\?version_id=(v-[0-9a-f]{32})&sha256=([0-9a-f]{64}))?)?",
                           "evidence": V04_ASSET_NODES,
                           "status": "IMPLEMENTED_VERIFIED",
                           "basis": "「输入、输出、版本、引用可恢复，不扩素材平台」四件事各有具名断言："

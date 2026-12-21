@@ -389,7 +389,7 @@ class PlanExport:
         self.service = service
         self.plans = AssistancePlans(service)
 
-    def export(self, project_id, plan_id, fmt) -> dict:
+    def export(self, project_id, plan_id, fmt, *, expected_revision: int | None = None) -> dict:
         """Render one stored revision. Reads the plan; writes nothing; changes no state."""
         if fmt is None or fmt == '':
             raise PlanExportError(
@@ -411,6 +411,10 @@ class PlanExport:
                 409, 'PLAN_EXPORT_REVISION_UNREADABLE',
                 '这条方案最新的修订存的是无法解析的内容，服务不导出一个猜出来的版本：'
                 '请先读回该方案确认修订历史，再决定是否需要新写一版。')
+        if expected_revision is not None and document['revision'] != expected_revision:
+            raise PlanExportError(
+                409, 'PLAN_EXPORT_REVISION_CONFLICT',
+                '方案已修订，未导出其他版本。请重新读回页面确认。')
         if fmt == 'storyboard_csv' and not (document.get('shots') or []):
             raise PlanExportError(
                 409, 'PLAN_EXPORT_NO_SHOTS',

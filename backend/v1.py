@@ -39,6 +39,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +62,7 @@ from backend.core import refs as ref_rules
 from backend.core.capabilities import CATALOG_SPEC, derive_catalog
 from backend.core.design_modes import MODE_SEMANTICS, stage_approval_subject
 from backend.core.human_gate import ApprovalLedger, ApprovalError, validate_human_ref
+from backend.core.native_return_store import MAX_NATIVE_RETURN_BYTES, NativeReturnError, NativeReturnStore
 from backend.core.qualifications import (CONNECTION_STATES, QualificationLedger,
                                          candidate_version, derive)
 from backend.core.unified_store import (ATTEMPT_STATES, TASK_LIFECYCLE, TASK_KINDS,
@@ -182,6 +184,10 @@ def _routes():
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/approval", "_v1_approve"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/handoff-declarations",
               "_v1_declare_handoff"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/attachments/editable-original",
+              "_v1_register_native_return"),
+        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/attachments/editable-original",
+              "_v1_get_native_registration", path_only=True),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/results", "_v1_import_result"),
         Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN, "_v1_get_result", path_only=True),
         Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/verifications",
@@ -809,11 +815,45 @@ class V1API:
         handler.guard()
         return handler.send_json(200, self._task_or_404(match[1]))
 
+    def _current_completion_support(self, task):
+        """Overlay current fixed plan validity without editing a historical verdict."""
+        support = self.unified.completion_support(task["task_id"])
+        chain = support["chain"]
+        if task["kind"] != "design" or not chain.get("result_id") or not chain.get("attempt_id"):
+            return support
+        attempt = self.unified.get_attempt(chain["attempt_id"])
+        pack = (attempt or {}).get("pack_ref") or {}
+        if pack.get("flavor") != "design_task_pack":
+            return support
+        validity = "UNVERIFIABLE"
+        revision = pack.get("plan_revision")
+        pinned_digest = pack.get("plan_content_sha256")
+        policy = pack.get("revision_policy") or "LATEST_AT_PACK"
+        if (pack.get("design_project_id") and pack.get("plan_id")
+                and type(revision) is int and revision > 0 and pinned_digest
+                and policy in binding_rules.REVISION_POLICIES):
+            try:
+                current = self._plans_factory(self.design_service).revision(
+                    pack["design_project_id"], pack["plan_id"], revision)
+            except (ValueError, OSError, sqlite3.Error):
+                pass  # The exact recorded revision is not independently readable now.
+            else:
+                validity = binding_rules.current_validity(
+                    pinned_matches=current.get("content_sha256") == pinned_digest,
+                    superseded=not current.get("is_latest"), readable=True,
+                    revision_policy=policy)
+        chain["design_plan_validity"] = validity
+        if validity != "CURRENT":
+            support["supported"] = False
+            support["problems"].append(
+                "DESIGN_PLAN_" + validity + " current support differs from recorded verdict")
+        return support
+
     def _v1_task_completion(self, handler, match):
         """Why this task is or is not backed right now, in the store's own words."""
         handler.guard()
         task = self._task_or_404(match[1])
-        support = self.unified.completion_support(task["task_id"])
+        support = self._current_completion_support(task)
         return handler.send_json(200, {**support, "lifecycle": task["lifecycle"],
                                        "historical_fact_note": "supported=False never erases that a "
                                                                 "PASS was once recorded; the two "
@@ -1061,7 +1101,11 @@ class V1API:
             return
         if not attempt["pack_plan_id"]:
             _reject(409, "ATTEMPT_HAS_NO_PACK")
+        if attempt["execution_state"] != "WAITING_HANDOFF":
+            _reject(409, "WORK_APPROVAL_ATTEMPT_NOT_WAITING_HANDOFF")
         value = handler.body(fields={"authorization_ref", "expected_version"}, limit=16384)
+        if type(value["expected_version"]) is not int or value["expected_version"] < 1:
+            _reject(400, "WORK_APPROVAL_EXPECTED_VERSION_INVALID")
         try:
             record = self.work.approve(
                 attempt["pack_plan_id"],
@@ -1125,6 +1169,95 @@ class V1API:
                                        "note": "交接声明是用户操作；测试夹具模拟须标记 data_origin=test"})
 
     # -- results & verification ---------------------------------------------------
+    def _native_return_scope(self, attempt_id):
+        attempt = self._attempt_or_404(attempt_id)
+        task = self._task_or_404(attempt["task_id"])
+        pack = attempt.get("pack_ref") or {}
+        digest = attempt.get("binding_sha256")
+        if (task["kind"] != "design" or attempt.get("execution_mode") != "MANUAL_COPY"
+                or pack.get("flavor") != "design_task_pack"
+                or not isinstance(digest, str) or len(digest) != 64
+                or pack.get("binding_sha256") != digest):
+            _reject(409, "NATIVE_RETURN_REQUIRES_FIXED_MANUAL_DESIGN_PACK")
+        return {"project_id": task["project_id"], "task_id": task["task_id"],
+                "attempt_id": attempt_id, "binding_sha256": digest}
+
+    def _v1_register_native_return(self, handler, match):
+        handler.guard()
+        encoded_limit = 4 * ((MAX_NATIVE_RETURN_BYTES + 2) // 3)
+        body = handler.body(fields={"confirmed", "file_format", "binding_sha256", "content_base64"},
+                            optional={"expected_sha256", "amend_result_id"}, limit=encoded_limit + 1024)
+        if body["confirmed"] is not True:
+            _reject(422, "NATIVE_RETURN_REQUIRES_EXPLICIT_CONFIRMATION")
+        amend_id = body.get("amend_result_id")
+        if "amend_result_id" in body and not self._wellformed_amendment_id(amend_id):
+            _reject(422, "NATIVE_RETURN_AMENDMENT_BASE_INVALID")
+        content = body["content_base64"]
+        if not isinstance(content, str) or not content:
+            _reject(422, "NATIVE_RETURN_CONTENT_REQUIRED")
+        if len(content) > encoded_limit:
+            _reject(413, "NATIVE_RETURN_TOO_LARGE")
+        try:
+            data = base64.b64decode(content, validate=True)
+        except ValueError:
+            _reject(422, "NATIVE_RETURN_BASE64_INVALID")
+        scope = self._native_return_scope(match[1])
+        if body["binding_sha256"] != scope["binding_sha256"]:
+            _reject(409, "NATIVE_RETURN_BINDING_MISMATCH")
+        # The store re-reads binding, active attempt and existing results in
+        # the same SQLite transaction as the registration. No result link or
+        # transition is written by this endpoint.
+        try:
+            record, created = NativeReturnStore(self.unified).register(
+                **scope, file_format=body["file_format"], data=data,
+                expected_sha256=body.get("expected_sha256"), amend_result_id=amend_id)
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(201 if created else 200,
+                                 {"artifact": record, "state": "REGISTERED_ARTIFACT_ONLY"})
+
+    def _v1_get_native_registration(self, handler, match):
+        handler.guard()
+        pairs = _query_pairs(handler)
+        if len(pairs) != 2 or {key for key, _ in pairs} != {"id", "sha256"}:
+            _reject(400, "NATIVE_RETURN_READ_QUERY_INVALID")
+        ref = dict(pairs)
+        scope = self._native_return_scope(match[1])
+        try:
+            record, data = NativeReturnStore(self.unified).read(
+                **scope, artifact_id=ref["id"], sha256=ref["sha256"])
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(200, {"role": "editable_original", "asset": record,
+                                       "state": "REGISTERED_ARTIFACT_ONLY",
+                                       "content_base64": base64.b64encode(data).decode("ascii")})
+
+    @staticmethod
+    def _wellformed_amendment_id(value):
+        return (isinstance(value, str) and len(value) == 32
+                and all(ch in "0123456789abcdef" for ch in value))
+
+    def _amend_native_result(self, handler, attempt, value):
+        if set(value) != {"amend_result_id", "editable_original_ref"}:
+            _reject(400, "INVALID_PROJECT_FIELDS")
+        base, ref = value["amend_result_id"], value["editable_original_ref"]
+        if not self._wellformed_amendment_id(base):
+            _reject(422, "NATIVE_RETURN_AMENDMENT_BASE_INVALID")
+        if not isinstance(ref, dict) or set(ref) != {"id", "sha256"}:
+            _reject(422, "NATIVE_RETURN_REF_INVALID")
+        self._native_return_scope(attempt["attempt_id"])
+        try:
+            result, attempt = self.unified.amend_handoff_native_original(
+                attempt_id=attempt["attempt_id"], base_result_id=base, ref=ref,
+                candidate_version=self.candidate()["digest"])
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        except sqlite3.Error:
+            _reject(503, "RESULT_STORE_UNAVAILABLE")
+        return handler.send_json(201, {"result": result, "attempt": attempt})
+
     def _v1_import_result(self, handler, match):
         """One entry point, one contract, both domains — and no partial write.
 
@@ -1133,13 +1266,18 @@ class V1API:
         """
         handler.guard()
         attempt = self._attempt_or_404(match[1])
+        value = handler.body(fields=set(), optional={"result", "data_origin", "editable_original_ref",
+                                                   "amend_result_id"}, limit=262144)
+        if "amend_result_id" in value:
+            return self._amend_native_result(handler, attempt, value)
         task = self._task_or_404(attempt["task_id"])
         if attempt["execution_state"] != "HANDOFF_DECLARED":
             _reject(409, "ATTEMPT_STATE " + repr(attempt["execution_state"])
                     + " has no declared handoff to answer")
         if not attempt["pack_ref"]:
             _reject(409, "ATTEMPT_HAS_NO_PACK_REF a result must answer a pinned pack")
-        value = handler.body(fields={"result", "data_origin"}, limit=262144)
+        if not {"result", "data_origin"} <= set(value):
+            _reject(400, "INVALID_PROJECT_FIELDS")
         data_origin = _require(value, "data_origin", "DATA_ORIGIN_REQUIRED")
         try:
             origin_rules.check(data_origin)
@@ -1163,6 +1301,17 @@ class V1API:
             return
         if task["kind"] == "design" and ("returnedAsset" in result_doc or task["acceptance"].get("returned_asset_required")):
             self._read_returned_asset(result_doc, attempt["pack_ref"])
+        native_ref = value.get("editable_original_ref")
+        if {"returnedEditableOriginal", "amendsResultId"} & set(result_doc):
+            _reject(422, "NATIVE_RETURN_RESULT_FIELD_RESERVED")
+        if "editable_original_ref" in value:
+            if not isinstance(native_ref, dict) or set(native_ref) != {"id", "sha256"}:
+                _reject(422, "NATIVE_RETURN_REF_INVALID")
+            if task["kind"] != "design":
+                _reject(409, "NATIVE_RETURN_REQUIRES_FIXED_MANUAL_DESIGN_PACK")
+            # Only the server adds this marker. Its exact reference is part of
+            # the canonical result fingerprint used by the Human Gate.
+            result_doc = {**result_doc, "returnedEditableOriginal": native_ref}
         content_sha256 = binding_rules.canonical_digest(result_doc)
         binding = {
             "task_id": facts["task_id"], "attempt_id": facts["attempt_id"],
@@ -1176,26 +1325,34 @@ class V1API:
             "handoff_target_version": facts["handoff_target_version"],
             "handoff_declared_at": facts["handoff_declared_at"],
         }
+        if native_ref is not None:
+            binding["editable_original_ref"] = native_ref
         origin_chain = {"project": self.unified.get_project(task["project_id"])["data_origin"],
                         "task": facts["task_origin"], "attempt": facts["attempt_origin"],
                         "declared": data_origin, "effective": effective_origin}
-        result = self.unified.record_result(
-            task_id=task["task_id"], attempt_id=attempt["attempt_id"],
-            pack_id=facts["pack_id"],
-            declared_result_id=str(result_doc.get("resultId") or ""),
-            subject_fingerprint=facts["binding_sha256"],
-            artifact_refs=result_doc.get("evidenceRefs") or [],
-            content_sha256=content_sha256, raw=result_doc, data_origin=effective_origin,
-            binding=binding, candidate_version=self.candidate()["digest"],
-            origin_chain=origin_chain, digest_vocabulary=DIGEST_V2)
-        attempt = self.unified.update_attempt(attempt["attempt_id"],
-                                              execution_state="RESULT_RECEIVED")
+        try:
+            result, attempt = self.unified.record_handoff_result(
+                expected_revision=attempt["revision"],
+                task_id=task["task_id"], attempt_id=attempt["attempt_id"],
+                pack_id=facts["pack_id"],
+                declared_result_id=str(result_doc.get("resultId") or ""),
+                subject_fingerprint=facts["binding_sha256"],
+                artifact_refs=result_doc.get("evidenceRefs") or [],
+                content_sha256=content_sha256, raw=result_doc, data_origin=effective_origin,
+                binding=binding, candidate_version=self.candidate()["digest"],
+                origin_chain=origin_chain, digest_vocabulary=DIGEST_V2)
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        except StoreError as exc:
+            _reject(409, str(exc).split(" ")[0])
+        except sqlite3.Error:
+            _reject(503, "RESULT_STORE_UNAVAILABLE")
         response = {"result": result, "attempt": attempt,
                     "staleness": binding_rules.staleness_assessment(result_doc, facts)}
         state = task["acceptance"].get("design_project_state")
         mode_name = state.get("user_mode") if isinstance(state, dict) else None
         mode = MODE_SEMANTICS.get(mode_name, {}) if isinstance(mode_name, str) else {}
-        if task["kind"] == "design" and mode.get("auto_quality_gate"):
+        if task["kind"] == "design" and mode.get("auto_quality_gate") and native_ref is None:
             try:
                 verification = self._record_technical(result, attempt, task, automatic=True)
             except (OSError, ValueError, RuntimeError):
@@ -1225,21 +1382,79 @@ class V1API:
                 result_doc, facts, allowed_roots=self.evidence_roots())
         return problems
 
+    def _result_native_original(self, result, attempt):
+        binding = result.get("binding") or {}
+        reference = binding.get("editable_original_ref")
+        if not isinstance(reference, dict) or set(reference) != {"id", "sha256"}:
+            _reject(422, "RESULT_EDITABLE_ORIGINAL_BINDING_INVALID")
+        if (result["task_id"] != attempt["task_id"] or result["attempt_id"] != attempt["attempt_id"]
+                or binding.get("binding_sha256") != attempt.get("binding_sha256")
+                or result["raw"].get("returnedEditableOriginal") != reference
+                or binding_rules.canonical_digest(result["raw"]) != result["content_sha256"]):
+            _reject(422, "RESULT_EDITABLE_ORIGINAL_BINDING_INVALID")
+        scope = self._native_return_scope(attempt["attempt_id"])
+        try:
+            return NativeReturnStore(self.unified).read(
+                **scope, artifact_id=reference["id"], sha256=reference["sha256"])
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+
     def _v1_get_result(self, handler, match):
         handler.guard()
         result = self.unified.get_result(match[1])
         if result is None:
             _reject(404, "RESULT_NOT_FOUND")
         query = _query_pairs(handler)
-        if query:
-            if query != [("view", "original")]:
-                _reject(400, "RESULT_VIEW_UNKNOWN")
-            attempt = self._attempt_or_404(result["attempt_id"])
-            if (attempt["pack_ref"] or {}).get("flavor") != "design_task_pack" or "returnedAsset" not in result["raw"]:
-                _reject(404, "RESULT_ORIGINAL_ABSENT")
-            record, data = self._read_returned_asset(result["raw"], attempt["pack_ref"])
-            return handler.send_json(200, {"asset": record, "content_base64": base64.b64encode(data).decode("ascii")})
-        return handler.send_json(200, result)
+        if not query:
+            return handler.send_json(200, result)
+        views = {"original", "attachments", "preview", "editable-original", "exchange"}
+        if len(query) != 1 or query[0][0] != "view" or query[0][1] not in views:
+            _reject(400, "RESULT_VIEW_UNKNOWN")
+        view = query[0][1]
+        attempt = self._attempt_or_404(result["attempt_id"])
+        pack_ref = attempt["pack_ref"] or {}
+        has_raster = pack_ref.get("flavor") == "design_task_pack" and "returnedAsset" in result["raw"]
+        native_link = "editable_original_ref" in (result.get("binding") or {})
+        if view == "attachments":
+            preview = {"state": "NOT_REGISTERED"}
+            editable = {"state": "NOT_REGISTERED"}
+            if native_link:
+                try:
+                    record, _ = self._result_native_original(result, attempt)
+                except RequestError as exc:
+                    editable = {"state": "UNREADABLE", "reason": exc.code}
+                else:
+                    editable = {"state": "AVAILABLE", "source": "REGISTERED_NATIVE_BYTES",
+                                "asset": record, "host_validation": "NOT_RUN"}
+            if has_raster:
+                try:
+                    record, _ = self._read_returned_asset(result["raw"], pack_ref)
+                except RequestError as exc:
+                    preview = {"state": "UNREADABLE", "reason": exc.code}
+                else:
+                    preview = {"state": "AVAILABLE", "source": "VERIFIED_RETURNED_RASTER",
+                               "asset": record}
+            # Free-form artifact refs in a handoff do not register readable
+            # bytes; an imported PNG or JPEG is not an editable project.
+            return handler.send_json(200, {
+                "result_id": result["result_id"],
+                "roles": {"preview": preview,
+                          "editable_original": editable,
+                          "exchange": {"state": "NOT_REGISTERED"}},
+            })
+        if view == "editable-original":
+            if not native_link:
+                _reject(404, "RESULT_EDITABLE_ORIGINAL_ABSENT")
+            record, data = self._result_native_original(result, attempt)
+            return handler.send_json(200, {"role": "editable_original", "asset": record,
+                                           "host_validation": "NOT_RUN",
+                                           "content_base64": base64.b64encode(data).decode("ascii")})
+        if view == "exchange":
+            _reject(404, "RESULT_EXCHANGE_ABSENT")
+        if not has_raster:
+            _reject(404, "RESULT_ORIGINAL_ABSENT" if view == "original" else "RESULT_PREVIEW_ABSENT")
+        record, data = self._read_returned_asset(result["raw"], pack_ref)
+        return handler.send_json(200, {"asset": record, "content_base64": base64.b64encode(data).decode("ascii")})
 
     def _v1_verify_result(self, handler, match):
         handler.guard()
@@ -1292,12 +1507,10 @@ class V1API:
             statement = value.get("statement")
             if not isinstance(statement, str) or not 0 < len(statement.strip()) <= 2000:
                 _reject(400, "REVISION_REASON_REQUIRED")
-            if task["lifecycle"] == "COMPLETED" or task["current_attempt_id"] != attempt["attempt_id"]:
-                _reject(409, "REVIEW_SUBJECT_NOT_CURRENT")
-            review = self.unified.record_verification(
-                result_id=result["result_id"], axis="professional", outcome="PENDING",
-                subject_fingerprint=result["content_sha256"], detail=statement.strip(),
-                checks={"revision_requested": True}, data_origin=result["data_origin"])
+            try:
+                review = self.unified.request_current_result_revision(result=result, detail=statement.strip())
+            except StoreError as exc:
+                _reject(409, str(exc).split(" ")[0])
             return handler.send_json(201, {**review, "task_lifecycle_after": task["lifecycle"]})
         if verdict != "PASS":
             verification = self.unified.record_verification(
@@ -1320,6 +1533,8 @@ class V1API:
                          "against scripts/human_approval.py; a verdict string alone is a submission "
                          "claim, not acceptance")
             return
+        if "editable_original_ref" in (result.get("binding") or {}):
+            self._result_native_original(result, attempt)
         try:
             approval = self.approvals.resolve(str(approval_ref), result_id=result["result_id"],
                                               subject_fingerprint=result["content_sha256"])
@@ -1490,6 +1705,17 @@ class V1API:
                             + "；该任务按 LATEST_AT_PACK 判定当前不成立（历史事实保留，"
                             "如需按不可变旧修订验收请设 acceptance.revision_policy=IMMUTABLE_PIN）",
                     evidence, checks, validity)
+        if "editable_original_ref" in (result.get("binding") or {}):
+            try:
+                record, _ = self._result_native_original(result, attempt)
+            except RequestError as exc:
+                checks["editable_original_bytes_verified"] = False
+                return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
+            checks["editable_original_bytes_verified"] = True
+            checks["editable_original_host_validation"] = "NOT_RUN"
+            evidence.append(record["sha256"])
+            return ("BLOCKED", "已核对 XCF 登记时的字节；尚未做宿主打开与可编辑性验证。",
+                    evidence, checks, "UNVERIFIABLE")
         return ("PASS", "固定修订 " + repr(pinned_revision) + " 按同一规范化口径读回且摘要一致；"
                         "目标组合与绑定摘要均匹配", evidence, checks, validity)
 
@@ -1510,7 +1736,12 @@ class V1API:
 
     def _maybe_complete(self, task, result):
         """Ask the store whether the chain backs COMPLETED *now*, then write it."""
-        support = self.unified.completion_support(task["task_id"])
+        support = self._current_completion_support(task)
+        if (task["lifecycle"] == "COMPLETED"
+                and support["chain"].get("design_plan_validity") in ("SUPERSEDED", "STALE", "UNVERIFIABLE")):
+            # The historical close happened. The live projection denies current
+            # support instead of rewriting that event, even after a fresh check.
+            return "COMPLETED"
         if support["supported"]:
             try:
                 self.unified.set_task_lifecycle(task["task_id"], "COMPLETED")

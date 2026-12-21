@@ -815,6 +815,46 @@ class AssistancePlanTests(unittest.TestCase):
             self.assertEqual(status_wanted, status, body)
             self.assertEqual(code, body['error'], body)
 
+    def test_explicit_prompt_reuse_pins_the_read_revision_or_refuses_without_creating_plan(self):
+        source = dict(self.KNOWLEDGE_BODY['source'], allowedUsage='local synthetic fixture',
+                      citationScope='internal, retain cited revision')
+        entry_id, first, digest = self._knowledge(entry_type='PROMPT', source=source)
+        second = self._knowledge_revise(entry_id, first, entry_type='PROMPT', source=source)
+        path = f'/api/projects/{self.project}/assistance-plans'
+        attempted = {'kind': 'KNOWLEDGE', 'id': entry_id,
+                     'expected_revision': first, 'expected_sha256': digest}
+        status, refused = self._call('POST', path, plan_body(references=[attempted]))
+        self.assertEqual(409, status, refused)
+        self.assertEqual('ASSISTANCE_PLAN_REFERENCE_STALE', refused['error'])
+        self.assertEqual([], self._call('GET', path)[1]['plans'])
+        attempted.update(expected_revision=second['revision'], expected_sha256=second['content_sha256'])
+        status, made = self._call('POST', path, plan_body(references=[attempted],
+                                                        neutral_creative='Edited local text'))
+        self.assertEqual(201, status, made)
+        pinned = made['plan']['references'][0]
+        self.assertEqual({'kind': 'KNOWLEDGE', 'id': entry_id, 'revision': 2,
+                          'sha256': second['content_sha256']}, pinned)
+        self.assertEqual('Edited local text', made['plan']['neutral_creative'])
+        self._knowledge_revise(entry_id, 2, body='new library material',
+                               entry_type='PROMPT', source=source)
+        still, changed = self._plan_reference(made['plan']['plan_id'])
+        self.assertEqual(pinned, still)
+        self.assertEqual('CHANGED', changed['state'])
+
+    def test_prompt_reuse_requires_recorded_license_and_an_exact_expectation_pair(self):
+        source = dict(self.KNOWLEDGE_BODY['source'], license='UNKNOWN', licenseStatus='unknown')
+        entry_id, revision, digest = self._knowledge(entry_type='PROMPT', source=source)
+        path = f'/api/projects/{self.project}/assistance-plans'
+        ref = {'kind': 'KNOWLEDGE', 'id': entry_id, 'expected_revision': revision}
+        status, refused = self._call('POST', path, plan_body(references=[ref]))
+        self.assertEqual(400, status, refused)
+        self.assertEqual('ASSISTANCE_PLAN_REFERENCE_EXPECTATION_INVALID', refused['error'])
+        ref['expected_sha256'] = digest
+        status, refused = self._call('POST', path, plan_body(references=[ref]))
+        self.assertEqual(409, status, refused)
+        self.assertEqual('ASSISTANCE_PLAN_PROMPT_REUSE_UNAVAILABLE', refused['error'])
+        self.assertEqual([], self._call('GET', path)[1]['plans'])
+
     def test_the_reference_kind_list_is_one_list_across_the_schemas(self):
         # Five words, four schemas, one tuple. Without this tie a kind can be added to the store
         # and left out of a contract (or the other way round) and every per-file test still passes.

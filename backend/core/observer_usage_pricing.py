@@ -93,6 +93,7 @@ def project_usage_pricing(samples: list[dict], catalog_path: Path, *, now: datet
         if price:
             source, observed, until, currency, input_rate, output_rate = price
             total = Decimal(0)
+            unsupported_cache_tariff = False
             for row in rows:
                 tokens = (row["input_tokens"], row["output_tokens"])
                 if row["quality"] != "EXACT_SOURCE" or any(type(count) is not int or count < 0 for count in tokens):
@@ -102,12 +103,20 @@ def project_usage_pricing(samples: list[dict], catalog_path: Path, *, now: datet
                 except ValueError:
                     continue
                 if observed <= at <= min(now, until):
+                    # Quotes describe only plain input/output unit rates. Without a
+                    # tariff defining cached-read/write pricing and whether those
+                    # tokens overlap input, a full estimate would silently guess.
+                    if any(type(row.get(key)) is int and row[key] > 0
+                           for key in ("cache_read_tokens", "cache_write_tokens")):
+                        unsupported_cache_tariff = True
+                        continue
                     total += (tokens[0] * input_rate + tokens[1] * output_rate) / 1_000_000
                     result_row["priced_sample_count"] += 1
             result_row.update(currency=currency, price_source=source, price_valid_until=until.isoformat())
             if result_row["priced_sample_count"] == len(rows):
                 result_row["estimated_cost"] = str(total)
             else:
-                result_row["price_status"] = "USAGE_COVERAGE_INCOMPLETE"
+                result_row["price_status"] = ("CACHE_TARIFF_UNSUPPORTED" if unsupported_cache_tariff
+                                              else "USAGE_COVERAGE_INCOMPLETE")
         result.append(result_row)
     return {"scope": "canonical_usage_samples", "models": result}

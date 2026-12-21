@@ -189,8 +189,9 @@ def grant_covers(scope: str, work_unit_id: str) -> bool:
 
 
 def approve_pack(store: Any, plan_id: str, *, authorization_ref: str, grants: Mapping[str, str],
-                 expected_version: int, approved_at: str | None = None) -> dict[str, Any]:
-    """WAITING_APPROVAL -> APPROVED, only when the named grant resolves and covers this pack."""
+                 expected_version: int, approved_at: str | None = None,
+                 renew_unavailable: bool = False) -> dict[str, Any]:
+    """Approve with a current scoped grant. Opt-in renewal preserves the old approval in history."""
     row = store.read_action_plan(plan_id)
     if row is None:
         raise ValueError(f"REPAIR_RECORD_NOT_FOUND plan {plan_id}")
@@ -199,12 +200,16 @@ def approve_pack(store: Any, plan_id: str, *, authorization_ref: str, grants: Ma
     if not reference:
         raise ValueError("REPAIR_GRANT_REQUIRED approval needs the grant id it resolves, not a boolean")
     current_approval = payload.get("approval") or {}
-    if row["status"] == "APPROVED":
-        if current_approval.get("authorizationRef") == reference:
-            return {**row, "changed": False}
-        raise ValueError(f"REPAIR_RECORD_ALREADY_APPROVED plan {plan_id} already holds grant "
-                         f"{current_approval.get('authorizationRef')!r}")
-    if row["status"] != "WAITING_APPROVAL":
+    renewing = row["status"] == "APPROVED"
+    if renewing:
+        previous = current_approval.get("authorizationRef")
+        previous_active = isinstance(previous, str) and grant_covers(grants.get(previous), plan_id)
+        if not renew_unavailable or previous_active:
+            if previous == reference:
+                return {**row, "changed": False}
+            raise ValueError(f"REPAIR_RECORD_ALREADY_APPROVED plan {plan_id} already holds grant "
+                             f"{previous!r}")
+    if not renewing and row["status"] != "WAITING_APPROVAL":
         raise ValueError(f"REPAIR_RECORD_NOT_APPROVABLE plan {plan_id} is {row['status']}; only a ready "
                          "draft (WAITING_APPROVAL) can be approved -- a blocked pack has no verification "
                          "route to approve")
@@ -218,7 +223,8 @@ def approve_pack(store: Any, plan_id: str, *, authorization_ref: str, grants: Ma
     moment = approved_at or _now_string()
     payload["approval"] = {"authorizationRef": reference, "approvedAt": moment}
     payload["history"] = list(payload.get("history") or []) + [
-        {"at": moment, "event": "APPROVED", "authorizationRef": reference}]
+        {"at": moment, "event": "APPROVAL_RENEWED" if renewing else "APPROVED",
+         "authorizationRef": reference}]
     result = _write(store, plan_id=plan_id, project_id=str(row["projectId"]), status="APPROVED",
                     payload=payload, expected_version=expected_version, approved_at=moment)
     return {**result, "changed": True}

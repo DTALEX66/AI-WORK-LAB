@@ -117,7 +117,7 @@ ROUTES = (
           r'/api/projects/([0-9a-f]{32})/native-assets/(native-[0-9a-f]{64})/verify',
           '_verify_native_asset'),
     Route('GET',
-          r'/api/projects/([0-9a-f]{32})/bundles',
+          r'/api/projects/([0-9a-f]{32})/bundles(?:\?(history=1))?',
           '_list_bundles'),
     Route('GET',
           r'/api/projects/([0-9a-f]{32})/tasks(?:\?after=((?:native-)?job-[0-9a-f]{64}))?',
@@ -126,7 +126,7 @@ ROUTES = (
           r'/api/projects/([0-9a-f]{32})/tasks/((?:native-)?job-[0-9a-f]{64})(/events)?(?:\?after=([0-9]{1,16}))?',
           '_task_detail_or_events', when=lambda match: (match[3] or match[4] is None)),
     Route('GET',
-          r'/api/projects/([0-9a-f]{32})/assets(?:/(img-[0-9a-f]{64})/content)?',
+          r'/api/projects/([0-9a-f]{32})/assets(?:/(img-[0-9a-f]{64})/content(?:\?version_id=(v-[0-9a-f]{32})&sha256=([0-9a-f]{64}))?)?',
           '_list_or_read_assets'),
     Route('GET', '/api/health', '_health', exact=True),
     Route('GET', '/api/environment', '_environment', exact=True),
@@ -301,7 +301,7 @@ ROUTES = (
     Route('POST',
           r'/api/projects/([0-9a-f]{32})/bundles'
             r'/(bundle-native-[0-9a-f]{64})/preflight'
-            r'(?:\?profile=(print|digital|video))?',
+            r'(?:\?profile=(print|digital|video)(?:&version_id=(v-[0-9a-f]{32}))?)?',
           '_preflight_bundle'),
     Route('POST',
           r'/api/projects/([0-9a-f]{32})/jury/verdict',
@@ -755,7 +755,7 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # bundles (its deliveries). The Bundles query class landed in
             # native_assets.py first (tests only); this route is what makes
             # it reachable from the service and the workbench UI.
-            return self.send_json(200,Bundles(service).list(match[1]))
+            return self.send_json(200,Bundles(service).list(match[1], history=match[2] == 'history=1'))
 
         def _list_tasks(self, match):
             # 200 with the envelope; a contract refusal is mapped once, in `dispatch`, by the clause
@@ -772,7 +772,7 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
 
         def _list_or_read_assets(self, match):
             images = ImageAssets(service)
-            return self.send_json(200, images.content(*match.groups()) if match[2] else
+            return self.send_json(200, images.content(match[1], match[2], match[3], match[4]) if match[2] else
                                   {'assets': images.list(match[1])})
 
         def _health(self, match):
@@ -1143,7 +1143,7 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # restricted to this project; no path arrives from the page.
             # The profile is validated here rather than trusted downstream.
             return self.send_json(200, preflight_bundle(
-                service, match[1], match[2], profile=match[3] or 'digital'))
+                service, match[1], match[2], profile=match[3] or 'digital', version_id=match[4]))
 
         def _record_jury_verdict(self, match):
             # The exact key set is the point: an unknown field is refused
@@ -1339,9 +1339,13 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # plan is gone when the plan is perfectly there and only the requested material was not
             # named. A 分镜 CSV of a plan with no shot rows is refused 409 by the emitter, never
             # answered as an empty table.
-            params = dict(parse_qsl(urlsplit(self.path).query, keep_blank_values=True))
+            entries = parse_qsl(urlsplit(self.path).query, keep_blank_values=True)
+            pins = [value for key, value in entries if key == 'expected_revision']
+            if pins and (len(pins) != 1 or re.fullmatch(r'[1-9][0-9]{0,8}', pins[0]) is None):
+                raise PlanExportError(400, 'PLAN_EXPORT_EXPECTED_REVISION_INVALID')
             return self.send_json(200, PlanExport(service).export(
-                match[1], match[2], params.get('format')))
+                match[1], match[2], dict(entries).get('format'),
+                expected_revision=int(pins[0]) if pins else None))
 
         def _create_assistance_plan(self, match):
             # The exact key set a plan's create accepts. A caller cannot state a reference's

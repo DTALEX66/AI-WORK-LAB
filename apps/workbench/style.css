@@ -2318,3 +2318,100 @@ body[data-local-session="auto"] #connect-form details { display: none; }
 .handoff-preview {display: block; width: auto; max-width: 100%; max-height: 33rem; margin-block: .75rem;}
 .handoff-notice:empty {display: none;}
 @media (max-width: 760px) { .handoff-board {grid-template-columns: minmax(0, 1fr); gap: 0;} }
+
+/* V2 task landing: only this task surface adopts the handoff visual reference.
+   The shared legacy surfaces keep their established theme and contracts. */
+.v2-fresh-start,.v2-current-task {
+  box-sizing:border-box;color:#201d18;background:#fcfaf6;border:1px solid #d9cdbf;
+  min-width:0;border-radius:16px;overflow-wrap:anywhere;
+}
+.v2-fresh-start {max-width:660px;margin:clamp(24px,9vh,104px) auto;padding:clamp(18px,4vw,40px)}
+.v2-fresh-start h3,.v2-current-task h3 {color:inherit;margin:10px 0;font-size:clamp(22px,3vw,33px)}
+.v2-fresh-start p,.v2-fresh-start small,.v2-current-task small {color:#5e5347}
+.v2-fresh-start textarea {
+  margin-top:8px;min-height:112px;width:100%;box-sizing:border-box;
+  background:#fff;color:#201d18;border:1px solid #998674;border-radius:8px;padding:12px;font:inherit;
+}
+.v2-fresh-actions,.v2-queue-filters {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:14px}
+.v2-fresh-actions {justify-content:space-between;align-items:center}
+.v2-fresh-start .ghost-btn {color:#3b3025;background:#fff;border:1px solid #998674}
+.v2-fresh-start .primary-btn,.v2-current-task .primary-btn {background:#9c390c;color:#fff;border-color:#9c390c}
+.v2-fresh-start .primary-btn:hover,.v2-current-task .primary-btn:hover {background:#792b0b}
+.v2-fresh-start :focus-visible,.v2-current-task :focus-visible {outline:3px solid #8c3b15;outline-offset:3px}
+.v2-fresh-start [role="alert"] {color:#8c2119}
+.v2-current-task {padding:18px 22px;margin-bottom:10px}
+.v2-queue-filters {margin-bottom:14px}
+.v2-queue-filters select {min-width:10ch;max-width:min(48vw,34ch)}
+.v2-dashboard-reference {margin-top:20px}
+.v2-dashboard-reference > summary {cursor:pointer;padding:12px 0;font-weight:650}
+[hidden].page-head,[hidden].v2-queue,[hidden].v2-dashboard-reference {display:none}
+#route-view:has(.v2-start-route:not([hidden])) {
+  border-radius:14px;background:#f5f1ea;padding:clamp(10px,3vw,38px);
+}
+.v2-fresh-start form {display:block}
+.v2-fresh-start label {color:#363029}
+.v2-fresh-actions {margin-top:10px}
+
+/* AIWORK V2 palette. Applies to the official local workbench, not archived prototypes. */
+:root[data-palette="aiwork-v2"][data-scheme="light"] {
+  color-scheme: light;
+  --color-bg: #f7f7f5;
+  --color-surface: #fff;
+  --color-surface-2: #f2f1ee;
+  --color-border: #d2cec7;
+  --color-text: #242523;
+  --color-muted: #565853;
+  --color-primary: #b33716;
+  --color-secondary: #a7391a;
+  --brand-gradient-from: #b53716;
+  --brand-gradient-to: #b53716;
+  --accent-hover: #9c2c0d;
+  --border-strong: #86827a;
+  --color-success: #266a50;
+  --color-warning: #784b13;
+  --color-error: #a6322e;
+  --tag-info-from: #fff1e8;
+  --tag-info-to: #fff1e8;
+  --tag-ink: #853013;
+  --avatar-ink: #242523;
+  --glow: 0 1px 8px #211a1415;
+}
+:root[data-palette="aiwork-v2"][data-scheme="light"] .sidebar {
+  --sidebar: #202123;
+  --color-text: #f5f4f1;
+  --color-muted: #c4c1b9;
+  --color-secondary: #ffd0ba;
+  --color-primary: #f49170;
+  --color-border: #555551;
+  /* Earlier aliases resolve on :root before inheritance, so rebind them inside
+     this opt-in dark rail rather than inheriting the light canvas text. */
+  --ink: #f5f4f1;
+  --text: #f5f4f1;
+  --muted: #c4c1b9;
+  --primary: #f49170;
+  --secondary: #ffd0ba;
+  --accent: #f49170;
+  --surface: #202123;
+  --surface2: #333437;
+  --border: #555551;
+  --border-strong: #898680;
+  --avatar-ink: #f5f4f1;
+  border-color: #494945;
+  background: #202123;
+  color: var(--color-text);
+  color-scheme: dark;
+}
+:root[data-palette="aiwork-v2"][data-scheme="light"] .sidebar .fusion-mark {
+  background: #a93213;
+}
+:root[data-palette="aiwork-v2"][data-scheme="light"] .sidebar .nav button.active {
+  background: #393735;
+  border-color: #e88f72;
+  color: #fff4ea;
+}
+:root[data-palette="aiwork-v2"][data-scheme="light"] .grid-bg {
+  opacity: .16;
+}
+
+.handoff-board.handoff-exact { grid-template-columns: minmax(0, 1fr); }
+.handoff-board.handoff-exact > .handoff-index { display: none; }

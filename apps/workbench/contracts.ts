@@ -235,6 +235,7 @@ export interface BundleRecord {
 
 export interface BundleListResponse {
   bundles: BundleRecord[];
+  has_more?: boolean;
 }
 
 export interface NativePlanResponse {

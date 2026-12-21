@@ -1048,3 +1048,209 @@ def test_entry_design_evidence_refusal_falsification():
     assert "checkout-root-resolved-elsewhere" in _evidence_refusal_problems(
         clean, status=409, ledger_rel=kwargs["ledger_rel"], ledger_present=False,
         resolved_root="Y", expected_root="X")
+
+
+def test_bundle_preflight_pins_exact_bytes_and_does_not_fallback(server, monkeypatch):
+    """Real bounded ZIPs, native asset ledger primitives, and authenticated HTTP."""
+    import hashlib
+    import io
+    import json
+    import zipfile
+    from PIL import Image
+    from design_lab.runtime import asset_store, bundle_store
+
+    def sha(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def design_id(label):
+        status, project = server.client.post("/api/v1/projects", {
+            "name": label, "source": "design", "data_origin": "test",
+        })
+        assert status == 201
+        return project["root_path"]
+
+    project = design_id("固定交付归档")
+    another = design_id("另一个交付项目")
+    asset = "bundle-native-" + "9" * 64
+    root = server.design_service.paths.local_root
+    db = server.design_service.paths.database_path(server.design_service.database)
+    observed = []
+    with asset_store.connect(db, project_root=server.design_service.paths.project_root) as conn:
+        asset_store.register_asset(conn, project, asset, "other")
+        for n, color in enumerate(("red", "blue"), 1):
+            image = io.BytesIO()
+            Image.new("RGB", (n * 12, 12), color).save(image, "PNG")
+            contents = {"preview.png": image.getvalue(), "links/brief.txt": ("素材版本" + str(n)).encode()}
+            manifest = {
+                "schemaVersion": "design-lab/asset-bundle/v1", "primary": "preview.png",
+                "files": {name: {"role": "input" if name.endswith(".txt") else "primary",
+                                 "sha256": sha(payload), "byte_size": len(payload)}
+                          for name, payload in contents.items()},
+                "metadata": {"project_id": project},
+            }
+            path = root / ("synthetic-archive-v" + str(n) + ".zip")
+            with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_STORED) as z:
+                z.writestr("bundle-manifest.json", bundle_store._json(manifest))
+                for name, payload in contents.items():
+                    z.writestr(name, payload)
+            assert bundle_store.verify_bundle(path, project_root=server.design_service.paths.project_root) == manifest
+            archive = path.read_bytes()
+            version = asset_store.record_version(
+                conn, asset, "sha256:" + sha(bundle_store._json(manifest)),
+                artifacts=[(str(path), "sha256:" + sha(archive), len(archive), "deliverable")],
+            )
+            observed.append((version, archive, path))
+
+    def path(pid=project, version=None):
+        return (f"/api/projects/{pid}/bundles/{asset}/preflight?profile=print"
+                + (f"&version_id={version}" if version else ""))
+
+    def check(version, n, payload, *, pinned=True):
+        status, report = server.client.post(path(version=version if pinned else None), {})
+        assert status == 200, report
+        assert report["archive"]["sha256"] == sha(payload)
+        assert report["artifacts"][0]["width"] == n * 12
+        finding = next(row for row in report["findings"] if row["id"] == "archive-digest")
+        if pinned:
+            assert finding["measured"]["version_id"] == version
+            assert finding["measured"]["version_no"] == n
+            assert finding["measured"]["scope"] == "CURRENT_MEASUREMENT_OF_PINNED_ARCHIVE"
+        else:
+            assert "version_id" not in finding["measured"]  # legacy envelope unchanged
+        assert next(row for row in report["findings"] if row["id"] == "missing-links")["outcome"] == "PASS"
+        assert next(row for row in report["findings"] if row["id"] == "delivery-bom")["outcome"] == "NOT_MEASURED"
+
+    (v1, bytes1, file1), (v2, bytes2, _) = observed
+    published = f"/api/projects/{project}/bundles"
+    status, default = server.client.get(published)
+    assert status == 200 and [item["version_id"] for item in default["bundles"]] == [v2]
+    status, historic = server.client.get(published + "?history=1")
+    assert status == 200 and historic["has_more"] is False
+    assert [item["version_id"] for item in historic["bundles"]] == [v2, v1]
+    assert [item["sha256"] for item in historic["bundles"]] == ["sha256:" + sha(bytes2), "sha256:" + sha(bytes1)]
+    check(v2, 2, bytes2, pinned=False)
+    check(v1, 1, bytes1)
+    check(v2, 2, bytes2)
+    check(v1, 1, bytes1)
+    for wrong in (path(another, v1), path(version="v-" + "e" * 32)):
+        status, reply = server.client.post(wrong, {})
+        assert status == 400 and reply["error"].startswith("BUNDLE_PREFLIGHT_VERSION_UNAVAILABLE")
+        assert "archive" not in reply
+
+    file1.rename(file1.with_suffix(".held"))
+    try:
+        status, reply = server.client.post(path(version=v1), {})
+        assert status == 400 and reply["error"].startswith("BUNDLE_PREFLIGHT_VERSION_ARCHIVE_MISSING")
+        assert "archive" not in reply
+        # Canonical V2 under V1's registered position is still the wrong bytes.
+        file1.write_bytes(bytes2)
+        status, reply = server.client.post(path(version=v1), {})
+        assert status == 400 and "摘要与登记不符" in reply["error"]
+        assert "archive" not in reply
+        check(v2, 2, bytes2)
+    finally:
+        file1.with_suffix(".held").replace(file1)
+    check(v1, 1, bytes1)
+
+    real_verify = bundle_store.verify_bundle
+    seen = []
+    held = file1.with_suffix(".moved")
+    def relocate_after_capture(checked_path, *, project_root):
+        # Model a legitimate simultaneous archive move; the in-flight measure
+        # stays bound to the verified snapshot and the next request refuses.
+        seen.append(checked_path)
+        assert checked_path != file1 and checked_path.read_bytes() == bytes1
+        file1.rename(held)
+        return real_verify(checked_path, project_root=project_root)
+    with monkeypatch.context() as hook:
+        hook.setattr(bundle_store, "verify_bundle", relocate_after_capture)
+        try:
+            check(v1, 1, bytes1)
+            assert len(seen) == 1 and not seen[0].exists()
+            status, reply = server.client.post(path(version=v1), {})
+            assert status == 400 and reply["error"].startswith("BUNDLE_PREFLIGHT_VERSION_ARCHIVE_MISSING")
+        finally:
+            if held.exists():
+                held.rename(file1)
+
+
+def test_manual_handoff_requires_current_pack_scope_and_can_renew_approval(server, work_project):
+    seed_issue(server.work.store, name=COLLECTOR)
+    status, task = server.client.post("/api/v1/tasks", {
+        "project_id": work_project["project_id"], "kind": "work", "title": "Grant lifecycle fixture",
+        "input_refs": [{"kind": "work_project", "project_id": work_project["project_id"]}]})
+    assert status == 201, task
+    status, attempt = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
+                                         {"idempotency_key": "grant-lifecycle"})
+    assert status == 201, attempt
+    base = f"/api/v1/attempts/{attempt['attempt_id']}"
+    status, created = server.client.post(base + "/pack", {})
+    assert status == 201, created
+    pack_id = created["pack"]["packId"]
+    scope = f"work-unit:{pack_id}"
+    grant_path = server.local_root / "trusted-grants.json"
+
+    def fixture(grant, allowed=scope, expires_at=None):
+        grant_path.write_text(json.dumps({"grants": [{"grant_id": grant, "scope": allowed,
+                                                      "expires_at": expires_at}]}), encoding="utf-8")
+
+    def approve(ref, expected):
+        return server.client.post(base + "/approval", {
+            "authorization_ref": ref, "expected_version": expected})
+
+    def declare(expected):
+        return server.client.post(base + "/handoff-declarations", {
+            "claim": "copiedByUser", "target_version": "fixture-v1",
+            "actor": "user", "expected_version": expected})
+
+    def read():
+        status, reply = server.client.get(base + "?view=manual-pack")
+        assert status == 200, reply
+        return reply
+
+    def unchanged(version):
+        stored = server.work.read_record(pack_id)
+        assert stored["version"] == version
+        assert not stored["payload"]["handoffRecord"]["copiedByUser"]["declared"]
+        assert server.client.get(base)[1]["execution_state"] == "WAITING_HANDOFF"
+
+    status, pending = declare(1)
+    assert (status, pending.get("error")) == (409, "WORK_HANDOFF_APPROVAL_REQUIRED")
+    assert read()["authorization_state"] == "PENDING"
+    unchanged(1)
+    fixture("same-grant")
+    assert approve("same-grant", 1)[0] == 200
+    assert read()["authorization_state"] == "ACTIVE"
+    for invalid in ("expired", "removed", "wrong-scope"):
+        if invalid == "expired":
+            fixture("same-grant", expires_at="2000-01-01T00:00:00Z")
+        elif invalid == "removed":
+            grant_path.unlink()
+        else:
+            fixture("same-grant", "work-unit:another-pack")
+        current = read()
+        assert current["status"] == "APPROVED" and current["authorization_state"] == "UNAVAILABLE"
+        assert "same-grant" not in json.dumps(current)
+        status, refused = declare(2)
+        assert (status, refused.get("error")) == (409, "WORK_HANDOFF_AUTHORIZATION_UNAVAILABLE")
+        unchanged(2)
+    fixture("replacement-grant")
+    assert approve("same-grant", 2)[0] == 409
+    assert approve("replacement-grant", 1)[0] == 409
+    unchanged(2)
+    status, renewed = approve("replacement-grant", 2)
+    assert status == 200, renewed
+    approval_row = renewed["record"]
+    assert approval_row["version"] == 3
+    assert [(r["event"], r.get("authorizationRef")) for r in approval_row["payload"]["history"]][-2:] == [
+        ("APPROVED", "same-grant"), ("APPROVAL_RENEWED", "replacement-grant")]
+    assert read()["authorization_state"] == "ACTIVE"
+    assert read()["handoff_text"] == created["handoff_text"]
+    assert declare(2)[0] == 409
+    assert declare(3)[0] == 200
+    status, irrelevant = approve("replacement-grant", 4)
+    assert (status, irrelevant.get("error")) == (409, "WORK_APPROVAL_ATTEMPT_NOT_WAITING_HANDOFF")
+    grant_path.unlink()
+    status, finished = server.client.get(base)
+    assert status == 200 and finished["execution_state"] == "HANDOFF_DECLARED"
+    assert finished["handoff"]["target_version"] == "fixture-v1"

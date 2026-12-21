@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""全量路由面实测：166 个端点逐条真实 HTTP 探测并落盘登记.
+"""全量路由面实测：168 个端点逐条真实 HTTP 探测并落盘登记.
 
 为什么要这个脚本
-    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（77 条，其中已含
+    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（79 条，其中已含
     ``backend.core.work_surfaces.WORK_SURFACE_ROUTES`` 49 条）与
-    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 166。
-    以往文档只写"抽样探活"，没有任何登记能回答"这 166 条各自答了什么"。
+    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 168。
+    以往文档只写"抽样探活"，没有任何登记能回答"这 168 条各自答了什么"。
     本脚本在**一个真实启动的服务**上逐条实测，把结果写成机器可读登记，
     并由 ``tests/unified/test_v15_route_surface.py`` 据此守卫。
 
@@ -625,6 +625,11 @@ def build_body(action: str, state: dict) -> Any:
     if action == "_v1_declare_handoff":
         return {"claim": "copiedByUser", "actor": "test-user",
                 "target_version": state.get("handoff_target", "plan-r1")}
+    if action == "_v1_register_native_return":
+        # Inventory probe is intentionally non-writing. Genuine XCF positive
+        # round trips and fixed IDs are covered by the candidate's dedicated runner.
+        return {"confirmed": False, "file_format": "xcf",
+                "binding_sha256": "0" * 64, "content_base64": ""}
     if action == "_v1_import_result":
         return {"result": design_result_document(state, stamp), "data_origin": "test"}
     if action == "_v1_verify_result":
@@ -800,7 +805,8 @@ def design_result_document(state: dict, stamp: str) -> dict:
 # --------------------------------------------------------------------------
 V1_TASK_ACTIONS = {"_v1_get_task", "_v1_task_completion", "_v1_create_attempt"}
 V1_ATTEMPT_ACTIONS = {"_v1_get_attempt", "_v1_build_pack", "_v1_approve",
-                      "_v1_declare_handoff", "_v1_import_result"}
+                      "_v1_declare_handoff", "_v1_import_result",
+                      "_v1_register_native_return", "_v1_get_native_registration"}
 V1_RESULT_ACTIONS = {"_v1_get_result", "_v1_verify_result"}
 
 #: 前缀/形态 → 状态键：模式里的捕获组自带的身份提示。
@@ -819,7 +825,10 @@ PREFIX_STATE_KEYS: list[tuple[str, str]] = [
 #: 主路径之外再测一遍的可选分支：路由动作 → (基础路径) -> 变体路径列表。
 VARIANTS_BY_ACTION: dict[str, Callable[[str, dict], list[str]]] = {
     "_list_or_read_assets": lambda base, st: [
-        base + "/" + (st.get("asset") or conforming("img-[0-9a-f]{64}", "asset")) + "/content"],
+        base + "/" + (st.get("asset") or conforming("img-[0-9a-f]{64}", "asset")) + "/content",
+        *([base + "/" + st["asset"] + "/content?version_id=" + st["asset_version"]
+           + "&sha256=" + st["asset_digest"].removeprefix("sha256:")]
+          if all(st.get(k) for k in ("asset", "asset_version", "asset_digest")) else [])],
     "_task_detail_or_events": lambda base, st: [base + "/events"],
     "_get_token_document_or_lineage": lambda base, st: [base + "/lineage"],
     "_list_native_assets": lambda base, st: [
@@ -927,7 +936,8 @@ HARVEST: dict[str, dict[str, list[str]]] = {
     "_revise_assistance_plan": {"plan_revision_n": ["revision", "plan.revision"]},
     "_create_target_profile": {"profile": ["profile.profile_id", "profile_id"]},
     "_create_knowledge_entry": {"kentry": ["entry.knowledge_entry_id", "knowledge_entry_id"]},
-    "_import_asset": {"asset": ["asset.id", "asset_id"]},
+    "_import_asset": {"asset": ["asset.id", "asset_id"], "asset_version": ["asset.version_id"],
+                      "asset_digest": ["asset.sha256"]},
     "_compose_prompt": {"prompt_result": ["result_id", "composition_id", "id"]},
     "_reverse_asset_prompt": {"reversal_result": ["result_id", "reversal_id", "id"]},
     "_create_knowledge_candidate": {"candidate_id": ["candidate_id", "candidate.candidate_id"]},
@@ -1239,8 +1249,9 @@ def main(argv: list[str] | None = None) -> int:
             len(routes), sum(1 for _r, t in routes if t == TABLE_V1),
             sum(1 for _r, t in routes if t == TABLE_WORK),
             sum(1 for _r, t in routes if t == TABLE_DESIGN)))
-        if len(routes) != 166:
-            raise SystemExit("REFUSED: enumerated %d routes, expected 166 from the live tables"
+        # 166 previous routes plus the two explicit manual XCF registration/read routes.
+        if len(routes) != 168:
+            raise SystemExit("REFUSED: enumerated %d routes, expected 168 from the live tables"
                              % len(routes))
         if not args.skip_seed:
             prober.seed()

@@ -1994,11 +1994,11 @@ def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_pric
     def iso(hours):
         return (now + timedelta(hours=hours)).isoformat()
 
-    for model in ("fresh", "expired", "subscription", "partial"):
+    for model in ("fresh", "cache_unpriced", "expired", "subscription", "partial"):
         sample = {"sample_id": "pricing-" + model, "project_id": "pricing-fixture", "provider": "fixture",
                   "model": model, "quality": "EXACT_SOURCE", "input_tokens": 1_000_000,
                   "output_tokens": None if model == "partial" else 500_000,
-                  "cache_read_tokens": 50 if model == "fresh" else None,
+                  "cache_read_tokens": 50 if model == "cache_unpriced" else 0 if model == "fresh" else None,
                   "cache_write_tokens": 0 if model == "fresh" else None,
                   "latency_ms": {"fresh": 0, "expired": 12.5}.get(model), "observed_at": iso(-0.5)}
         store.record_usage_sample(sample)
@@ -2023,7 +2023,7 @@ def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_pric
          "observed_at": iso(-2), "valid_until": iso(expiry), "currency": "USD",
          "input_per_million": 2, "output_per_million": 4}
         for model, billing, expiry in (
-            ("fresh", "metered", 1), ("expired", "metered", -1),
+            ("fresh", "metered", 1), ("cache_unpriced", "metered", 1), ("expired", "metered", -1),
             ("subscription", "subscription", 1), ("partial", "metered", 1))
     ]
     (server.local_root / "observer-pricing.json").write_text(json.dumps(catalog), encoding="utf-8")
@@ -2038,7 +2038,11 @@ def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_pric
     assert by_model["partial"]["latency_ms"] == {"total": None, "measured_samples": 0}
     assert by_model["measured"]["sample_count"] == 3
     assert by_model["measured"]["latency_ms"] == {"total": "7.5", "measured_samples": 2}
-    assert by_model["fresh"]["measured_tokens"]["cache_read_tokens"] == {"total": 50, "measured_samples": 1}
+    assert by_model["fresh"]["measured_tokens"]["cache_read_tokens"] == {"total": 0, "measured_samples": 1}
+    assert by_model["cache_unpriced"]["measured_tokens"]["cache_read_tokens"] == {"total": 50, "measured_samples": 1}
+    assert by_model["cache_unpriced"]["priced_sample_count"] == 0
+    assert by_model["cache_unpriced"]["price_status"] == "CACHE_TARIFF_UNSUPPORTED"
+    assert by_model["cache_unpriced"]["estimated_cost"] is None
     assert by_model["fresh"]["measured_tokens"]["cache_write_tokens"] == {"total": 0, "measured_samples": 1}
     assert by_model["expired"]["measured_tokens"]["cache_write_tokens"] == {"total": None, "measured_samples": 0}
     for model, expected in (("expired", "STALE"), ("subscription", "NOT_METERED"),

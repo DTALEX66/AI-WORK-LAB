@@ -95,9 +95,11 @@ def _backed_chain(server, work_project, key: str) -> dict:
                                          {"idempotency_key": key})
     status, pack_response = server.client.post(
         f"/api/v1/attempts/{attempt['attempt_id']}/pack", {})
-    write_grants(server)
-    server.client.post(f"/api/v1/attempts/{attempt['attempt_id']}/approval",
-                       {"authorization_ref": "g-" + key, "expected_version": 1})
+    write_grants(server, scope="work-unit:" + pack_response["pack"]["packId"])
+    approval_status, approval = server.client.post(
+        f"/api/v1/attempts/{attempt['attempt_id']}/approval",
+        {"authorization_ref": "g-test-1", "expected_version": 1})
+    assert approval_status == 200, approval
     status, handoff = server.client.post(
         f"/api/v1/attempts/{attempt['attempt_id']}/handoff-declarations",
         {"claim": "copiedByUser", "target_version": "v1", "actor": "user"})

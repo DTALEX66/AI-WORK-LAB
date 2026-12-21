@@ -93,8 +93,10 @@ class ImageAssets:
             raise ImageAssetError(404, 'ASSET_NOT_FOUND')
         return self._verified(project_id, rows[0])
 
-    def content(self, project_id, asset_id):
-        record, data = self.verified_asset(project_id, asset_id)
+    def content(self, project_id, asset_id, version_id=None, expected_sha256=None):
+        record, data = self.verified_asset(project_id, asset_id, version_id)
+        if expected_sha256 is not None and record['sha256'] != 'sha256:' + expected_sha256:
+            raise ImageAssetError(409, 'ASSET_PINNED_DIGEST_MISMATCH')
         return {'asset': record, 'content_base64': base64.b64encode(data).decode('ascii')}
 
     def import_image(self, project_id, content_base64, idempotency_key):

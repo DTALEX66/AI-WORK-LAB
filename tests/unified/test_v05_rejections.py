@@ -1460,7 +1460,12 @@ def test_handoff_expected_version_is_compared_not_swallowed(server, work_project
     """
     attempt = _waiting_attempt(server, work_project, "att-cas")
     plan_id = attempt["pack_plan_id"]
-    version = server.work.read_record(plan_id)["version"]
+    initial = server.work.read_record(plan_id)["version"]
+    write_grants(server, scope=f"work-unit:{plan_id}")
+    status, approved = server.client.post(f"/api/v1/attempts/{attempt['attempt_id']}/approval", {
+        "authorization_ref": "g-test-1", "expected_version": initial})
+    assert status == 200, approved
+    version = approved["record"]["version"]
 
     status, conflict = server.client.post(_declare_url(attempt), {
         "claim": "copiedByUser", "target_version": "work-store-v1",
@@ -1791,3 +1796,37 @@ def test_a_duplicated_query_parameter_is_refused_on_every_get_surface(server, wo
     status, blank_limit = server.client.get("/api/work/observer/solutions?limit=")
     assert status == 200, (status, blank_limit)
 
+
+
+def test_failed_attempt_transition_rolls_back_result_without_false_receipt(server, work_project):
+    """Fail the SQLite transition after a valid HTTP import, then retry the identical request."""
+    task, attempt, pair, handoff = _prepare_attempt(server, work_project, key="att-rej-atomic")
+    attempt_id = attempt["attempt_id"]
+    path = f"/api/v1/attempts/{attempt_id}/results"
+    before = server.unified.get_attempt(attempt_id)
+    result = _result(pair["pack"]["packId"], work_project["project_id"], "atomic-return",
+                     produced_at=produced_after(handoff))
+    request = {"result": result, "data_origin": "test"}
+    server.unified.conn.executescript("""
+        CREATE TEMP TRIGGER test_fail_result_transition BEFORE UPDATE OF execution_state ON attempts
+        WHEN NEW.execution_state = 'RESULT_RECEIVED'
+        BEGIN SELECT RAISE(ABORT, 'isolated test transition refusal'); END;
+    """)
+    try:
+        status, answer = server.client.post(path, request)
+        assert server.unified.list_results(attempt_id=attempt_id) == []
+        assert (status, answer["error"]) == (503, "RESULT_STORE_UNAVAILABLE")
+        assert server.unified.get_attempt(attempt_id) == before
+    finally:
+        server.unified.conn.execute("DROP TRIGGER test_fail_result_transition")
+        server.unified.conn.commit()
+    status, answer = server.client.post(path, request)
+    assert status == 201
+    assert answer["attempt"]["execution_state"] == "RESULT_RECEIVED"
+    assert answer["attempt"]["revision"] == before["revision"] + 1
+    assert [r["result_id"] for r in server.unified.list_results(attempt_id=attempt_id)] == [
+        answer["result"]["result_id"]
+    ]
+    status, _ = server.client.post(path, request)
+    assert status == 409
+    assert len(server.unified.list_results(attempt_id=attempt_id)) == 1

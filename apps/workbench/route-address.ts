@@ -35,6 +35,20 @@ export function projectDetailHash(id: string): string {
   return '#/projects/' + encodeURIComponent(id);
 }
 
+/** Fixed local raster reference: no implicit upgrade or fallback to another material. */
+const MATERIAL_DETAIL_RE = /^#\/projects\/([0-9a-f]{32})\/materials\/(img-[0-9a-f]{64})\/(v-[0-9a-f]{32})\/([0-9a-f]{64})$/;
+export function isProjectMaterialPath(hash: string): boolean {
+  return /^#\/projects\/[^/?#]+\/materials(?:\/|$)/.test(hash);
+}
+export function projectMaterialAddress(hash: string): { project: string; asset: string; version: string; sha: string } | null {
+  const match = MATERIAL_DETAIL_RE.exec(hash);
+  return match ? { project: match[1], asset: match[2], version: match[3], sha: match[4] } : null;
+}
+export function projectMaterialHash(project: string, asset: string, version: string, sha: string): string | null {
+  const hash = `#/projects/${project}/materials/${asset}/${version}/${sha.replace(/^sha256:/, '')}`;
+  return projectMaterialAddress(hash) ? hash : null;
+}
+
 // DL-UI-U03 (R2 §5): a capability's full detail must be re-findable, so it gets its own
 // address the same way a project does. Same hardening as above -- validate the DECODED
 // id, because the shape regex admits `%`. Measured charset of the 60 recorded ids is

@@ -39,6 +39,7 @@ import sqlite3
 import uuid
 
 from .assurance import utc_now_rfc3339
+from . import knowledge_library
 from .creative import store as cstore
 from .interop import InteropError, load_schema, resource_registry, schema_errors
 from .runtime.state_resources import repo_resource, state_schema
@@ -350,9 +351,9 @@ def _shots(value, output_type):
 def _reference_ids(value):
     """The request's reference list, normalised to ``[{kind, id}]`` in first-seen order.
 
-    Only the two keys a caller may state are accepted; revision and digest are resolved by the
-    store from the live object, because a caller-supplied digest would be a claim this service
-    has not measured.
+    Stored revision and digest are always resolved by the service. A KNOWLEDGE caller can
+    additionally state an exact precondition for prompt reuse. Those two expected fields
+    compare against the live row; they never supply the stored digest or revision.
     """
     if value is None:
         return []
@@ -364,13 +365,14 @@ def _reference_ids(value):
         if not isinstance(item, dict):
             raise AssistancePlanError(400, 'ASSISTANCE_PLAN_REFERENCES_MALFORMED',
                                       'each reference must be an object with kind and id')
-        extra = sorted(set(item) - {'kind', 'id'})
+        kind = item.get('kind')
+        expect = {'expected_revision', 'expected_sha256'} if kind == 'KNOWLEDGE' else set()
+        extra = sorted(set(item) - {'kind', 'id'} - expect)
         if extra:
             raise AssistancePlanError(
                 400, 'ASSISTANCE_PLAN_REFERENCE_UNKNOWN_FIELD',
                 f'a reference carries field(s) this record resolves itself: {extra}. Revision '
                 'and digest are read from the referenced object, never supplied by the caller')
-        kind = item.get('kind')
         if kind not in REFERENCE_KINDS:
             raise AssistancePlanError(400, 'ASSISTANCE_PLAN_REFERENCE_KIND_INVALID',
                                       f'reference kind must be one of {REFERENCE_KINDS}; '
@@ -379,8 +381,19 @@ def _reference_ids(value):
         if not isinstance(identifier, str) or REFERENCE_ID[kind].match(identifier) is None:
             raise AssistancePlanError(400, 'ASSISTANCE_PLAN_REFERENCE_ID_MALFORMED',
                                       f'{kind} reference id is malformed: {identifier!r}')
-        if (kind, identifier) not in [(entry['kind'], entry['id']) for entry in out]:
-            out.append({'kind': kind, 'id': identifier})
+        record = {'kind': kind, 'id': identifier}
+        if expect.intersection(item):
+            rev, digest = item.get('expected_revision'), item.get('expected_sha256')
+            if type(rev) is not int or not 1 <= rev <= 2**53 - 1 or not isinstance(digest, str) \
+                    or re.fullmatch(r'sha256:[0-9a-f]{64}', digest) is None:
+                raise AssistancePlanError(400, 'ASSISTANCE_PLAN_REFERENCE_EXPECTATION_INVALID')
+            record.update(expected_revision=rev, expected_sha256=digest)
+        first = next((entry for entry in out
+                      if (entry['kind'], entry['id']) == (kind, identifier)), None)
+        if first is None:
+            out.append(record)
+        elif first != record:
+            raise AssistancePlanError(400, 'ASSISTANCE_PLAN_REFERENCE_EXPECTATION_CONFLICT')
     return out
 
 
@@ -456,6 +469,35 @@ def _table_exists(conn, name):
                         (name,)).fetchone() is not None
 
 
+def _check_prompt_reuse(conn, identifier, row, entry):
+    """Verify the selected source, before publishing any plan or revision."""
+    if (row['revision'], row['content_sha256']) != (
+            entry['expected_revision'], entry['expected_sha256']):
+        raise AssistancePlanError(409, 'ASSISTANCE_PLAN_REFERENCE_STALE',
+                                  'The prompt revision changed. Re-read it before saving.')
+    try:
+        document = json.loads(row['document_json'])
+        source = document['source']
+        owns_bytes = (document['knowledge_entry_id'] == identifier
+                      and document['revision'] == row['revision']
+                      and document['entry_type'] == 'PROMPT'
+                      and document['content_sha256'] == row['content_sha256']
+                      and knowledge_library._content_digest(document) == row['content_sha256'])
+        permitted = (source['licenseStatus'] == 'reviewed'
+                     and all(isinstance(source[key], str) and source[key] not in ('', 'UNKNOWN')
+                             for key in ('license', 'allowedUsage', 'citationScope')))
+    except (KeyError, TypeError, ValueError):
+        owns_bytes = permitted = False
+    if not owns_bytes or not permitted or conn.execute(
+            'SELECT 1 FROM knowledge_entry WHERE supersedes=?', (identifier,)).fetchone():
+        raise AssistancePlanError(409, 'ASSISTANCE_PLAN_PROMPT_REUSE_UNAVAILABLE')
+    if _table_exists(conn, 'knowledge_judgement'):
+        state = knowledge_library._latest_judgements(conn, identifier).get(
+            'SOURCE_STATE', {}).get(identifier)
+        if state and state['value'] == 'INVALID':
+            raise AssistancePlanError(409, 'ASSISTANCE_PLAN_PROMPT_REUSE_UNAVAILABLE')
+
+
 def _resolve_references(conn, project_id, references):
     """Pin each reference to the revision and digest the object has *now*.
 
@@ -511,7 +553,7 @@ def _resolve_references(conn, project_id, references):
             # which is the whole of DL-KB-05 D5's 旧方案仍可读.
             if _table_exists(conn, 'knowledge_entry_revision'):
                 row = conn.execute(
-                    'SELECT revision, content_sha256 FROM knowledge_entry_revision'
+                    'SELECT revision, content_sha256, document_json FROM knowledge_entry_revision'
                     ' WHERE entry_id=? ORDER BY revision DESC LIMIT 1', (identifier,)).fetchone()
             revision, digest = ((row['revision'], row['content_sha256']) if row else (None, None))
             # Global library: a knowledge entry belongs to no project, so there is no owner
@@ -531,6 +573,8 @@ def _resolve_references(conn, project_id, references):
                 409, 'ASSISTANCE_PLAN_REFERENCE_NOT_READY',
                 f'{kind} {identifier} has no current revision to pin (an asset without an active '
                 'version, for example), so the plan cannot record what it used')
+        if 'expected_revision' in entry:
+            _check_prompt_reuse(conn, identifier, row, entry)
         resolved.append({'kind': kind, 'id': identifier, 'revision': revision,
                          'sha256': digest})
     return resolved
@@ -672,6 +716,8 @@ class AssistancePlans:
                 'expected_revision must be the revision this write was prepared against; without '
                 'it a second writer silently overwrites the first one\'s correction')
         with closing(self._connect()) as conn:
+            if any('expected_revision' in ref for ref in fields['reference_ids']):
+                conn.execute('BEGIN IMMEDIATE')
             plan = conn.execute('SELECT project_id FROM assistance_plan WHERE plan_id=?',
                                 (plan_id,)).fetchone()
             if plan is None or plan['project_id'] != project_id:

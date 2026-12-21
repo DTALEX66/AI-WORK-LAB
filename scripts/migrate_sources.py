@@ -804,6 +804,21 @@ PATCHED_TARGETS = frozenset(rel for rel, _old, _new, _reason in PATCHES)
 #: these files; the attestation only distinguishes *declared* rework from *unexplained*
 #: rework, which is the thing the plan used to lump together.
 DECLARED_REWORK = {
+    "domains/design/design_lab/assurance/production_preflight.py": (
+        "abac567ef491b90852d0fabad527d5d61aa889fa83ba2c2d3f24817dc04ff779", 25451, 68,
+        "按明确指定交付包版本验证受限归档的实际字节，不回退到最新版本；预检重测不等于历史回执或真人验收。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+61/-7，第三格为增删合计。"),
+    "domains/design/design_lab/native_assets.py": (
+        "d73d2aaab2d4f2eb2138a3e4d8097a0b2a32fe4c95db92590114226139c3f3a3", 6085, 10,
+        "增加显式交付包历史读回、确定性排序与截断标记；默认继续列当前版，读回仍只属元数据。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+5/-5，第三格为增删合计。"),
+    "apps/workbench/route-address.ts": (
+        "cb8b478a862feae0157e62d40c9e042418a1632ba59412f59db544dbcee525a0", 7262, 14,
+        "新增素材固定深链接，校验项目、资产、版本和摘要形状；无效链接不改用别的素材。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+14/-0，第三格为增删合计。"),
+    "domains/design/design_lab/assistance_plan.py": (
+        "4d91109e3f435ccd699593e07ed593fc06ca4ad22bd21ab77c94edcc4b08eaae", 58746, 46,
+        "复用已确认提示词时在同一事务核对固定引用，保留既有引用请求。"),
+    "domains/design/design_lab/plan_export.py": (
+        "affec697a5109628e67e0d6aa436f970d62293850e7c77396d6a35ab6b866512", 24761, 4,
+        "导出固定修订的比较条件，保持既有无条件合同。"),
     "domains/design/design_lab/analysis/capability_library.py": (
         "8dea57d961262b66ae485574cb72d1704b48e3ae09b51687812f16d80e55536f", 14182, 1,
         "就绪度与 Adobe 桥接改读项目内唯一资源。"),
@@ -889,10 +904,10 @@ DECLARED_REWORK = {
         "disconnectedNotice 从完整句收成状态词「未读回」，原因归外壳顶部那条离线提示；"
         "emptyWording 的说明行相应改成「连接服务后这里才有内容。」。"),
     "apps/workbench/tests/appshell.mjs": (
-        "dd3f771159a4564c35fc749b7b02c10e3c277482fc5cf2a511bb65a952769a1c", 259351, 4,
+        "dd6d5e8e81575cb2760a90e93e0ed8abd4caf5f4cd911efd051e213c2555ff82", 259965, 30,
         "04#L11：四条断言钉住 executions 的表项与分发（+4 行）。"
         "2026-12-05 另改未连接态计数字面量：disconnectedNotice 收成状态词后，"
-        "原判据数不到，改为数未连接态专属的三种说法之一（比原判据更严）。"),
+        "原判据数不到，改为数未连接态专属的三种说法之一（比原判据更严）。 本轮覆盖工具与连接目录及原归属入口。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+18/-12；第三格为增删合计，不替代原来源行差。"),
     "domains/design/design_lab/governance/reporting.py": (
         "945a4176a1295dda0d6573d4b7c743af21a61b02dfa21696c6fde3a912f3e448", 42605, 4,
         "设计运行证据只在其受测提交上有效。"),
@@ -903,13 +918,11 @@ DECLARED_REWORK = {
         "626a184ce42a3298e5c8cdf2d7e845705d0dbddc8536479503da76cdfa28144d", 13723, 15,
         "Provider 声明在发布前检查逻辑端点及已注册能力。"),
     "apps/workbench/style.css": (
-        "4d2c89366819df4cfbf2419023ba7662018f924d9fcb1d724aedf326e02f148d", 130576, 26,
-        "为任务交接增加项目列表、版本评阅、原件预览与窄屏布局。"
-        "本轮另把组标题改成可折叠开关的样式（chevron 紧贴组名、展开转 90°），"
-        "并移除「全部功能」总开关时代留下的两条折叠规则。"),
+        "605dd0a66c152efff1027d06370bf4ac0864d6a143a202723d0b2a1d5e482083", 134524, 97,
+        "V2 工作台布局、操作层级及保留入口样式。 本轮补工具与连接目录布局与视觉。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+97/-0；第三格为增删合计，不替代原来源行差。"),
     "domains/design/design_lab/image_assets.py": (
-        "60293144cc381f619a28095218e3a7e6f18a6b55458c1a46bb52f6ed71b6029f", 9249, 17,
-        "任务交接可按项目、资产及固定版本号复用原件的字节校验，原有内容入口默认读取当前版。"),
+        "6b14141293449db8b8ca68f147931c8d807834f37894cb8eaf3a87b45a43e19c", 9465, 6,
+        "任务交接可按项目、资产及固定版本号复用原件的字节校验，原有内容入口默认读取当前版。 本轮固定素材版本并核对请求摘要。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+4/-2；第三格为增删合计，不替代原来源行差。"),
     "domains/design/design_lab/runtime/audit_trail.py": (
         "e45a738740caa33c7e7a5af5e6ca043aea8612aa1ef34257ee13ac3d6c56a944", 4633, 7,
         "审计日志读面使用共享 SQLite 路径判据，不把不可达的已有数据库当成缺席；来源原件保留在历史区，反例见 tests/unified/test_v38_project_store_paths.py。"),
@@ -929,16 +942,14 @@ DECLARED_REWORK = {
         "af54b2d2237df22b4c033759b8930bfac25a926e4c38a3407100d3baf2e33677", 5255, 14,
         "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
     "domains/design/design_lab/http_service.py": (
-        "f1880a340343339f4fd48d30aa0c2f23f18d56cf068785852b4879cf63a55d8a", 87023, 62,
-        "账本投影退役，证据读回指向 AIWORKLAB 当前接口。"),
+        "c40f8c096f22b51e0783027d40c13f6a2c15107185cdfa3d45352e643c82e078", 87541, 20,
+        "按请求中明确的修订限定方案导出，拒绝静默替换。 本轮增加回件历史、限定素材/预检版本和严格的固定方案导出。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+12/-8；第三格为增删合计，不替代原来源行差。"),
     # 本仓自己的 Vite 产物。来源字节是来源仓那一份 TS 源的构建输出（b465af83…），而本仓的同名
     # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
     # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
     "apps/workbench/build/main.js": (
-        "66d581da1eced4e24db99095ab34ed35f9a2200c82abae7a30911a38b66b2562", 689023, 28,
-        "导航按参考软件重排为「总览/工具/任务/知识/设置」五组（28 条 entry 改写，无新增视图）。"
-        "/work/observer/projection；本轮重建以纳入表体连续重排与 readProjectTasks 收口；"
-        "delta 以本仓上一版已证产物为基线计（来源仓已退役，无法再与只读源逐行比）。"),
+        "8bc3e0162e0c60f91266aa1c0e269a41f0079b23b3372c75782fece27e95582d", 734385, 1290,
+        "V2 正式工作台、提示词与回件状态按本批源码重建，非手工修改产物。 本轮工作台源码两份隔离重建、wheel RECORD 与隔离 HTTP 响应均匹配当前字节。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+1049/-241；第三格为增删合计，不替代原来源行差。"),
     "packages/capabilities/reconstruction/contracts.py": (
         "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
@@ -971,8 +982,8 @@ DECLARED_REWORK = {
         "109354c2742f49b1d1005cfde7ca342310b83f9a4479f5cd4ef32477f3d23aa5", 44162, 70,
         "本轮 L12 + L17: 新增同修订并发写者竞争测试；去掉仓库根隐式依赖"),
     "tests/legacy/design/test_assistance_plan.py": (
-        "6d854443635f5922d21c11f3526270502dd0aa87256c934e6c24c749e91ba891", 51127, 45,
-        "本轮 L17: 按名称暂存 shell.ts 的用例改为不依赖仓库根解析"),
+        "bdacec9e8a446785fd97b62db3c749baf652608617fa0699f9a55d96a732ccb5", 53953, 85,
+        "增加固定提示词引用过期及授权边界回归，保留既有覆盖。"),
     "domains/design/design_lab/model_catalog.py": (
         "89a514bae99a3144e8d59d3f0d117d484962e51f0e46a0f8aa98ecf4b9eae5e2", 8490, 11,
         "本轮 I-a: 目录把「没有登记权重」和「没有说明权重状态」塌成同一个计数，"
@@ -981,17 +992,11 @@ DECLARED_REWORK = {
         "6ea7b6467d51eeb186bd7f63735dd824ef96ebceb6096ed04f34ae9dad659ce9", 9136, 10,
         "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的公开合同副本，同步同一改动"),
     "apps/workbench/contracts.ts": (
-        "1231c82d4906a982f28b4157500a99b26e103e430998a8c8334a47dac2737dff", 24703, 18,
-        "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数"),
+        "4a3b80a0bc545ee853b1c8dc87a9379ec903f72b7e039f766bfc565913be341e", 24725, 1,
+        "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数 本轮增加回件清单的 has_more 契约。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+1/-0；第三格为增删合计，不替代原来源行差。"),
     "apps/workbench/shell.ts": (
-        "a70cd0694e618f8c6f8425ea2ba99801fe8257ae949d383b1e96255c519c40d9", 788254, 29,
-        "ROUTE_ENTRIES 改为五组并逐条重映射 entry；视图与数据面未变。"
-        "本轮另按 entry 连续重排表体（截图实测分组标题曾重复），"
-        "并把两处任务读回收进具名 readProjectTasks，使 shape-notice 覆盖门能证明其被报告。"
-        "2026-12-05 再改：默认色板换成 ui2026（黑/白两套）、侧栏改可折叠分组、"
-        "当前项滚进扣除提示条后的可见窗口。"
-        "同日按 owner 截图精简文案：离线提示压成一句、三个标签框收进折叠区、"
-        "标题与检索说明去重（同一屏「未连接」由 4 次降到 1 次）。"),
+        "1a4dd612607b48115ab9c9ec613c41844277991711a050ff710f5ab2eda0004f", 803011, 346,
+        "V2 正式入口、提示词筛选和固定方案导出检查，保留历史导航。 本轮增加工具与连接目录和回件版本读回。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+280/-66；第三格为增删合计，不替代原来源行差。"),
     "domains/design/design_lab/runtime/state_resources.py": (
         "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
         "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),

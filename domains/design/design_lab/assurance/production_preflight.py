@@ -99,7 +99,11 @@ def preflight_archive(archive_path, *, profile: str = 'digital', expected_sha256
     path = Path(archive_path)
     if not path.is_file():
         raise PreflightError(f'交付归档不存在：{path.name}')
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            h.update(block)
+    digest = h.hexdigest()
     if expected_sha256 and digest != str(expected_sha256).removeprefix('sha256:'):
         raise PreflightError('交付归档摘要与登记不符：读回的字节不是被批准的项目版本')
     with tempfile.TemporaryDirectory(prefix='preflight-') as scratch:
@@ -147,7 +151,7 @@ def preflight_archive(archive_path, *, profile: str = 'digital', expected_sha256
     return _recount(result)
 
 
-def preflight_bundle(service, project_id, bundle_id, *, profile='digital') -> dict:
+def preflight_bundle(service, project_id, bundle_id, *, profile='digital', version_id=None) -> dict:
     """Preflight a project's registered delivery bundle, resolved from the state DB.
 
     No path arrives from the browser: the artifact is looked up by id, restricted to
@@ -155,6 +159,15 @@ def preflight_bundle(service, project_id, bundle_id, *, profile='digital') -> di
     """
     from ..runtime.asset_store import connect as connect_assets
     database = service.paths.database_path(service.database)
+    if version_id is None:
+        selection = (" AND v.version_no = (SELECT MAX(b.version_no) FROM asset_version b"
+                     " WHERE b.asset_id = v.asset_id AND b.state = 'ACTIVE')")
+        params = (bundle_id, project_id)
+    else:
+        # Deliberately no fallback: only the version seen by the caller can
+        # answer this request. Retired or missing historical rows refuse.
+        selection = " AND v.version_id = ? AND a.asset_kind = 'other'"
+        params = (bundle_id, project_id, version_id)
     with closing(connect_assets(database, project_root=service.paths.project_root)) as conn:
         # A version may register several artifacts (deliverable + preview + notes);
         # `fetchone` on an unordered join used to preflight whichever SQLite happened
@@ -165,18 +178,59 @@ def preflight_bundle(service, project_id, bundle_id, *, profile='digital') -> di
             ' JOIN asset_version v ON v.version_id = art.version_id'
             ' JOIN asset a ON a.asset_id = v.asset_id'
             " WHERE a.asset_id = ? AND a.project_id = ? AND v.state = 'ACTIVE'"
-            ' AND v.version_no = (SELECT MAX(b.version_no) FROM asset_version b'
-            '                     WHERE b.asset_id = v.asset_id AND b.state = \'ACTIVE\')'
-            ' ORDER BY CASE art.role WHEN \'deliverable\' THEN 0 ELSE 1 END,'
-            ' art.path, art.artifact_id', (bundle_id, project_id)).fetchall()
+            + selection
+            + " ORDER BY CASE art.role WHEN 'deliverable' THEN 0 ELSE 1 END,"
+              ' art.path, art.artifact_id', params).fetchall()
     # The state connection returns plain rows, so the selected columns are named here
     # rather than relied on by position further down.
     fields = ('artifact_id', 'path', 'sha256', 'role', 'version_id', 'version_no')
     rows = [dict(zip(fields, row)) for row in rows]
     if not rows:
+        if version_id is not None:
+            raise PreflightError('BUNDLE_PREFLIGHT_VERSION_UNAVAILABLE：本项目没有该包的可读指定版本。'
+                                 '不会改用当前最新版。')
         raise PreflightError(f'该项目没有可预检的交付登记：{bundle_id}')
     primary = rows[0]
-    result = preflight_archive(primary['path'], profile=profile, expected_sha256=primary['sha256'])
+    path = primary['path']
+    if version_id is not None:
+        from ..runtime.bundle_store import MAX_TOTAL, verify_bundle
+        from ..runtime.paths import PathPolicyError
+        try:
+            path = service.paths.checked_path(path)
+            if not path.is_file():
+                raise PreflightError('BUNDLE_PREFLIGHT_VERSION_ARCHIVE_MISSING：指定版本的原始 ZIP 不可读。')
+            # Capture bounded bytes privately once. A later legitimate edit of the source
+            # cannot change which bytes are verified, hashed and measured on this request.
+            with tempfile.TemporaryDirectory(prefix='pinned-preflight-', dir=service.paths.local_root) as scratch:
+                frozen = Path(scratch) / path.name
+                h, total = hashlib.sha256(), 0
+                with path.open('rb') as source, frozen.open('xb') as out:
+                    for block in iter(lambda: source.read(1024 * 1024), b''):
+                        total += len(block)
+                        if total > MAX_TOTAL + 1024 * 1024:
+                            raise PreflightError('BUNDLE_PREFLIGHT_VERSION_ARCHIVE_TOO_LARGE：指定归档超过已发布格式的大小上限。')
+                        h.update(block)
+                        out.write(block)
+                if h.hexdigest() != str(primary['sha256']).removeprefix('sha256:'):
+                    raise PreflightError('交付归档摘要与登记不符：读回的字节不是被批准的项目版本')
+                verify_bundle(frozen, project_root=service.paths.project_root)
+                result = preflight_archive(frozen, profile=profile, expected_sha256=primary['sha256'])
+        except PreflightError:
+            raise
+        except (PathPolicyError, ValueError, OSError, zipfile.BadZipFile, KeyError, TypeError) as exc:
+            raise PreflightError('BUNDLE_PREFLIGHT_VERSION_ARCHIVE_UNVERIFIED：指定版本不是可核实的'
+                                 '已发布归档，不能预检或代替验收。') from exc
+    else:
+        result = preflight_archive(path, profile=profile, expected_sha256=primary['sha256'])
+    if version_id is not None:
+        proof = next(finding for finding in result['findings'] if finding['id'] == 'archive-digest')
+        proof['measured'].update({
+            'bundle_id': bundle_id,
+            'version_id': primary['version_id'],
+            'version_no': primary['version_no'],
+            'scope': 'CURRENT_MEASUREMENT_OF_PINNED_ARCHIVE',
+        })
+        proof['detail'] += f"；指定 V{primary['version_no']}。这是本次重测，不是原交付收据或真人验收。"
     unmeasured = rows[1:]
     if unmeasured:
         names = ', '.join(f"{item['role']}:{Path(str(item['path'])).name}" for item in unmeasured)

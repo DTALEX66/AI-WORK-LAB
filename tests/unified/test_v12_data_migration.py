@@ -1055,7 +1055,7 @@ def test_reparse_point_in_the_target_path_is_refused(roots: Roots):
             pass
 
 
-def test_an_untrusted_mount_point_is_a_named_refusal_not_a_traceback(monkeypatch):
+def test_an_untrusted_mount_point_is_a_named_refusal_not_a_traceback(monkeypatch, roots: Roots):
     """``realpath`` on a Windows junction can raise WinError 448 before no_link_escape runs.
 
     Measured 2026-11-14: the raw OSError escaped ``checked_path``, so the CLI printed a
@@ -1065,7 +1065,8 @@ def test_an_untrusted_mount_point_is_a_named_refusal_not_a_traceback(monkeypatch
     """
     from scripts import migrate_business_data as migration
 
-    base = Path("D:/awl-mount-point-fixture")
+    # Use the actual platform rehearsal root so preflight reaches realpath.
+    base = roots.base
     candidate = base / "v12-link" / "work.db"
 
     def explode(_text, *args, **kwargs):

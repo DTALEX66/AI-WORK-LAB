@@ -56,7 +56,7 @@ import type {
   TokenDocumentListResponse,
   TokenDocumentRecord,
 } from './contracts.js';
-import { handoffQueue, renderHandoffs } from './handoffs.js';
+import { handoffQueue, renderHandoffs, unifiedObservation } from './handoffs.js';
 import { api, byId, cancelPendingReads, connected, errMsg, projects, setStatus, token } from './workbench.js';
 // W03 reuses the SAME pure domain helpers the legacy single-page brief flow uses
 // (design.ts): one validation rule, one error vocabulary, one idempotency key
@@ -81,7 +81,7 @@ import {
 import {
   capabilityDetailHash, capabilityDetailId, capabilityHashForDomain, declaredDomains,
   domainDetailHash, domainDetailId, domainsUnclassified, hashCondition, hashPath,
-  projectDetailHash, projectDetailId,
+  projectDetailHash, projectDetailId, isProjectMaterialPath, projectMaterialAddress, projectMaterialHash,
 } from './route-address.js';
 
 export { el, en, emptyLi, emptyTd, emptyWording, disconnectedNotice, shapeFieldMissing, shapeNotice, shapeNoticeRows };
@@ -424,7 +424,7 @@ export function viewLabel(view: string): string {
 //      page has no meaning without an id, so it would navigate to nothing.
 // So the parameterized route is resolved SEPARATELY and is reachable only by
 // navigating from a project row — which is how a detail page should work.
-export type AppView = RouteView | 'project-detail' | 'capability-detail' | 'domain-detail';
+export type AppView = RouteView | 'project-detail' | 'project-material' | 'capability-detail' | 'domain-detail';
 
 /** Which nav entry a parameterized detail address lives inside.
  *
@@ -434,6 +434,7 @@ export type AppView = RouteView | 'project-detail' | 'capability-detail' | 'doma
  * catalog" at exactly the moment the reader drilled into it. */
 const DETAIL_NAV_OWNER: Partial<Record<AppView, RouteView>> = {
   'project-detail': 'projects',
+  'project-material': 'projects',
   'capability-detail': 'capabilities',
   'domain-detail': 'design-domains',
 };
@@ -987,6 +988,7 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   const priceLabels: Readonly<Record<string, string>> = {
     UNKNOWN: '无报价', INVALID: '报价无效', STALE: '报价已过期',
     NOT_METERED: '订阅计费', USAGE_COVERAGE_INCOMPLETE: '用量覆盖不完整',
+    CACHE_TARIFF_UNSUPPORTED: '有缓存用量，缺少适用计价规则',
   };
   const tokenLabels = {
     input_tokens: '输入', output_tokens: '输出', cache_read_tokens: '缓存读取', cache_write_tokens: '缓存写入',
@@ -1031,10 +1033,15 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
     }
   } }, '读取用量估价');
   const observerPricing = el('section', { class: 'panel' }, el('h3', {}, '用量估价'),
-    el('p', {}, '金额依据本机报价计算，实际费用以账单为准。'), loadPricing, pricingView);
-  target.replaceChildren(
-    pageHead,
-    handoffQueue(),
+    el('p', {}, '仅按本机报价估算输入／输出用量；缓存计价未覆盖。估算不是实际费用，实际费用以账单为准。'), loadPricing, pricingView);
+  const dashboardReference = el('details', { class: 'v2-dashboard-reference' },
+    el('summary', {}, '工作区状态、治理与传统入口'));
+  const legacyKnownEmpty = !projects.projects.length && !shapeFieldMissing(projects, "projects") && health.status !== OFFLINE.health.status;
+  const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
+    pageHead.hidden = firstUse;
+    dashboardReference.hidden = firstUse;
+  });
+  dashboardReference.append(
     observerActivity,
     observerPricing,
     grid,
@@ -1143,6 +1150,7 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
     el('p', { class: 'eyebrow' }, '设计域状态机（UI 参考稿 B10/B07 · 非服务状态，未读回）'),
     blueprintCards,
     stateMachineStepper());
+  target.replaceChildren(pageHead, taskHome, dashboardReference);
   // B10 count-up in browser (no-op under vm unit-smoke where performance is undefined)
   target.querySelectorAll<HTMLElement>('strong[data-count]').forEach((k) => animateKpiCount(k));
 }
@@ -1226,22 +1234,24 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
         el('a', { href: '#/handoffs?create=1', class: 'primary-btn' }, '新建设计任务'),
         el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'))),
     el('div', { class: 'kpi-grid' },
-      kpiCard(String(projects.projects.length), '项目', '服务端项目台账读回'),
-      kpiCard(tasksMissing ? '未读回' : String(openRows.length), '进行中',
-        tasksMissing ? '有项目任务未读回，不给数字' : '按 attempt 状态归入 in_flight 的行数'),
+      kpiCard(String(projects.projects.length), '传统设计项目', '服务端传统设计项目台账读回'),
+      kpiCard(tasksMissing ? '未读回' : String(openRows.length),  '传统设计进行中',
+        tasksMissing ? '有项目任务未读回，不给数字' : '仅传统设计任务，按 attempt 状态归类'),
       kpiCard(clientsMissing ? '未读回' : `${liveClients} / ${clients.length}`, '客户端活动',
         clientsMissing ? '投影缺少 client_activity' : 'LIVE / 全部观察记录'),
       kpiCard(pricingMissing ? '未读回' : String(pricedModels.length), '有估价依据的模型',
         pricingMissing ? '投影缺少 usage_pricing' : 'price_status=ESTIMATED 且带币种的条目')),
+    unifiedObservation(true),
     el('section', { class: 'panel' },
-      el('h3', {}, openHeading),
+      el('h3', {}, '传统设计记录 · ' + openHeading),
+      ...(projects.projects.length > probes.length ? [el('p', {}, `仅读取前 ${probes.length}/${projects.projects.length} 个传统设计项目。`)] : []),
       openRows.length
         ? el('ul', { class: 'list' }, ...openRows.map((row) => el('li', { class: 'list-item' },
           el('div', {},
             el('strong', {}, projectName(row.pid)),
             el('small', {}, `${row.task.kind} · ${row.task.state} · attempt ${row.task.attempt.state}`)),
           el('div', { class: 'actions' },
-            el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开任务交接')))))
+            el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开统一交接入口')))))
         : el('p', {}, tasksMissing
           ? '有项目的任务未读回，这里不把「没读到」写成「没有」。'
           : '服务端没有处于 in_flight 的任务。')),
@@ -1282,8 +1292,10 @@ export async function renderExecutions(target: HTMLElement): Promise<void> {
       el('div', {},
         el('h2', {}, '执行记录'),
         el('p', {}, '每个项目下的任务按 attempt 逐条列出；状态词来自服务，页面不改写。'))),
+    unifiedObservation(false),
     el('section', { class: 'panel' },
-      el('h3', {}, heading),
+      el('h3', {}, '传统设计记录 · ' + heading),
+      ...(projects.projects.length > probes.length ? [el('p', {}, `仅读取前 ${probes.length}/${projects.projects.length} 个传统设计项目。`)] : []),
       rows.length
         ? el('ol', { class: 'list' }, ...rows.map((row, index) => el('li', { class: 'list-item' },
           el('div', {},
@@ -1293,7 +1305,7 @@ export async function renderExecutions(target: HTMLElement): Promise<void> {
             el('small', {},
               `attempt ${row.task.attempt.attempt_id.slice(0, 12)} · 取消请求 ${row.task.cancel.requested ? '是' : '否'} · 宿主已确认 ${row.task.cancel.acknowledged ? '是' : '否'}`)),
           el('div', { class: 'actions' },
-            el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开任务交接')))))
+            el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开统一交接入口')))))
         : el('p', {}, missing
           ? '有项目的任务未读回，这里不把「没读到」写成「没有执行」。'
           : '服务端没有返回任何任务。')),
@@ -2328,15 +2340,19 @@ function researchDecisionForm(projectId: string, data: ResearchReadback, reload:
 
 export async function renderResearch(host: HTMLElement): Promise<void> {
   host.replaceChildren(el('p', { class: 'view-loading' }, '正在读回研究结论…'));
+  const head = el('div', { class: 'page-head' },
+    el('div', {},
+      el('h2', {}, '研究洞察'),
+      el('p', {}, '按项目读回已持久化的研究结论与其来源覆盖；写入是工作输入，不是验收判定。')));
   const projects = await apiOrEmpty<ProjectListView>('/projects', OFFLINE.projects);
   const projectShape = shapeNotice(projects);
   if (projectShape) {
-    host.replaceChildren(el('p', { class: 'error' }, `研究项目清单未读回：${projectShape}`));
+    host.replaceChildren(head, el('p', { class: 'error' }, `研究项目清单未读回：${projectShape}`));
     return;
   }
   if (!projects.projects.length) {
     const offline = disconnectedNotice(projects);
-    host.replaceChildren(el('p', { class: offline ? 'error' : 'view-hint' },
+    host.replaceChildren(head, el('p', { class: offline ? 'error' : 'view-hint' },
       offline ? '项目台账未读回，因此不能断言无项目，也不能替某个项目记录结论。'
         : '本机尚无项目：研究结论按项目保存，这里不能替不存在的项目建立结论。'));
     return;
@@ -2356,11 +2372,7 @@ export async function renderResearch(host: HTMLElement): Promise<void> {
       researchDecisionForm(id, data, load, outcome));
   };
   picker.onchange = (): void => { void load().catch((error) => setStatus(errMsg(error), true)); };
-  host.replaceChildren(
-    el('div', { class: 'page-head' },
-      el('div', {},
-        el('h2', {}, '研究洞察'),
-        el('p', {}, '按项目读回已持久化的研究结论与其来源覆盖；写入是工作输入，不是验收判定。'))),
+  host.replaceChildren(head,
     el('label', { class: 'muted' }, '研究项目', picker), outcome, body);
   await load();
 }
@@ -4251,9 +4263,14 @@ function knowledgeFormPanel(
   replaceId: string | null,
   onWritten: (entryId: string) => void,
   onCancel: () => void,
+  promptOnly = false,
 ): HTMLElement {
   const prefix = kind === 'create' ? 'kb-new' : (kind === 'revise' ? 'kb-revise' : 'kb-import');
   const fields = knowledgeEntryFields(prefix, vocabulary, licenseStates, initial);
+  if (promptOnly) {
+    fields.entryType.value = vocabulary.some(row => row.value === 'PROMPT') ? 'PROMPT' : '';
+    fields.entryType.disabled = true;
+  }
   const supersedes = el('input', { id: `${prefix}-supersedes`, class: 'input',
     placeholder: 'kentry-…（可选：这条导入替代哪一条）' });
   if (replaceId) supersedes.value = replaceId;
@@ -4263,7 +4280,7 @@ function knowledgeFormPanel(
       : (kind === 'import' ? '导入并读回' : '写入并读回'));
   const cancel = el('button', { type: 'button', class: 'ghost-btn', id: `${prefix}-cancel`,
     onclick: onCancel }, '取消');
-  const heading = kind === 'create' ? '新增条目'
+  const heading = kind === 'create' ? (promptOnly ? '新增提示词' : '新增条目')
     : (kind === 'revise'
       ? `修订 r${initial?.revision ?? '？'} → r${(initial?.revision ?? 0) + 1}`
       : '从文件导入');
@@ -4448,7 +4465,10 @@ function knowledgeFormPanel(
     notice);
 }
 
+const PROMPT_LIBRARY_HASH = '#/knowledge?scope=prompt';
+
 export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void> {
+  const promptOnly = hashCondition(window.location.hash, 'scope') === 'prompt';
   const query = el('input', { id: 'kb-query', class: 'input kb-search', type: 'search',
     placeholder: '搜索标题、摘要、正文、标签或目标工具（中文短词也可以）',
     'aria-label': '知识检索词' });
@@ -4465,7 +4485,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     placeholder: '目标工具', 'aria-label': '按目标工具精确匹配筛选' });
   const searchButton = el('button', { type: 'submit', class: 'primary-btn', id: 'kb-search' }, '搜索');
   const clearButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-clear' }, '清空条件');
-  const newButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-new' }, '新增条目');
+  const newButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-new' }, promptOnly ? '新增提示词' : '新增条目');
   const importButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-import' }, '导入条目');
   const rebuildButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-rebuild' }, '重建检索索引');
   const meta = el('div', { class: 'kb-meta', role: 'status', 'aria-live': 'polite' });
@@ -4503,6 +4523,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   // 在未连接服务时全是空的——占着一整行宽度却没有任何可选项。
   // 收进折叠区后主行只剩四样，标签筛选按需展开；<details> 里的控件仍在同一 form 内，
   // 提交与清空逻辑一字节不变（readFilters 读的还是那几个元素）。
+  if (promptOnly) type.hidden = true;
   const tagFilters = el('details', { class: 'kb-tag-filters' },
     el('summary', {}, '按标签筛选'),
     el('div', { class: 'kb-tag-row' }, domain, task, targetTool));
@@ -4515,7 +4536,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   const readFilters = (): URLSearchParams => {
     const params = new URLSearchParams();
     if (query.value.trim()) params.set('q', query.value.trim());
-    if (type.value) params.set('type', type.value);
+    if (promptOnly || type.value) params.set('type', promptOnly ? 'PROMPT' : type.value);
     if (domain.value.trim()) params.set('domain', domain.value.trim());
     if (task.value.trim()) params.set('task', task.value.trim());
     if (targetTool.value.trim()) params.set('target', targetTool.value.trim());
@@ -4530,6 +4551,9 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       const answer = await apiOrEmpty<KnowledgeLibraryView>(
         `/knowledge-entries/search?${params.toString()}`, OFFLINE.knowledgeLibrary);
       pendingNotice = shapeNotice(answer);
+      if (promptOnly && !disconnectedNotice(answer) && (answer.filters.type !== 'PROMPT' ||
+          answer.entries.some(entry => entry.entry_type !== 'PROMPT')))
+        throw new Error('服务没有返回有效的提示词筛选结果。没有改用其它类别。');
       return answer;
     } catch (error) {
       if (!committed) throw error;
@@ -4570,6 +4594,8 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     detailContent.replaceChildren(el('p', { class: 'view-loading' }, '正在读回条目…'));
     try {
       const detail = await api<KnowledgeDetailView>(`/knowledge-entries/${id}`);
+      if (promptOnly && detail.current?.entry_type !== 'PROMPT')
+        throw new Error('没有读回此提示词。不会用其它类别或旧内容替代。');
       selectedId = id;
       renderDetail(detail);
       setDetailOutside(!visibleIds.has(id));
@@ -4582,7 +4608,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
                     replaceId: string | null): void {
     formHost.replaceChildren(knowledgeFormPanel(kind, vocabulary, licenseStates, doc, replaceId,
       (entryId) => { void runSearch(0, entryId); },
-      () => { formHost.replaceChildren(); }));
+      () => { formHost.replaceChildren(); }, promptOnly));
     formHost.scrollIntoView({ block: 'start' });
   }
 
@@ -4741,9 +4767,11 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     // （查什么 / 列表是什么 / 写入后读回），与下方检索说明、meta 区互相重叠。
     el('div', { class: 'page-head kb-head' },
       el('div', {},
-        el('h2', {}, '知识与提示词库'),
-        el('p', {}, '检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。')),
-      el('div', { class: 'page-actions' }, newButton, importButton, rebuildButton)),
+        el('h2', {}, promptOnly ? '提示词库' : '知识与提示词库'),
+        el('p', {}, promptOnly ? '保存与修订可复用的提示词正文。本页不发送到外部工具，也不等于已绑定任务。'
+          : '检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。')),
+      el('div', { class: 'page-actions' }, newButton, importButton, rebuildButton,
+        ...(promptOnly ? [el('a', { href: '#/knowledge', class: 'ghost-btn' }, '查看全部知识条目')] : []))),
     searchForm,
     // 检索说明压成一句。改前这句 50 余字且与标题区重叠。
     // 「精确匹配」四个字必须留：三个标签框收进折叠区后，placeholder 不再自带这个语义，
@@ -4809,6 +4837,8 @@ interface PlanRevisionView {
 }
 /** 一份交接材料，按导出路由回答的样子（DL-KB-11）。 */
 interface PlanExportView {
+  project_id: string;
+  plan_id: string;
   format: string;
   format_label: string;
   filename: string;
@@ -5693,11 +5723,23 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
       note.textContent = '没有选中材料格式：页面不知道该把哪一种交给浏览器。';
       return null;
     }
+    const expected = answer.current;
+    if (!expected || expected.revision !== answer.latest_revision || !expected.content_sha256) {
+      note.textContent = '未读到当前方案的固定修订，请重新打开方案。';
+      return null;
+    }
     note.textContent = '正在从服务读取这份材料…';
     try {
-      return await api<PlanExportView>(
+      const reply = await api<PlanExportView>(
         `/projects/${answer.project_id}/assistance-plans/${answer.plan_id}/export`
-        + `?format=${encodeURIComponent(format)}`);
+        + `?format=${encodeURIComponent(format)}&expected_revision=${expected.revision}`);
+      if (reply.project_id !== answer.project_id || reply.plan_id !== answer.plan_id
+          || reply.revision !== expected.revision
+          || reply.plan_content_sha256 !== expected.content_sha256) {
+        note.textContent = '材料与当前查看的项目、方案或修订不符，未复制也未下载。请重新打开方案。';
+        return null;
+      }
+      return reply;
     } catch (problem) {
       note.textContent = `材料没有读到：${assistanceRefusal(problem)}`
         + '。这一句说的是这份材料，方案本身没有因此变动。';
@@ -7672,7 +7714,7 @@ export async function renderProjects(target: HTMLElement): Promise<void> {
     el('div', { class: 'page-actions' },
       el('button', {
         type: 'button', class: 'primary-btn',
-        onclick: () => { window.location.hash = ''; },
+        onclick: () => { window.location.hash = '#/handoffs?create=1&fresh=1'; },
       }, '+ 新建项目')));
   const kpis = el('div', { class: 'kpi-grid' },
     kpiCard(String(n), '项目', '服务端台账读回'),
@@ -7720,6 +7762,101 @@ const TOOL_ADAPTERS = [
   { name: 'Illustrator / AI', kind: 'illustrator', state: 'declared', path: '宿主驱动' },
   { name: 'Photoshop / PSD', kind: 'photoshop', state: 'declared', path: '宿主驱动' },
 ] as const;
+
+type ToolRegistryKind = 'tool' | 'connection';
+interface ToolRegistryReading {
+  tool_id?: string;
+  connection_id?: string;
+  state: string;
+  qualification: string;
+  authorization: string;
+  dependency: string;
+  operation: string;
+  bound_capability: string;
+  candidate_version: string;
+  unavailable_reasons: string[];
+  evidence: null | {
+    scope: string | null; data_origin: string | null; observed_at: string | null;
+    expires_at: string | null; outcome: string | null; matches_running_candidate: boolean;
+  };
+}
+
+function toolDirectoryPanel(hash: string): HTMLElement {
+  const params = new URLSearchParams(hash.split('?')[1]);
+  const focus = [...params].filter(([key]) => key === 'tool' || key === 'connection');
+  const slug = (value: unknown): value is string =>
+    typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
+  const valid = focus.length === 0 || (focus.length === 1 && slug(focus[0][1]));
+  const groups: readonly ToolRegistryKind[] = focus.length === 1
+    ? [focus[0][0] as ToolRegistryKind] : ['tool', 'connection'];
+  const body = el('div', { 'aria-live': 'polite' });
+  const reload = el('button', { type: 'button', class: 'ghost-btn', onclick: refresh }, '重新读取工具目录');
+  const panel = el('section', { class: 'panel', 'aria-label': '本机工具与连接目录' },
+    el('h3', {}, '本机工具与连接目录'),
+    el('p', {}, '登记、探测资格、连接、授权是不同事实。只查看本机内核已登记的操作和探测记录，不启动软件、适配器或模型。'),
+    el('div', { class: 'actions' },
+      ...(focus.length ? [el('a', { href: '#/tools', class: 'ghost-btn' }, '返回工具目录')] : []),
+      ...(valid ? [reload] : []),
+      el('a', { href: '#/automation', class: 'ghost-btn' }, '查看自动化连接器登记'),
+      el('a', { href: '#/capabilities', class: 'ghost-btn' }, '查看能力目录')),
+    body);
+  const label = { tool: '本机处理组件', connection: '外部连接' } as const;
+  const rowId = (row: ToolRegistryReading, kind: ToolRegistryKind) =>
+    kind === 'tool' ? row.tool_id : row.connection_id;
+  const unknown = (value: unknown) => typeof value === 'string' && value ? value : '未记录';
+  async function renderGroup(kind: ToolRegistryKind, holder: HTMLElement): Promise<void> {
+    const heading = el('h4', {}, label[kind]);
+    holder.replaceChildren(heading, el('p', {}, '正在读回登记与探测证据…'));
+    try {
+      const key = kind === 'tool' ? 'tools' : 'connections';
+      const data = await api<{ tools?: ToolRegistryReading[]; connections?: ToolRegistryReading[];
+        count: number; candidate_version: string }>('/v1/' + key);
+      const rows = data[key];
+      if (!Array.isArray(rows) || rows.length !== data.count
+          || !/^[0-9a-f]{64}$/.test(data.candidate_version)) throw new Error('台账回复不完整。');
+      const ids = rows.map(row => row && rowId(row, kind));
+      if (ids.some(id => !slug(id)) || new Set(ids).size !== rows.length
+          || rows.some(row => row.candidate_version !== data.candidate_version
+            || ![row.state, row.qualification, row.authorization, row.dependency,
+              row.bound_capability, row.operation].every(value => typeof value === 'string' && value)
+            || !Array.isArray(row.unavailable_reasons) || !(row.evidence === null
+              || (row.evidence && typeof row.evidence.matches_running_candidate === 'boolean'))))
+        throw new Error('目录条目不完整，不能推定可用状态。');
+      const exact = focus.length === 1;
+      const displayed = exact ? rows.filter(row => rowId(row, kind) === focus[0][1]) : rows;
+      holder.replaceChildren(heading, el('small', {}, '当前候选 · ' + data.candidate_version.slice(0, 12)),
+        displayed.length ? el('ul', { class: 'list' }, ...displayed.map(row => {
+          const id = rowId(row, kind)!;
+          const probe = row.evidence;
+          const evidence = el('details', { ...(exact ? { open: '' } : {}) },
+            el('summary', {}, '证据与理由'),
+            probe ? el('p', {}, `记录结果 ${unknown(probe.outcome)} · 范围 ${unknown(probe.scope)} · 来源 ${unknown(probe.data_origin)} · `
+              + `${probe.matches_running_candidate ? '对应当前候选' : '记录对应其他候选'} · `
+              + `时间 ${unknown(probe.observed_at)} · 有效至 ${unknown(probe.expires_at)}`)
+              : el('p', {}, '没有对应此操作的探测记录。未探测不等于不可用。'),
+            ...(row.unavailable_reasons.map(reason => el('p', {}, String(reason)))));
+          return el('li', { class: 'list-item' }, el('div', {}, el('strong', {}, id),
+            el('small', {}, `${row.bound_capability} · ${row.operation}`),
+            el('small', {}, `资格 ${row.qualification} · 连接 ${row.state} · 授权 ${row.authorization} · 依赖 ${row.dependency}`),
+            evidence), ...(exact ? [] : [el('a', { class: 'ghost-btn',
+              href: '#/tools?' + new URLSearchParams({ [kind]: id }),
+              'aria-label': `查看固定读回 · ${id}` }, '固定读回')]));
+        })) : el('p', {}, exact ? '未找到指定登记，未显示其他条目作为替代。' : '已读回：此组没有登记条目。'));
+    } catch (error) {
+      holder.replaceChildren(heading, el('p', { class: 'error' }, '目录未读回。' + errMsg(error)));
+    }
+  }
+  async function refresh() {
+    reload.disabled = true;
+    const holders = groups.map(() => el('section', {}));
+    body.replaceChildren(...holders);
+    try { await Promise.all(groups.map((kind, i) => renderGroup(kind, holders[i]))); }
+    finally { reload.disabled = false; }
+  }
+  if (valid) void refresh();
+  else body.replaceChildren(el('p', { class: 'error' }, '固定目录地址无效；未替换成任一工具。'));
+  return panel;
+}
 
 export async function renderCreativeTools(target: HTMLElement): Promise<void> {
   await projectPickerPanel(target, '创作工具', async (id) => {
@@ -7777,7 +7914,7 @@ export async function renderCreativeTools(target: HTMLElement): Promise<void> {
             el('thead', {}, el('tr', {}, el('th', {}, '类型'), el('th', {}, '状态'), el('th', {}, '尝试'))),
             el('tbody', {}, ...rows)))),
     ...shapeNoticeRows(env, tasks));
-  });
+  }, toolDirectoryPanel(window.location.hash));
 }
 
 // 交付中心 — read-back of the task ledger with an on-demand delivery note. The
@@ -7858,16 +7995,35 @@ function artifactPreflightPanel(bundleId: string, data: ArtifactPreflightReadbac
             el('div', { class: 'value-mono' }, '判据：' + finding.criterion))))))));
 }
 
-async function runArtifactPreflight(projectId: string, bundleId: string, profile: string,
+const bundleChoice = (b: BundleRecord) => b.id + '@' + (b.version_id || '');
+const preflightReadId = new WeakMap<HTMLElement, object>();
+function resetArtifactPreflight(host: HTMLElement) {
+  preflightReadId.delete(host);
+  host.replaceChildren(el('p', { class: 'view-hint' }, '选择已变化。可对所选版本重新预检。'));
+}
+async function runArtifactPreflight(projectId: string, bundle: BundleRecord, profile: string,
                                     host: HTMLElement): Promise<void> {
+  const {id: bundleId, version_id: versionId, version_no: versionNo} = bundle;
+  const read = {};
+  preflightReadId.set(host, read);
   host.replaceChildren(el('p', { class: 'view-loading' },
-    `正在按 ${profile} profile 预检 ${bundleId}…`));
+    `正在按 ${profile} profile 预检 v${versionNo}…`));
   try {
+    if (!versionId || !bundle.sha256) throw new Error('该包没有同时读回固定版本和摘要。');
     const data = await api<ArtifactPreflightReadback>(
-      `/projects/${projectId}/bundles/${bundleId}/preflight?profile=${encodeURIComponent(profile)}`,
-      {});
-    host.replaceChildren(artifactPreflightPanel(bundleId, data));
+      `/projects/${projectId}/bundles/${bundleId}/preflight?` +
+      new URLSearchParams({profile, version_id: versionId}).toString(), {});
+    if (preflightReadId.get(host) !== read) return;
+    const digest = data.findings?.find(row => row.id === 'archive-digest')?.measured;
+    const plain = (value: string) => value.replace(/^sha256:/, '');
+    if (data.profile !== profile || digest?.scope !== 'CURRENT_MEASUREMENT_OF_PINNED_ARCHIVE'
+        || digest.bundle_id !== bundleId || digest.version_id !== versionId || digest.version_no !== versionNo
+        || typeof digest.sha256 !== 'string' || plain(digest.sha256) !== plain(bundle.sha256))
+      throw new Error('返回的预检没有证明它测的是所选版本。未展示结论。');
+    host.replaceChildren(el('p', { class: 'view-hint' }, `v${versionNo} 固定归档的本次测量 · 不代替历史收据或人工验收`),
+      artifactPreflightPanel(bundleId, data));
   } catch (error) {
+    if (preflightReadId.get(host) !== read) return;
     // A refused preflight replaces the box: leaving the previous bundle's verdict on
     // screen would attach a judgement to the request that just failed.
     host.replaceChildren(el('p', { class: 'error' },
@@ -8137,15 +8293,19 @@ function receiptRefusal(error: unknown): string {
   return `收据未确认：${code}。服务端拒绝时没有写入任何结论。`;
 }
 
+const deliveryReadId = new WeakMap<HTMLElement, object>();
 async function runDeliveryReceipt(projectId: string, bundleId: string, versionId: string,
                                   host: HTMLElement): Promise<void> {
+  const read = {};
+  deliveryReadId.set(host, read);
   host.replaceChildren(el('p', { class: 'view-loading' },
     `正在读回 ${versionId} 的交付收据…`));
   try {
     const data = await api<DeliveryReceiptReadback>(
       `/projects/${projectId}/bundles/${bundleId}/versions/${versionId}/receipt`);
-    host.replaceChildren(deliveryReceiptPanel(data));
+    if (deliveryReadId.get(host) === read) host.replaceChildren(deliveryReceiptPanel(data));
   } catch (error) {
+    if (deliveryReadId.get(host) !== read) return;
     // The box is replaced, not annotated: a receipt that refuses must not sit under the
     // document read from the previous version.
     host.replaceChildren(el('p', { class: 'error' }, receiptRefusal(error)));
@@ -8157,11 +8317,10 @@ async function runDeliveryReceipt(projectId: string, bundleId: string, versionId
 // because a verdict about a delivery nobody selected is a guess, not a readback.
 function evidenceDeliveryColumn(projectId: string, bundles: BundleListResponse): HTMLElement {
   const picker = el('select', { class: 'input', id: 'evidence-delivery-target' });
-  const versions = new Map<string, string>();
-  for (const bundle of bundles.bundles) versions.set(bundle.id, bundle.version_id);
+  const versions = new Map(bundles.bundles.map(bundle => [bundleChoice(bundle), bundle] as const));
   if (bundles.bundles.length) {
     for (const bundle of bundles.bundles) {
-      picker.append(new Option(`v${bundle.version_no} · ${bundle.id}`, bundle.id));
+      picker.append(new Option(`v${bundle.version_no} · ${bundle.id}`, bundleChoice(bundle)));
     }
   } else {
     // Through emptyWording so an unreachable service cannot be described as a project
@@ -8186,21 +8345,28 @@ function evidenceDeliveryColumn(projectId: string, bundles: BundleListResponse):
     id: 'evidence-receipt-run' }, '读回交付收据');
   preflightRun.disabled = bundles.bundles.length === 0;
   receiptRun.disabled = bundles.bundles.length === 0;
+  picker.onchange = () => {
+    resetArtifactPreflight(preflightOut);
+    deliveryReadId.delete(receiptOut);
+    receiptOut.replaceChildren(el('p', { class: 'view-hint' }, '已切换版本，请读回所选版本的收据。'));
+  };
+  profilePicker.onchange = () => resetArtifactPreflight(preflightOut);
   preflightRun.onclick = (): void => {
-    const bundleId = picker.value;
-    if (!bundleId) {
+    const bundle = versions.get(picker.value);
+    if (!bundle) {
       preflightOut.replaceChildren(el('p', { class: 'error' },
         '未预检：没有可选的交付登记，预检不能对一个凭记忆写出的 id 给出结论。'));
       return;
     }
-    void runArtifactPreflight(projectId, bundleId, profilePicker.value, preflightOut);
+    void runArtifactPreflight(projectId, bundle, profilePicker.value, preflightOut);
   };
   receiptRun.onclick = (): void => {
-    const bundleId = picker.value;
+    const bundle = versions.get(picker.value);
+    const bundleId = bundle?.id;
     // The version id must come from the same readback row as the bundle id. A delivery
     // list that named a bundle without its ACTIVE version cannot be receipted from
     // memory, so this refuses in its own box rather than calling a guessed path.
-    const versionId = versions.get(bundleId) ?? '';
+    const versionId = bundle?.version_id;
     if (!bundleId || !versionId) {
       receiptOut.replaceChildren(el('p', { class: 'error' },
         '未读回收据：交付读回没有同时给出该包的 id 与版本 id，'
@@ -8217,6 +8383,7 @@ function evidenceDeliveryColumn(projectId: string, bundles: BundleListResponse):
       preflightRun, receiptRun),
     el('p', { class: 'view-hint' },
       '两项都先选交付包：结论属于那一个版本。预检运行检查，收据读回交付时已登记的文档；两者都不修改交付包。'),
+    ...(bundles.has_more ? [el('p', {}, '列表最多显示 100 个已发布版本。')] : []),
     preflightOut, receiptOut);
 }
 
@@ -8224,7 +8391,7 @@ export async function renderDeliverables(target: HTMLElement): Promise<void> {
   await projectPickerPanel(target, '交付中心', async (id) => {
     const [tasks, bundles] = await Promise.all([
       apiOrEmpty<TaskListResponse>(`/projects/${id}/tasks`, OFFLINE.tasks),
-      apiOrEmpty<BundleListResponse>(`/projects/${id}/bundles`, OFFLINE.bundles),
+      apiOrEmpty<BundleListResponse>(`/projects/${id}/bundles?history=1`, OFFLINE.bundles),
     ]);
     // 2026-09-30 — 真实 bundle 读回：显示该项目的交付包（id / 版本 / 字节 / 权利），
     // 不再只有占位卡片。
@@ -8251,7 +8418,7 @@ export async function renderDeliverables(target: HTMLElement): Promise<void> {
     const bundlePicker = el('select', { class: 'input', id: 'bundle-preflight-target' });
     if (bundles.bundles.length) {
       for (const b of bundles.bundles) {
-        bundlePicker.append(new Option(`v${b.version_no} · ${b.id}`, b.id));
+        bundlePicker.append(new Option(`v${b.version_no} · ${b.id}`, bundleChoice(b)));
       }
     } else {
       // The empty option goes through emptyWording so an unreachable service cannot be
@@ -8269,18 +8436,21 @@ export async function renderDeliverables(target: HTMLElement): Promise<void> {
     const preflightRun = el('button', { type: 'button', class: 'primary-btn',
       id: 'bundle-preflight-run' }, '预检所选交付包');
     preflightRun.disabled = bundles.bundles.length === 0;
+    bundlePicker.onchange = () => resetArtifactPreflight(preflightOut);
+    profilePicker.onchange = () => resetArtifactPreflight(preflightOut);
     preflightRun.onclick = (): void => {
-      const bundleId = bundlePicker.value;
-      if (!bundleId) {
+      const bundle = bundles.bundles.find(b => bundleChoice(b) === bundlePicker.value);
+      if (!bundle) {
         preflightOut.replaceChildren(el('p', { class: 'error' },
           '未预检：没有可选的交付登记，预检不能对一个凭记忆写出的 id 给出结论。'));
         return;
       }
-      void runArtifactPreflight(id, bundleId, profilePicker.value, preflightOut);
+      void runArtifactPreflight(id, bundle, profilePicker.value, preflightOut);
     };
 
     const bundlePanel = el('div', { class: 'panel' },
-      el('h3', {}, `交付包（${bundles.bundles.length}）`),
+      el('h3', {}, `交付包版本（${bundles.bundles.length}）`),
+      ...(bundles.has_more ? [el('p', {}, '列表最多显示 100 个已发布版本。')] : []),
       bundleList,
       el('p', { class: 'view-hint' }, '交付包来自原生宿主导出；下载与 hash 核对在项目页执行（fail-closed）。'),
       el('div', { class: 'toolbar' },
@@ -8348,7 +8518,7 @@ export async function renderEvidence(target: HTMLElement): Promise<void> {
   await projectPickerPanel(target, '证据系统', async (id) => {
     const [layerResp, bundlesResp, juryResp, rightsResp] = await Promise.all([
       apiOrEmpty<DesignLayerResponse>(`/projects/${id}/design-layer`, OFFLINE.designLayer),
-      apiOrEmpty<BundleListResponse>(`/projects/${id}/bundles`, OFFLINE.bundles),
+      apiOrEmpty<BundleListResponse>(`/projects/${id}/bundles?history=1`, OFFLINE.bundles),
       apiOrEmpty<JuryReadback>(`/projects/${id}/jury`, JURY_UNREADABLE),
       apiOrEmpty<RightsReadback>(`/projects/${id}/rights`, RIGHTS_UNREADABLE),
     ]);
@@ -8981,6 +9151,7 @@ function renderReferencePanel(id: string): HTMLElement {
     // Key set measured against the live route (see AssetRecord in contracts.ts): the row carries
     // media_type, width, height and byte_size, and no kind and no version number -- version_id is
     // the identity that exists here. Nothing on this line may ever render the string "undefined".
+    const fixed = projectMaterialHash(id, a.id, a.version_id, a.sha256);
     const headline = `${a.media_type} · ${a.width} × ${a.height} · ${formatByteSize(a.byte_size)}`;
     const provenance = [`版本记录 ${a.version_id.slice(0, 12)}…`,
       `sha256 ${a.sha256.replace(/^sha256:/, '').slice(0, 16)}…`, a.id].join(' · ');
@@ -8988,6 +9159,7 @@ function renderReferencePanel(id: string): HTMLElement {
       el('div', {}, el('strong', {}, headline), el('small', {}, provenance)),
       el('div', { class: 'actions' },
         rights,
+        ...(fixed ? [el('a', { href: fixed, class: 'ghost-btn' }, '打开固定版本')] : []),
         el('button', { type: 'button', class: 'ghost-btn', id: `pd-ref-preview-${a.id}`, onclick: () => { void previewAsset(a.id); } }, '预览')));
   };
 
@@ -9676,6 +9848,35 @@ function renderVersionsPanel(bundlesResp: BundleListResponse): HTMLElement {
   return panel;
 }
 
+async function renderProjectMaterial(target: HTMLElement, hash: string): Promise<void> {
+  const pinned = projectMaterialAddress(hash);
+  if (!pinned) {
+    target.replaceChildren(el('p', { class: 'error' }, '固定参考素材地址无效。'));
+    return;
+  }
+  const { project, asset, version, sha } = pinned;
+  const marker = el('p', { class: 'view-hint' }, '正在核对固定图片字节…');
+  target.replaceChildren(el('div', { class: 'page-head' }, el('h2', {}, '项目资料 · 固定参考素材'),
+    el('a', { href: projectDetailHash(project), class: 'ghost-btn' }, '返回原项目')),
+    el('section', { class: 'panel' }, el('p', {}, `固定版本 ${version}`),
+      el('small', {}, 'sha256:' + sha), marker));
+  try {
+    const pin = new URLSearchParams({ version_id: version, sha256: sha });
+    const reply = await api<AssetContentResponse>(`/projects/${project}/assets/${asset}/content?${pin}`);
+    const meta = reply.asset;
+    if (meta?.id !== asset || meta.version_id !== version || meta.sha256 !== 'sha256:' + sha
+        || !['image/png', 'image/jpeg'].includes(meta.media_type)
+        || typeof reply.content_base64 !== 'string' || !reply.content_base64)
+      throw new Error('读回的原件未与固定版本相符。');
+    marker.replaceChildren(el('img', { class: 'ref-preview', alt: '固定参考素材预览',
+      src: `data:${meta.media_type};base64,${reply.content_base64}` }),
+      el('small', {}, `${meta.width} × ${meta.height} · ${formatByteSize(meta.byte_size)} · 权利 ${meta.rights}`));
+  } catch {
+    marker.className = 'error';
+    marker.replaceChildren('固定参考素材不可用或字节核对未通过。没有回退到其他版本，也未改动项目资料。');
+  }
+}
+
 export async function renderProjectDetail(id: string, target: HTMLElement): Promise<void> {
   target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回该项目…'));
   rememberProject(id);   // W03 "最近项目": record the project the user actually opened
@@ -9814,6 +10015,7 @@ export async function renderRoute(view: AppView, target: HTMLElement): Promise<v
     case 'ui-components': renderUiComponents(target); return;
     // B07 `/projects/:id`. The id comes from the hash (renderRoute receives only
     // the resolved view, matching the existing signature).
+    case 'project-material': await renderProjectMaterial(target, window.location.hash); return;
     case 'project-detail': {
       const id = projectDetailId(window.location.hash);
       if (!id) { await renderProjects(target); return; }
@@ -9930,11 +10132,13 @@ export function mountAppShell(): void {
   const current = (): AppView => {
     // Parameterized B07 route resolved BEFORE the exact-match table (it has no
     // ROUTE_VIEWS entry by design — see the AppView comment).
+    if (isProjectMaterialPath(window.location.hash)) return 'project-material';
     if (projectDetailId(window.location.hash)) return 'project-detail';
     // DL-UI-U03 / R2 §5: same shape for one capability's detail address.
     if (capabilityDetailId(window.location.hash)) return 'capability-detail';
     // R2 §2: one domain pack's detail address, same shape again.
     if (domainDetailId(window.location.hash)) return 'domain-detail';
+    if (hashPath(window.location.hash) === '#/compatibility') return 'workbench';
     // A condition (`#/capabilities?domain=…`) changes what a view shows, never which view it
     // is: matching the raw hash here made a conditional address fall through to the legacy
     // workbench page, i.e. the condition silently lost the route it was carried on.
@@ -10125,7 +10329,11 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // 组标题从 <span> 变成 <button>：它现在是可交互控件，span 会丢掉键盘可达与
   // aria-expanded。条目数一条不减（两边的条数都是断言对象），折叠只改可见性。
   const navList = el('nav', { class: 'nav', 'aria-label': 'AIWORKLAB 导航' },
-    ...navGroupChunks(B10_NAV, (n) => el('button', {
+    ...B10_NAV.filter((n) => n.route === 'knowledge').map((n) => el('button', {
+      type: 'button', dataset: { route: n.route, entry: n.entry },
+      'data-hash': n.hash, onclick: () => { window.location.hash = PROMPT_LIBRARY_HASH; },
+    }, el('span', { class: 'nav-dot', 'aria-hidden': 'true' }), el('span', {}, '提示词库'))),
+    ...navGroupChunks(B10_NAV.filter((n) => n.route !== 'knowledge'), (n) => el('button', {
       type: 'button',
       dataset: { route: n.route, entry: n.entry },
       'data-hash': n.hash,
@@ -10158,7 +10366,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     }
     for (const item of Array.from(navList.querySelectorAll<HTMLElement>('button[data-route]'))) {
       const entry = item.dataset.entry ?? '';
-      item.classList.toggle('is-folded', !openGroups.has(entry));
+      item.classList.toggle('is-folded', item.dataset.route !== 'knowledge' && !openGroups.has(entry));
     }
   }
 
@@ -10675,7 +10883,7 @@ function wireB10Topbar(openPalette: () => void, openDrawer: () => void): void {
 // 而不是留一个按下去什么都不发生的开关（那正是本任务包禁的假动作）。
 // ============================================================================
 
-export type PaletteId = 'design-lab' | 'ui2026' | 'stitch';
+export type PaletteId = 'design-lab' | 'ui2026' | 'stitch' | 'aiwork-v2';
 export type SchemeId = 'dark' | 'light';
 
 interface PaletteSpec {
@@ -10702,6 +10910,8 @@ const PALETTES: readonly PaletteSpec[] = [
   // 所以这套色板只有一档：暗色值不在包里，不自造一套冒充"一比一"。
   { id: 'stitch', label: 'STITCH 珍珠白（20261023 包）', schemes: ['light'],
     missingScheme: '这份基线只声明了浅色一侧的值，暗色不自造。' },
+  { id: 'aiwork-v2', label: 'AIWORK V2', schemes: ['light'],
+    missingScheme: 'V2 使用深色侧栏与浅色工作区；旧黑白主题仍保留。' },
 ];
 
 function paletteSpec(id: PaletteId): PaletteSpec {
@@ -10742,8 +10952,11 @@ export function readThemeChoice(): { palette: PaletteId; scheme: SchemeId } {
   // attribute -- the switch would silently fall back to the default instead of saying so.
   const knownPalette = (value: string | null): PaletteId | null =>
     (PALETTES.some((entry) => entry.id === value) ? value as PaletteId : null);
-  const palette: PaletteId = knownPalette(applied.palette) ?? knownPalette(urlParam('palette'))
-    ?? PALETTES[0].id;
+  // Only the current official local launcher defaults to the V2 visual language.
+  // An existing explicit palette URL and the historical manual launcher stay intact.
+  const fallback: PaletteId = typeof document !== 'undefined' && document.body?.dataset?.localSession === 'auto'
+    ? 'aiwork-v2' : PALETTES[0].id;
+  const palette: PaletteId = knownPalette(applied.palette) ?? knownPalette(urlParam('palette')) ?? fallback;
   const spec = paletteSpec(palette);
   const fromUrlScheme = urlParam('scheme');
   const wanted = spec.schemes.includes(applied.scheme as SchemeId)
@@ -13520,6 +13733,14 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
   const MODEL_COLUMNS = ['候选', '族', '来源位置', 'radar 状态', '机器状态',
     '许可 · 商用位', '默认启用', '权重摘要数', '阻塞原因'] as const;
 
+  // 三个状态词各说一件事：0 条摘要可能是"登记了空列表"，也可能是"这一格没人说过"。
+  const WEIGHTS_STATE_LABELS: Record<string, string> = {
+    RECORDED: '已登记摘要',
+    REGISTERED_NONE: '登记为空',
+    UNSTATED: '未说明',
+  };
+
+
   const paint = (): void => {
     const keep = familyFilter.value;
     const rows = catalog.models.filter((row) => !keep || (row.family ?? '') === keep);
@@ -13546,18 +13767,11 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
           el('td', {}, row.license_id ?? '未记录许可'),
           el('td', {}, String(row.default_enabled)),
           el('td', {}, `${String(row.weights_recorded)} · `
-            + `${row.weights_state ? WEIGHTS_STATE_LABELS[row.weights_state] : '未记录'}`),
+            + `${row.weights_state ? (WEIGHTS_STATE_LABELS[row.weights_state] ?? '未识别状态') : '未记录'}`),
           el('td', {}, row.blocking_reason ?? '（无记录）'))))));
   };
   familyFilter.onchange = paint;
   paint();
-
-  // 三个状态词各说一件事：0 条摘要可能是"登记了空列表"，也可能是"这一格没人说过"。
-  const WEIGHTS_STATE_LABELS: Record<string, string> = {
-    RECORDED: '已登记摘要',
-    REGISTERED_NONE: '登记为空',
-    UNSTATED: '未说明',
-  };
 
   const endpointColumns = ['提供方', '端点引用', '能力（读回）', 'local_first',
     '许可', '许可风险', '证据级'] as const;
