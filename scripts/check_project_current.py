@@ -673,7 +673,7 @@ PRESENT_RECEIPT_CLAIM = re.compile(r"现记|现在测|当前收据|收据现在"
 #: the sentence was rewritten would certify nothing), and a prose number that equals a derived
 #: value without being bound is named rather than assumed harmless.
 PROSE_FIGURE_SHAPES: tuple[tuple[str, str], ...] = (
-    ("route_endpoints", r"([\d,]+) 端点逐路由实测"),
+    ("route_endpoints", r"([\d,]+) 条端点登记"),
     # The two shapes that used to bind ``work NNNN vs NNNN、design`` are gone on purpose: the sentence
     # they tracked described a cross-checkout difference that no longer exists, and rewriting that
     # sentence is exactly what made them report SHAPE_DEAD. See PROSE_FIGURE_COINCIDENTAL for how the

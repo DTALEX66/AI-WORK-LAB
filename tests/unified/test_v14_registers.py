@@ -437,8 +437,16 @@ def test_duplicate_candidates_are_recomputable_and_deferrals_carry_a_reason():
     for name in ("duplicate-candidates.json", "sources.json"):
         assert not (TARGET_ROOT / "migration" / name).exists(), name
 
-    rows = [line for line in (TARGET_ROOT / "migration" / "deferred-register.md")
-            .read_text(encoding="utf-8").splitlines() if line.startswith("| D-")]
+    historical_name = "docs/archived-handoff-20261029/deferred-register.md"
+    historical = (TARGET_ROOT / historical_name).read_bytes()
+    import hashlib
+    assert hashlib.sha256(historical).hexdigest() == (
+        "97718289cf97d85a328902b2624ffcf7ef0180451091632d556142f568ad4d04")
+    redirect = (TARGET_ROOT / "migration" / "deferred-register.md").read_text(encoding="utf-8")
+    assert f"](../{historical_name})" in redirect
+    assert "](deferral-register.json)" in redirect
+    assert not any(line.startswith("| D-") for line in redirect.splitlines())
+    rows = [line for line in historical.decode("utf-8").splitlines() if line.startswith("| D-")]
     assert len(rows) >= 13, len(rows)
     for line in rows:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -573,18 +581,6 @@ def test_offline_install_pip_command_lines_are_actually_offline():
             assert document["network_used"] is False, document["network_used"]
 
 
-def _push_authorization_head(path: Path) -> str:
-    """The commit a recorded push authorization binds, or "" when the record does not name one.
-
-    Read here rather than inferred from the hook's own output: the guard's prose and the guard's
-    verdict must not be the same string, or this comparison proves nothing.
-    """
-    try:
-        return str(json.loads(path.read_bytes().decode("utf-8-sig")).get("head_commit") or "")
-    except (ValueError, OSError):
-        return ""
-
-
 def _first_usable_posix_shell(candidates):
     """A PATH shim is not a shell until it actually executes a shell command."""
     for candidate in candidates:
@@ -640,90 +636,21 @@ def test_coverage_explains_the_attested_design_rework():
 
 
 def test_pre_push_guard_is_present_and_blocking(tmp_path):
-    """A00「不推送不发布」has to be an assertion that can fail, not a sentence in a doc.
-
-    The hook is a mistype-guard, not network isolation. The first-upload round the owner
-    authorised moved it out and back by digest without using ``--no-verify``, so this pins
-    the three facts that make that exception auditable: the guard is still there, still
-    wired at the default path, and still refuses when actually invoked — locally, with a
-    dummy ref line on stdin, never a real push.
-    """
-    import shutil
-
-    hook = TARGET_ROOT / ".git" / "hooks" / "pre-push"
-    assert hook.is_file(), "pre-push guard is gone; the mistype-guard was supposed to survive"
-    body = hook.read_text(encoding="utf-8", errors="replace")
-    assert body.startswith("#!"), body[:40]
-    assert "exit 1" in body, body[:200]
-
-    moved = subprocess.run(["git", "config", "--get", "core.hooksPath"], cwd=str(TARGET_ROOT),
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
-    assert moved.stdout.strip() == "", ("core.hooksPath points away from .git/hooks: "
-                                        + moved.stdout)
-
+    """The tracked replacement hook must itself refuse an unapproved update."""
+    hook = TARGET_ROOT / ".githooks" / "pre-push"
+    assert hook.is_file()
+    assert (TARGET_ROOT / "scripts" / "check_push_gate.py").is_file()
+    assert "exec" in hook.read_text(encoding="utf-8")
     shell = _git_or_path_shell()
-    assert shell, "no POSIX shell available to invoke the hook locally"
-    hook_env = os.environ.copy()
-    if os.name == "nt":
-        # Git for Windows exposes its POSIX utilities when it starts a hook itself.
-        hook_env["PATH"] = str(Path(shell).parent) + os.pathsep + hook_env.get("PATH", "")
-
-    # The refusal is proven in a scratch repository, not here. Invoked against this checkout the
-    # guard consults `.project-local/push-authorization-*.json`, and once the owner has authorised
-    # a push that file names a head -- so this node used to go red for the unrelated reason that
-    # HEAD had advanced onto the commit the previous round pushed. A guard that lets an authorised
-    # push through is correct, and a test that cannot say so is a test whose verdict is an accident
-    # of machine state.
-    (tmp_path / "a.txt").write_text("one tracked file so the tree is not empty\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
-    hooks = tmp_path / ".git" / "hooks"
-    hooks.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(str(hook), str(hooks / "pre-push"))
-    subprocess.run(["git", "add", "a.txt"], cwd=str(tmp_path), check=True, capture_output=True)
-    subprocess.run(["git", "-c", "user.email=t@example.invalid", "-c", "user.name=probe",
-                    "commit", "-q", "-m", "probe"], cwd=str(tmp_path), check=True,
-                   capture_output=True)
-    refused = subprocess.run([shell, str(tmp_path / ".git" / "hooks" / "pre-push"),
-                              "origin", "git@example.invalid:nowhere.git"],
-                             input="refs/heads/probe " + "0" * 40 + " refs/heads/probe "
-                                   + "1" * 40 + "\n",
-                             capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             cwd=str(tmp_path), env=hook_env, timeout=120)
-    combined = (refused.stdout or "") + (refused.stderr or "")
-    assert refused.returncode != 0, ("the guard pushed with no authorization on disk", combined)
-    assert "BLOCKED" in combined, combined
-    assert "head_commit" in combined and "授权" in combined, (
-        "the guard refused for some reason other than the missing authorization, so the "
-        "refusal path this node is about is not the one being exercised: " + combined[-400:])
-
-    probe = subprocess.run([shell, str(hook), "origin", "git@example.invalid:nowhere.git"],
-                           input="refs/heads/probe " + "0" * 40 + " refs/heads/probe "
-                                + "1" * 40 + "\n",
-                           capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           cwd=str(TARGET_ROOT), env=hook_env, timeout=120)
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(TARGET_ROOT),
-                          capture_output=True, text=True, encoding="utf-8").stdout.strip()
-    # read the authorization records here instead of trusting the hook's own prose, so the two
-    # sides of this comparison are not the same value printed twice
-    authorised = [path.name for path in (TARGET_ROOT / ".project-local").glob(
-        "push-authorization-*.json")
-        if _push_authorization_head(path) == head]
-    if authorised:
-        assert probe.returncode == 0, (
-            "an authorization naming this head exists (%s) but the guard still refused: %s"
-            % (authorised, (probe.stdout + probe.stderr)[-400:]))
-    else:
-        assert probe.returncode != 0, (
-            "no authorization names this head and yet the guard let the push through: "
-            + probe.stdout + probe.stderr)
-    # v2 of the guard refuses for a *reason the owner can satisfy*, not a blanket no: it demands a
-    # recorded authorization whose head_commit equals the head being pushed, and it runs the tracked
-    # public-surface checker. Both facts are pinned so the guard cannot be quietly gutted later.
-    assert "push-authorization" in body, "guard no longer requires a recorded push authorization"
-    assert "check_public_hazards.py" in body, "guard no longer runs the tracked credential checker"
-    executed = [line for line in body.splitlines() if not line.strip().startswith("#")]
-    assert not any("--no-verify" in line for line in executed), (
-        "the guard may mention --no-verify in a comment, but must not run it")
+    assert shell
+    clean_env = {k: v for k, v in os.environ.items()
+                 if k not in {"AIWORK_PUSH_AUTHORIZATION", "AIWORK_PUSH_RECEIPT"}}
+    push_line = "HEAD " + "a" * 40 + " refs/heads/integration/aiwork-current " + "b" * 40 + "\n"
+    r = subprocess.run([shell, str(hook), "origin", "https://github.com/DTALEX66/AI-WORK-LAB.git"],
+                       input=push_line, cwd=tmp_path, env=clean_env, capture_output=True, text=True,
+                       encoding="utf-8", timeout=30)
+    assert r.returncode != 0
+    assert "DENY: missing authorization or receipt" in r.stderr
 
 
 def test_aws_temporary_key_shape_is_caught_and_a_bad_checksum_does_not_waive_it():

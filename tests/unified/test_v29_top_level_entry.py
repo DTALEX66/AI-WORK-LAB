@@ -545,7 +545,7 @@ def test_a_prose_copy_of_a_derived_figure_that_drifts_is_named():
         "入口散文里已经有一处抄件与派生值不符，这个反例就不是唯一变量："
         + str(checker.prose_figure_findings(text, derived)))
     count = derived["route_endpoints"]
-    planted = text.replace(f"{count} 端点逐路由实测", f"{count + 1} 端点逐路由实测", 1)
+    planted = text.replace(f"{count} 条端点登记", f"{count + 1} 条端点登记", 1)
     assert planted != text, "种故障用的那句话不在入口里，种下去的是空气"
     findings = checker.prose_figure_findings(planted, derived)
     assert any(item.startswith("PROSE_FIGURE_STALE route_endpoints") for item in findings), findings

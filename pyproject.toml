@@ -200,11 +200,18 @@ design_lab = "domains/design/design_lab"
 "migration" = ["*.csv", "*.json", "*.md", "review/**/*"]
 
 [tool.setuptools.exclude-package-data]
-"design_lab" = ["resources/repo/docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json"]
+# Keep checkout-only DESIGN-LAB audit snapshots at their recorded paths, not in the wheel.
+"design_lab" = [
+  "resources/repo/docs/history/record-archive-2026-10-28-design-automation/ARCHIVE-MANIFEST.json",
+  "resources/repo/design-lab/config/repository-size-report.json",
+  "resources/repo/design-lab/config/branch-cleanup-candidates.json",
+  "resources/repo/design-lab/config/task-document-states.json",
+  "resources/repo/design-lab/config/asset-counts.json",
+]
 # Historical source inventories belong to the checkout's audit records.
 "migration" = ["archive-object-reconciliation-*", "copies.json", "sources.json", "mapping.csv",
                "source-coverage-*", "source-deletion-inventory-*", "source-unsettled-*",
-               "work-gap-disposition.csv", "review/unclassified-review.json"]
+               "work-gap-disposition.csv", "review/unclassified-review.json", "deferred-register.md"]
 "config" = ["unregistered-adjudications.json"]
 # Byte-code and dependency trees must never reach the wheel. apps/workbench is
 # mapped in by name only (index.html, style.css, build/main.js); this guard is

@@ -26,9 +26,10 @@ import struct
 import subprocess
 import sys
 
+from sandbox_cleanup import win_long_safe
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "config/secret-scan-adjudications.json"
-LONG = chr(92) * 2 + chr(63) + chr(92)
 AWS_PREFIXES = ("AKIA", "ASIA", "ABIA", "ACCA", "AGPA", "AIDA", "AROA", "ANPA", "ANVA", "APKA",
                 "ASCA", "ASPA", "AVTA")
 FAMILIES = {
@@ -72,15 +73,54 @@ def structure_note(prefix, body):
 
 
 def tracked_files():
-    raw = subprocess.run(["git", "ls-files", "-z"], capture_output=True, cwd=str(ROOT)).stdout
+    raw = subprocess.run(["git", "ls-files", "-z"], capture_output=True, cwd=str(ROOT), check=True).stdout
     return [p.decode("utf-8") for p in raw.split(b"\0") if p]
+
+
+def committed_snapshot(sha):
+    """Return exact committed bytes without checkout filters or worktree reads."""
+    if re.fullmatch(r"[0-9a-f]{40}", sha) is None:
+        raise ValueError("complete commit SHA required")
+    command = ["git", "--no-replace-objects"]
+    if subprocess.run([*command, "cat-file", "-t", sha], cwd=ROOT, capture_output=True,
+                      check=True, timeout=30).stdout.strip() != b"commit":
+        raise ValueError("object is not a commit")
+    raw = subprocess.run([*command, "ls-tree", "-r", "-z", sha], cwd=ROOT, capture_output=True,
+                         check=True, timeout=30).stdout
+    snapshot = {}
+    for row in raw.split(b"\0")[:-1]:
+        meta, name = row.split(b"\t", 1)
+        mode, kind, oid = meta.split()
+        if mode not in {b"100644", b"100755"} or kind != b"blob":
+            raise ValueError("non-regular committed entry")
+        snapshot[name.decode("utf-8")] = oid
+    if not snapshot:
+        raise ValueError("empty committed tree")
+    oids = list(dict.fromkeys(snapshot.values()))
+    raw = subprocess.run([*command, "cat-file", "--batch"], cwd=ROOT, capture_output=True,
+                         input=b"\n".join(oids) + b"\n", check=True, timeout=120).stdout
+    data, offset = {}, 0
+    for expected in oids:
+        boundary = raw.index(b"\n", offset)
+        actual, kind, size = raw[offset:boundary].split()
+        end = boundary + 1 + int(size)
+        if actual != expected or kind != b"blob" or raw[end:end + 1] != b"\n":
+            raise ValueError("incomplete committed blob")
+        data[actual] = memoryview(raw)[boundary + 1:end]
+        offset = end + 1
+    if offset != len(raw):
+        raise ValueError("unexpected committed blob data")
+    return {path: data[oid] for path, oid in snapshot.items()}
 
 
 def masked(value):
     return value[:6] + "…" + str(len(value))
 
 
-def load_ledger():
+def load_ledger(snapshot=None):
+    if snapshot is not None:
+        raw = snapshot.get(LEDGER.relative_to(ROOT).as_posix())
+        return json.loads(bytes(raw).decode("utf-8-sig")) if raw is not None else {"entries": []}
     if not LEDGER.is_file():
         return {"entries": []}
     return json.loads(LEDGER.read_text(encoding="utf-8-sig"))
@@ -89,11 +129,17 @@ def load_ledger():
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="same verdict, machine-readable")
+    parser.add_argument("--commit", help="scan immutable Git commit blobs and that commit’s decision ledger")
     parser.add_argument("--emit", type=pathlib.Path,
                         help="write the current findings as ledger entries (still needs a reason per entry)")
     args = parser.parse_args(argv)
 
-    ledger = load_ledger()
+    try:
+        snapshot = committed_snapshot(args.commit) if args.commit is not None else None
+        ledger = load_ledger(snapshot)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        print(json.dumps({"error": "unreadable scan inputs"}))
+        return 1
     waived_index = {}
     stale = []
     for entry in ledger.get("entries", []):
@@ -101,11 +147,22 @@ def main(argv=None) -> int:
     findings = []
     unreadable: list[str] = []
     files_read = 0
-    tracked = tracked_files()
+    try:
+        tracked = list(snapshot) if snapshot is not None else tracked_files()
+    except (ValueError, OSError, subprocess.SubprocessError):
+        print(json.dumps({"error": "unreadable tracked-file inventory"}))
+        return 1
+    if not tracked:
+        print(json.dumps({"error": "empty tracked-file inventory"}))
+        return 1
     for rel in tracked:
         try:
-            text = open(LONG + str((ROOT / rel).resolve(strict=False)), "rb").read().decode(
-                "utf-8", errors="replace")
+            if snapshot is None:
+                path = win_long_safe((ROOT / rel).resolve(strict=False))
+                source = path.read_bytes()
+            else:
+                source = bytes(snapshot[rel])
+            text = source.decode("utf-8", errors="replace")
             files_read += 1
         except OSError:
             # a byte the gate cannot open is not a clean byte: it is named and it blocks

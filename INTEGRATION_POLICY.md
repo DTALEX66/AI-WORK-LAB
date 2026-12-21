@@ -132,3 +132,12 @@ Owner 原话：「同时打一个标签再推」——在 §6 上一节那次「
 
 实测细节与推导过程记在 `docs/CODEX-AUDIT-ENTRY.md` §15.32（含推送后第一次刷新暴露的假绑定、
 以及测试沙箱跨会话累积的成因与夹具）。
+
+### 2026-12-21 集成分支版本化推送校验
+
+Owner 批准恢复可审计的推送校验；本批只可将经过检查的归档和门禁候选快进到 `integration/aiwork-current`。旧本机 hook 未恢复；下列是替代流程，不把历史 §6 的授权、收据或文件摘要当成本批有效。主线、归档分支、标签和发布不在此流程的授权范围。
+
+- [校验器](scripts/check_push_gate.py)只读检查单一直接快进：绑定仓库、分支、远端旧 SHA、当前干净检出的新 SHA 和树。任何变更都应重新绑定证据；扫描未读完、敏感信息未处理、单个文件达到 100 MB 或缺有效授权/受测回执，一律拒绝。
+- 验证日志与授权文件留在本机或隔离环境，不提交、不外发。操作人根据当批 Owner 决定创建 `aiwork.push-authorization/v1` 记录（`repository, ref, candidate, base, expires_at, authorized`）。JSON 不会自行证明用户身份，也不能替代 Owner 授权。独立运行覆盖新增代码和包内容的测试，保留原始报告；`aiwork.push-receipt/v1` 记录 `candidate, base, tree, failed, checks`，其中 `governance_tests`、`wheel_parity` 的 `exit_code, report, sha256` 分别绑定本批真实报告。每份报告使用 `aiwork.push-check/v1`，正文也必须声明同一 `candidate, base, tree`、对应检查名、零退出码和至少一项已验证断言。
+- 普通 Git 操作可在**独立检出**先记录现有 `core.hooksPath`，检查无其他已用守卫后设置 `git config --local core.hooksPath .githooks`，并设置 `AIWORK_PUSH_AUTHORIZATION`、`AIWORK_PUSH_RECEIPT` 为授权和回执文件的绝对路径；`AIWORK_PUSH_PYTHON` 可指定经核实的 Python。不要覆盖他人 hook 或改全局 Git 配置。不使用 `--no-verify`。
+- 云端仅在同一精确提交上执行 `python -B scripts/check_push_gate.py --candidate <新SHA> --expected-base <旧SHA> --authorization <授权文件> --receipt <回执文件>` 通过后，才可用官方 GitHub 连接更新已核对的集成 ref。更新前重读远端旧 SHA，禁止强推；更新后读回新 SHA、父提交与树。该脚本是出站操作门禁，不宣称是 GitHub 服务器强制保护或系统级出站隔离。
