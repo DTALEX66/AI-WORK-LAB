@@ -5320,3 +5320,79 @@ Windows 干净提交 `e890c380e70e0c5e48640b201dd648b37529e252` 完成全部 `te
 重绑：收据归档为 `receipt-archive/CLOSURE-STATE-521cc12bcb4ab0ad.json` 并同步到现行 `CLOSURE-STATE.json`；`build_audit_item_closure.py` 重生成 `migration/audit-item-closure.csv`（`verdict: MATCHES`、`red_receipts_not_bound: []`）；`build_audit_state.py --audited-commit b5e1bfc…` 把绑定从 `26faa7c` 移到该提交（`binding_moved_this_run: true`、`head_is_ancestor: true`），`--check` 为 `MATCHES`、`stale: false`；`PROJECT_CURRENT.md` 的"依托提交"指针同步改为 `b5e1bfcd7a8d`，入口检查的 `RECEIPT_POINTER_STALE` 因此消失。
 
 本轮未推送；提交与推送按 `INTEGRATION_POLICY.md` 分别授权。
+
+### 15.143 验证底座与正常用户路径：三类结果分开、安装态显式区分来源
+
+本节记录 2026-12-21 那一轮的实际调整与实测。候选 `cb21ca1a4a3d75b3083835dccfffb2895ecf724c`
+与 `1ead034504843068c688f001703cc3b3af68af7c`（后者只是补文档收尾段与去掉证据文档里的本机账号名，
+不含代码改动）已按 `INTEGRATION_POLICY.md` §6（2026-12-21 集成分支版本化推送校验）流程推到
+`refs/heads/integration/aiwork-current`；`main`、归档分支与标签均未动。逐项依据见
+`docs/acceptance/20261221/BATCH-1-EVIDENCE.md`。
+
+**一、三类结果分开。** 过去一份 verify 报告把"仓库自身的审计""已安装产品的行为""这台机器能不能
+观察到某个前提"混在同一张表里，于是一条红行说不清坏的是产品、是机器，还是检出形态。本轮给每个
+check 加 `class`，未登记 class 的 check 直接报错（分类表漏了就是这文件的编程错误，不静默默认）：
+
+- `source-audit`：仓库自身的事实，在**同 SHA 的完整独立检出**里跑。本轮新增
+  `source-audit-in-clean-checkout`——克隆到 scratch 再跑引用守卫，实测 `16 passed`。
+- `installed-behavior`：安装目录、正式 launcher、非源码 cwd 下的产品行为。
+- `environment-health`：本机可观察性的前提（如缺 PyYAML、缺已迁出的源仓）。
+
+实测：`overall=PASS`，`failed_required=[]`，`blocked=[]`；三类分别 `source-audit` 3 pass、
+`installed-behavior` 15 pass、`environment-health` 1 pass。
+
+**二、pytest 退出清理吃共享 TEMP —— 一条跨多轮的坑。** 上一轮 V32 的 FAIL/exit 1 是
+`pytest_sessionfinish` 清理共享目录 `Temp\pytest-of-<user>\pytest-current` 遇 `PermissionError:
+[WinError 5]`，断言本身是绿的。verify 脚本自己调 pytest 时也没传 `--basetemp`，于是同一问题在其
+内部复发（克隆里的 V32 报 "no summary line"）。本轮给每次 pytest 运行配一个本轮自有的 basetemp，
+共享目录既不写也不删。基线另有 `LongPathsEnabled=1` 与 `icacls` 输出为控制台代码页(cp936)两个
+Windows 事实，与此一并记录在证据文档里。
+
+**三、安装入口显式区分 packaged/source。** `python -m backend` 把 cwd 放进 `sys.path[0]`，
+`backend/app.py` 又把包根与 `domains/design` 插到最前：从源码 checkout 内启动会**加载源码**——
+服务照常启动、端口照常绑定、路由照常应答，但服务的是 checkout 的 bundle 而不是 wheel 的
+（实测 `bundle_origin=source`）。新增 `backend/core/runtime_origin.py`：判据是"**git 是否追踪这个
+包根自己的文件**"，不是"祖先有无 .git"——隔离安装目录通常就建在 checkout 里
+（`.project-local/build/<run>/isolated`），祖先有 `.git`，用目录布局猜会把 wheel 误判成源码。
+入口 LISTENING 行增 `runtime_origin`/`bundle_origin`；新增 `--require-installed`，不是安装态就拒绝
+启动（exit 3，理由具名）；安装验证新增 `runtime-origin` 一行，要求"模块都从安装目录导入"之外还
+成立："服务的是安装包里的 bundle"。
+
+**四、Windows 前端可重建（闭合上一轮 BLOCKED）。** 按 `config/rebuilt-artifacts.json` 声明的
+vite 6.4.6 与 `package.json` 的 typescript ~5.6.3 装在隔离目录，不用缓存里的 latest；两次独立
+构建摘要逐字节相同，`scripts/check_workbench_bundle_drift.py` 判 `MATCH`、rc=0。
+`apps/workbench/package.json` **没有依赖锁**——锁定版本目前只存在于 `rebuilt-artifacts.json`
+的声明里。
+
+**五、「设计新建」控件曾落在视口外。** `?create=1` 原本在项目数为 0 或 ≥2 时展开新建表单、
+**恰好为 1 时选中那个项目而不展开**——同一 URL 两种屏幕，由一个计数决定。改为一律不预选项目，
+并用直接持有的 fold 引用展开，不再用 `left.querySelector('details')`（它取的是栏里第一个
+details，将来上面加卡片就会静默展开错的那张）。真实 Chrome 159 实测：fold 自动 open、项目名称
+输入框 y=326.8（原 -272）、drawer 用自己的可见控件开与关、创建落进服务端台账、刷新后仍在、
+真实全屏几何 2048×1152=屏幕、console 错误 0。
+
+**六、V20 与 V32 的并发干扰（已修）。** V20 的守卫在**仓库根**建 `zz_two_readings_probe.py`，
+而 V32 的 `measure()` 扫整个 checkout，两者同批跑时 V32 会把这个临时文件算进人口。测量搬进专用
+临时检出，仓库根不再被写。实测 V20 单跑 23 passed、V20+V32 组合与换顺序各 39 passed。
+
+**七、V38 先证语义再定断言。** 根因不是环境：`icacls`/`whoami` 在本机写控制台代码页(cp936)，
+测试用 `text=True` 让 subprocess 按 UTF-8 解码 → UnicodeDecodeError → stdout 为 None →
+**ACL 从未设置**而测试继续跑；另一个失败是夹具违反被测契约（project id `'p'` 不满足
+`^[0-9a-f]{32}$`，服务正确回 500 `PROJECT_LIST_CONTRACT_VIOLATION`）。本机 `LongPathsEnabled=1`
+使"路径过长打不开"这个前提不成立，故先实测本机能否制造该失败：能则走强断言，不能则走契约的
+另一半——opener 不得把权限问题伪装成路径问题。新增 4 项参数化用例，两种机器上都成立。17 passed。
+
+**八、顺带闭合一处真回归。** `docs/AUDIT-STATE.json` 的 `registers."migration/route-surface.csv".rows`
+记 166、实际 168（`5dd6ec1` 加了两个原生返件端点后未同步登记），已更正。`branch` 与 `pre-push` hook
+的本机差异按检出形态与机器事实分别归类：前者归入 rotating（其实质由 V20 断言"该分支存在且被审计
+提交在其历史里"守住），后者在生成器里把"上传时的观察"与"本机的观察"**分名**，历史事实不再被本机
+状态覆盖。`docs/AUDIT-STATE.json` 的改动共 16 行，**没有**让生成器整机重写——那会把
+`remote_ref_observed` 变成空串、把 `source_repos.root` 变成 worktree 路径，即把历史记录污染成本机快照。
+
+**九、推送前被守卫拦下的一处真实公开面问题。** 第一次跑收据时，克隆里的 V32 报
+`本仓可自修部分里出现了带本机账号名的新文件`——新加的证据文档写着本机绝对路径，推上去会把账号名
+暴露到 public 仓库。处置：隔离安装的 verify 报告（54 处绝对路径）**不进 Git**，它是运行产物；
+证据文档的账号名与路径逐处替换为占位符。改完在克隆里复跑 V32：16 passed。
+
+**未做、也不在本轮授权内**：真实宿主（Adobe）与外部模型、真人专业验收、真实私有库与凭据、
+E:/F: 盘、`main` 的快进并入、PR、Release、部署、远程 CI、`.project-local/` 内容的任何外发。
