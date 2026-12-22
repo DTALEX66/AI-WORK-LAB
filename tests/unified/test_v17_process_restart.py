@@ -417,10 +417,15 @@ def test_paths_that_can_never_be_a_workspace_are_named_and_untouched(tmp_path):
     """
     a_file = tmp_path / "is-a-file"
     a_file.write_text("not a directory\n", encoding="utf-8")
+    # The test file can be staged independently of the runtime. Probe the
+    # actual product root the CLI protects, not the staged test directory.
+    from backend import __main__ as entrypoint
+
+    protected_root = Path(entrypoint.__file__).resolve().parents[1]
     cases = [
         (a_file, "WORKSPACE_IS_A_FILE"),
-        (REPO, "WORKSPACE_CONTAINS_REPOSITORY"),
-        (REPO.parent, "WORKSPACE_CONTAINS_REPOSITORY"),
+        (protected_root, "WORKSPACE_CONTAINS_REPOSITORY"),
+        (protected_root.parent, "WORKSPACE_CONTAINS_REPOSITORY"),
         (Path(tmp_path.anchor), "WORKSPACE_IS_A_DRIVE_ROOT"),
     ]
     for workspace, reason in cases:
@@ -456,3 +461,112 @@ def test_network_workspace_is_refused_without_probing_a_share(monkeypatch):
     assert completed.returncode == 2
     payload = _first_json(completed)
     assert (payload["status"], payload["reason"]) == ("ERROR", caught.value.reason)
+
+
+def test_design_return_reason_and_pinned_original_survive_real_process_restart(tmp_path):
+    """Exercise the source CLI across a real stop/restart with synthetic data only.
+
+    This is not a wheel-origin, actual browser download or human approval receipt.
+    The post-restart API data is the input to downloadDesignTaskPack in handoffs.ts.
+    """
+    import base64
+    from tests.unified.test_v04_design_loop import (
+        PROFILE_KEY, PLAN_OUTPUT_TYPE, _synthetic_png, _import_asset, _design_result_document)
+
+    workspace = tmp_path / "design-restart"
+    initialized = _first_json(_cli("--init", "--workspace", str(workspace)))
+    assert initialized["status"] == "WORKSPACE_INITIALIZED", initialized
+    local = workspace / LOCAL_RELATIVE
+    local.mkdir(parents=True, exist_ok=True)
+    write_grants(SimpleNamespace(local_root=local))
+    token = secrets.token_hex(32)
+    pixels = _synthetic_png(5, 4, (80, 90, 110))
+    reason = "合成回归：提高标题对比度"
+    first, _, client = _boot(workspace, token)
+    first_pid = first.pid
+    try:
+        code, project = client.post("/api/v1/projects", {
+            "name": "合成设计重启", "source": "design", "data_origin": "test"})
+        assert code == 201, project
+        project_id = project["root_path"]
+        code, plan = client.post(f"/api/projects/{project_id}/assistance-plans", {
+            "objective": "合成分镜设计", "output_type": PLAN_OUTPUT_TYPE, "created_by": "user",
+            "neutral_creative": "", "brand_constraints": [], "role_constraints": [],
+            "lens": "", "sound": "", "references": [], "external_steps": [],
+            "known_gaps": [], "limits": []})
+        assert code == 201, plan
+        plan_id = plan["plan"]["plan_id"]
+        code, task_record = client.post("/api/v1/tasks", {
+            "project_id": project["project_id"], "kind": "design", "title": "重启返件",
+            "input_refs": [
+                {"kind": "design_plan_ref", "design_project_id": project_id, "plan_id": plan_id},
+                {"kind": "target_profile_ref", "profile_key": PROFILE_KEY, "entry_mode": "MANUAL_COPY"}],
+            "acceptance": {"professional_required": True, "delivery": "分镜表一份", "data_origin": "test"}})
+        assert code == 201, task_record
+        task = "/api/v1/tasks/" + task_record["task_id"]
+        code, attempt = client.post(task + "/attempts", {"idempotency_key": "design-restart-v1"})
+        assert code == 201, attempt
+        attempt_id = attempt["attempt_id"]
+        resource = "/api/v1/attempts/" + attempt_id
+        code, packed = client.post(resource + "/pack", {})
+        assert code == 201, packed
+        pin = packed["pack_ref"]
+        revision = pin["plan_revision"]
+        target_version = "plan-r" + str(revision)
+        code, handoff = client.post(resource + "/handoff-declarations", {
+            "claim": "userDeclaredHandoff", "target_version": target_version,
+            "claimed_recipient": "外部设计工具（合成夹具）", "actor": "user"})
+        assert code == 200, handoff
+        ctx = {"design_project_id": project_id, "plan_id": plan_id, "revision": revision,
+               "target_version": target_version, "handoff": handoff}
+        asset = _import_asset(SimpleNamespace(client=client), project_id, pixels, "restart-v1")["asset"]
+        ref = {key: asset[key] for key in ("id", "version_id", "sha256")}
+        code, returned = client.post(resource + "/results", {
+            "result": _design_result_document(ctx, "restart-v1", returnedAsset=ref),
+            "data_origin": "test"})
+        assert code == 201, returned
+        rid = returned["result"]["result_id"]
+        result = "/api/v1/results/" + rid
+        code, original_before = client.get(result + "?view=original")
+        assert code == 200 and base64.b64decode(original_before["content_base64"]) == pixels
+        code, review = client.post(result + "/verifications", {
+            "axis": "professional", "professional_verdict": "REQUEST_CHANGES", "statement": reason})
+        assert code == 201, review
+        assert reason in review["detail"], review
+        review_id = review["verification_id"]
+        code, record_before = client.get(task)
+        assert code == 200, record_before
+        code, pinned_before = client.get(f"/api/v1/design/plans/{plan_id}/revisions/{revision}")
+        assert code == 200 and pinned_before["content_sha256"] == pin["plan_content_sha256"], pinned_before
+    finally:
+        _stop(first)
+    assert first.poll() is not None
+    second, _, client = _boot(workspace, token)
+    try:
+        assert second.pid != first_pid
+        code, record = client.get(task)
+        assert code == 200 and record == record_before, record
+        old, = [row for row in record["results"] if row["result_id"] == rid]
+        saved, = [row for row in old["verifications"] if row["verification_id"] == review_id]
+        assert reason in saved["detail"], saved
+        code, original = client.get(result + "?view=original")
+        assert (code, original) == (200, original_before)
+        assert base64.b64decode(original["content_base64"]) == pixels
+        code, retry = client.post(task + "/attempts", {
+            "idempotency_key": review_id, "base_fingerprint": review_id})
+        assert code == 201, retry
+        assert retry["base_fingerprint"] == review_id and retry["attempt_id"] != attempt_id
+        code, next_pack = client.post("/api/v1/attempts/" + retry["attempt_id"] + "/pack", {})
+        assert code == 201, next_pack
+        next_pin = next_pack["pack_ref"]
+        assert next_pin["plan_id"] == plan_id and next_pin["plan_revision"] == revision
+        assert next_pin["plan_content_sha256"] == pin["plan_content_sha256"]
+        code, pinned = client.get(f"/api/v1/design/plans/{plan_id}/revisions/{revision}")
+        assert (code, pinned) == (200, pinned_before)
+        code, updated = client.get(task)
+        assert code == 200, updated
+        assert any(a["attempt_id"] == retry["attempt_id"] and a["base_fingerprint"] == review_id
+                   for a in updated["attempts"])
+        assert [r for r in updated["results"] if r["result_id"] == rid] == [old]
+    finally:
+        _stop(second)

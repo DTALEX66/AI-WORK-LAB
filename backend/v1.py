@@ -63,6 +63,7 @@ from backend.core.capabilities import CATALOG_SPEC, derive_catalog
 from backend.core.design_modes import MODE_SEMANTICS, stage_approval_subject
 from backend.core.human_gate import ApprovalLedger, ApprovalError, validate_human_ref
 from backend.core.native_return_store import MAX_NATIVE_RETURN_BYTES, NativeReturnError, NativeReturnStore
+from backend.core import video_return
 from backend.core.qualifications import (CONNECTION_STATES, QualificationLedger,
                                          candidate_version, derive)
 from backend.core.unified_store import (ATTEMPT_STATES, TASK_LIFECYCLE, TASK_KINDS,
@@ -189,6 +190,7 @@ def _routes():
         Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/attachments/editable-original",
               "_v1_get_native_registration", path_only=True),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/results", "_v1_import_result"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/video-result", "_v1_import_video_result"),
         Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN, "_v1_get_result", path_only=True),
         Route("POST", "/api/v1/results/" + RESULT_ID_PATTERN + "/verifications",
               "_v1_verify_result"),
@@ -1258,7 +1260,10 @@ class V1API:
             _reject(503, "RESULT_STORE_UNAVAILABLE")
         return handler.send_json(201, {"result": result, "attempt": attempt})
 
-    def _v1_import_result(self, handler, match):
+    def _v1_import_video_result(self, handler, match):
+        return self._v1_import_result(handler, match, video=True)
+
+    def _v1_import_result(self, handler, match, *, video=False):
         """One entry point, one contract, both domains — and no partial write.
 
         Every problem is collected first. Nothing is stored, and the attempt is
@@ -1266,8 +1271,9 @@ class V1API:
         """
         handler.guard()
         attempt = self._attempt_or_404(match[1])
-        value = handler.body(fields=set(), optional={"result", "data_origin", "editable_original_ref",
-                                                   "amend_result_id"}, limit=262144)
+        value = (handler.body(fields={"result", "data_origin", "video"}, limit=video_return.MAX_VIDEO_BODY)
+                 if video else handler.body(fields=set(), optional={"result", "data_origin", "editable_original_ref",
+                                                                   "amend_result_id"}, limit=262144))
         if "amend_result_id" in value:
             return self._amend_native_result(handler, attempt, value)
         task = self._task_or_404(attempt["task_id"])
@@ -1299,7 +1305,23 @@ class V1API:
         if problems:
             _reject(422, problems[0].split(" ")[0])
             return
-        if task["kind"] == "design" and ("returnedAsset" in result_doc or task["acceptance"].get("returned_asset_required")):
+        if "returnedVideo" in result_doc:
+            _reject(422, "VIDEO_RETURN_SERVER_FIELD_RESERVED")
+        media_ref = None
+        video_bytes = None
+        if video:
+            if task["kind"] != "design" or (attempt["pack_ref"] or {}).get("flavor") != "design_task_pack":
+                _reject(409, "VIDEO_RETURN_REQUIRES_FIXED_DESIGN_PACK")
+            if "returnedAsset" in result_doc:
+                _reject(422, "VIDEO_RETURN_RASTER_CONFLICT")
+            try:
+                media_ref, video_bytes = video_return.inspect_upload(value["video"])
+            except video_return.VideoReturnError as exc:
+                _reject(exc.status, exc.code)
+            result_doc = {**result_doc, "returnedVideo": media_ref,
+                          "evidenceRefs": [*result_doc.get("evidenceRefs", result_doc.get("evidence_refs", [])),
+                                           media_ref["sha256"]]}
+        elif task["kind"] == "design" and ("returnedAsset" in result_doc or task["acceptance"].get("returned_asset_required")):
             self._read_returned_asset(result_doc, attempt["pack_ref"])
         native_ref = value.get("editable_original_ref")
         if {"returnedEditableOriginal", "amendsResultId"} & set(result_doc):
@@ -1332,7 +1354,7 @@ class V1API:
                         "declared": data_origin, "effective": effective_origin}
         try:
             result, attempt = self.unified.record_handoff_result(
-                expected_revision=attempt["revision"],
+                expected_revision=attempt["revision"], video_bytes=video_bytes,
                 task_id=task["task_id"], attempt_id=attempt["attempt_id"],
                 pack_id=facts["pack_id"],
                 declared_result_id=str(result_doc.get("resultId") or ""),
@@ -1399,6 +1421,23 @@ class V1API:
         except NativeReturnError as exc:
             _reject(exc.status, exc.code)
 
+    def _result_video(self, result, attempt):
+        ref = result["raw"].get("returnedVideo")
+        if ref is None:
+            _reject(404, "VIDEO_RETURN_NOT_REGISTERED")
+        binding = result.get("binding") or {}
+        if (not isinstance(ref, dict) or ref.get("role") != video_return.VIDEO_ROLE
+                or ref.get("media_type") != video_return.VIDEO_MIME
+                or result["task_id"] != attempt["task_id"] or result["attempt_id"] != attempt["attempt_id"]
+                or binding.get("binding_sha256") != attempt.get("binding_sha256")
+                or binding_rules.canonical_digest(result["raw"]) != result["content_sha256"]):
+            _reject(422, "VIDEO_RETURN_BINDING_INVALID")
+        body = self.unified.read_result_video_bytes(result["result_id"])
+        if (not isinstance(body, bytes) or len(body) != ref.get("byte_size")
+                or video_return.digest(body) != ref.get("sha256")):
+            _reject(422, "VIDEO_RETURN_UNREADABLE")
+        return ref, body
+
     def _v1_get_result(self, handler, match):
         handler.guard()
         result = self.unified.get_result(match[1])
@@ -1407,7 +1446,7 @@ class V1API:
         query = _query_pairs(handler)
         if not query:
             return handler.send_json(200, result)
-        views = {"original", "attachments", "preview", "editable-original", "exchange"}
+        views = {"original", "attachments", "preview", "editable-original", "exchange", "returned-video"}
         if len(query) != 1 or query[0][0] != "view" or query[0][1] not in views:
             _reject(400, "RESULT_VIEW_UNKNOWN")
         view = query[0][1]
@@ -1415,7 +1454,19 @@ class V1API:
         pack_ref = attempt["pack_ref"] or {}
         has_raster = pack_ref.get("flavor") == "design_task_pack" and "returnedAsset" in result["raw"]
         native_link = "editable_original_ref" in (result.get("binding") or {})
+        if view == "returned-video":
+            ref, body = self._result_video(result, attempt)
+            return handler.send_json(200, {"result_id": result["result_id"], "video": ref,
+                                          "content_base64": base64.b64encode(body).decode("ascii")})
         if view == "attachments":
+            video_role = {}
+            if "returnedVideo" in result["raw"]:
+                try:
+                    ref, _ = self._result_video(result, attempt)
+                except RequestError as exc:
+                    video_role["returned_video"] = {"state": "UNREADABLE", "reason": exc.code}
+                else:
+                    video_role["returned_video"] = {"state": "AVAILABLE", "video": ref}
             preview = {"state": "NOT_REGISTERED"}
             editable = {"state": "NOT_REGISTERED"}
             if native_link:
@@ -1440,7 +1491,7 @@ class V1API:
                 "result_id": result["result_id"],
                 "roles": {"preview": preview,
                           "editable_original": editable,
-                          "exchange": {"state": "NOT_REGISTERED"}},
+                          "exchange": {"state": "NOT_REGISTERED"}, **video_role},
             })
         if view == "editable-original":
             if not native_link:
@@ -1463,8 +1514,11 @@ class V1API:
             _reject(404, "RESULT_NOT_FOUND")
         value = handler.body(fields={"axis"},
                              optional={"professional_verdict", "verifier_ref", "approval_ref",
-                                       "statement"},
+                                       "statement", "video_range"},
                              limit=16384)
+        if "video_range" in value and (value["axis"] != "professional" or
+                                       value.get("professional_verdict") != "REQUEST_CHANGES"):
+            _reject(422, "VIDEO_REVIEW_RANGE_REQUIRES_REVISION")
         axis = _require(value, "axis", "AXIS_REQUIRED")
         attempt = self.unified.get_attempt(result["attempt_id"])
         task = self.unified.get_task(result["task_id"])
@@ -1507,8 +1561,16 @@ class V1API:
             statement = value.get("statement")
             if not isinstance(statement, str) or not 0 < len(statement.strip()) <= 2000:
                 _reject(400, "REVISION_REASON_REQUIRED")
+            locator = None
+            if "video_range" in value:
+                ref, _ = self._result_video(result, attempt)
+                try:
+                    locator = video_return.time_range(value["video_range"], ref)
+                except video_return.VideoReturnError as exc:
+                    _reject(exc.status, exc.code)
             try:
-                review = self.unified.request_current_result_revision(result=result, detail=statement.strip())
+                review = self.unified.request_current_result_revision(result=result, detail=statement.strip(),
+                                                                      video_range=locator)
             except StoreError as exc:
                 _reject(409, str(exc).split(" ")[0])
             return handler.send_json(201, {**review, "task_lifecycle_after": task["lifecycle"]})
@@ -1535,6 +1597,8 @@ class V1API:
             return
         if "editable_original_ref" in (result.get("binding") or {}):
             self._result_native_original(result, attempt)
+        if "returnedVideo" in result["raw"]:
+            self._result_video(result, attempt)
         try:
             approval = self.approvals.resolve(str(approval_ref), result_id=result["result_id"],
                                               subject_fingerprint=result["content_sha256"])
@@ -1681,7 +1745,16 @@ class V1API:
         profiles_state = self._verify_target_profiles(pack_ref.get("target_bindings") or [])
         checks["target_profiles_reread"] = profiles_state
         evidence = ["design-plan-readback:" + str(plan_id) + ":r" + str(pinned_revision)]
-        if "returnedAsset" in result["raw"] or task["acceptance"].get("returned_asset_required"):
+        if "returnedVideo" in result["raw"]:
+            try:
+                ref, _ = self._result_video(result, attempt)
+            except RequestError as exc:
+                checks["returned_video_bytes_verified"] = False
+                return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
+            checks["returned_video_bytes_verified"] = True
+            checks["returned_video_container_inspection"] = ref["inspection"]
+            evidence.append(ref["sha256"])
+        elif "returnedAsset" in result["raw"] or task["acceptance"].get("returned_asset_required"):
             try:
                 self._read_returned_asset(result["raw"], pack_ref)
             except RequestError as exc:

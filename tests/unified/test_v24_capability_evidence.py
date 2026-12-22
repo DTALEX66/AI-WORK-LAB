@@ -285,7 +285,8 @@ def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(t
 
     证明：RIR 的合同读取入口和通用资源入口都指向公开合同，所以
     "发布合同 == 产品用的那份"不是一句话；产品按 `design_lab.reconstruction` 这个名字导入它，
-    而实现只有一份（`contracts.__file__` 落在 packages/capabilities/reconstruction 下）；
+    而实现只有一份（源码态 `contracts.__file__` 落在 packages/capabilities/reconstruction 下，
+    安装态落在 design_lab/reconstruction 下，两处字节相同）；
     安装态下不给出项目根就直接被拒（不允许把 raster 路径按导入猜测的根解析）；
     `validate_rir({}, project_root=...)` 报出的正是 schema 自己声明的第一个必填字段名
     （错误信息来自合同，不是测试编的）；`NaN` 在进入任何字段检查之前就被拒（非有限数不是合法 JSON，
@@ -299,11 +300,16 @@ def test_rir_contract_is_one_document_in_three_places_and_refuses_what_it_must(t
     from design_lab.reconstruction import contracts
     from design_lab.runtime.state_resources import repo_resource
 
-    # the product imports it as `design_lab.reconstruction`; the file itself lives in
-    # packages/capabilities/reconstruction (the package path is aliased, not duplicated),
-    # so there is one implementation and not a second authority
-    assert Path(contracts.__file__).as_posix().endswith(
-        "packages/capabilities/reconstruction/contracts.py"), contracts.__file__
+    # the product imports it as `design_lab.reconstruction`. In the source checkout that name
+    # is bridged onto packages/capabilities/reconstruction (the bridge extends __path__), and
+    # a wheel ships the very same modules as design_lab/reconstruction/*. One implementation,
+    # two layouts -- so the file the product imported is compared with the canonical source
+    # bytes instead of with a hardcoded directory name: "there is one implementation and not
+    # a second authority" is then checked in the checkout AND in an installed wheel.
+    canonical = (TARGET_ROOT / "packages/capabilities/reconstruction/contracts.py").resolve()
+    imported = Path(contracts.__file__).resolve()
+    assert imported == canonical or imported.read_bytes() == canonical.read_bytes(), (
+        imported, canonical)
 
     public = (TARGET_ROOT / RIR_CONTRACT).resolve()
     resources = (contracts.schema_resource(public.name), repo_resource(f"schemas/reconstruction/{public.name}"))

@@ -220,6 +220,7 @@ CHECK_CLASS_OF = {
     "capability-library-assets": "installed-behavior",
     "host-adapter-bridge-assets": "installed-behavior",
     "legacy-regression": "installed-behavior",
+    "installed-unified-product-regression": "installed-behavior",
     "regression-path-loading-test": "installed-behavior",
     "source-citation-provenance": "source-audit",
     "source-audit-in-clean-checkout": "source-audit",
@@ -255,34 +256,42 @@ def classify(checks: list[dict]) -> dict:
     return grouped
 
 
+def _audit_git(args: list[str], *, cwd: Path, timeout: int = 60) -> str:
+    completed = subprocess.run(
+        ["git", *args], cwd=str(cwd), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout,
+    )
+    if completed.returncode != 0:
+        raise OSError("git %s failed: %s" % (args[0], completed.stderr[-400:]))
+    return completed.stdout.strip()
+
+
 def clone_for_audit(workdir: Path) -> Path:
-    """A complete independent checkout of the SAME SHA, for the repository's own audit.
+    """Copy the exact committed SHA to an independent Git object store/index.
 
-    The clone is made from this checkout's HEAD, so the audit reads the commit
-    under test rather than whatever the working tree happens to hold. It is
-    made with --no-hardlinks (a hardlinked clone shares objects with the
-    original, and the guard this runs reads git objects) and into a short root,
-    because Windows MAX_PATH bites a nested temporary path.
-
-    The clone lives inside ``workdir``, which the report already declares as
-    the only place this run writes.
+    A local bundle avoids the clone transport that can require a blocked MSYS
+    subprocess on Windows. It includes committed objects, not working-tree
+    edits; no hard links, alternates, or remote server are used.
     """
     root = workdir / "audit-clone"
-    completed = subprocess.run(
-        ["git", "clone", "--quiet", "--no-hardlinks", "--no-shared",
-         str(SOURCE_ROOT), str(root)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800)
-    if completed.returncode != 0:
-        raise OSError("git clone failed: %s" % completed.stderr[-400:])
+    bundle = workdir / "audit-source.bundle"
+    expected = clone_for_audit_sha(SOURCE_ROOT)
+    _audit_git(["bundle", "create", str(bundle), "HEAD"], cwd=SOURCE_ROOT, timeout=1800)
+    _audit_git(["clone", "--quiet", "--no-checkout", str(bundle), str(root)],
+               cwd=workdir, timeout=1800)
+    _audit_git(["checkout", "--quiet", "--detach", expected], cwd=root)
+    if clone_for_audit_sha(root) != expected or _audit_git(
+            ["status", "--porcelain", "--untracked-files=all"], cwd=root):
+        raise OSError("independent source audit checkout does not match its frozen HEAD")
     return root
 
 
 def clone_for_audit_sha(root: Path) -> str:
-    """The SHA the audit clone actually checked out."""
-    completed = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(root),
-                               capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=60)
-    return completed.stdout.strip()
+    """Fail closed on missing or malformed identity rather than trusting stdout."""
+    sha = _audit_git(["rev-parse", "--verify", "HEAD"], cwd=root)
+    if len(sha) not in (40, 64) or any(ch not in "0123456789abcdef" for ch in sha):
+        raise OSError("invalid independent source audit commit identity")
+    return sha
 
 
 def tail(text: str, limit: int = 1500) -> str:
@@ -730,8 +739,44 @@ def sweep(port: int, token: str, workspace: Path) -> dict:
     return {"reads": reads, "writes": writes, "readback": readback}
 
 
+INSTALLED_UNIFIED_PRODUCT_TARGETS = (
+    "tests/unified/test_v03_work_loop.py",
+    "tests/unified/test_resource_process_restart.py",
+    "tests/unified/test_v17_process_restart.py",
+    "tests/unified/test_terminal_result_revision_store.py",
+)
+
+# Import the production packages and check their paths in the same interpreter
+# that runs pytest. The staged test code does not count as installed code.
+INSTALLED_PYTEST = """
+import importlib
+import sys
+from pathlib import Path
+
+install = Path(sys.argv.pop(1)).resolve()
+for name in ("backend.app", "backend.core.unified_store", "design_lab", "domains.work"):
+    path = Path(importlib.import_module(name).__file__).resolve()
+    if not path.is_relative_to(install):
+        raise SystemExit("UNEXPECTED_PYTEST_IMPORT_ORIGIN " + name + " " + str(path))
+print("AIWORK_PYTEST_ORIGIN_OK", flush=True)
+import pytest
+raise SystemExit(pytest.main(sys.argv[1:]))
+"""
+
+
+def run_installed_product_regression(python: Path, staging: Path, isolated: Path,
+                                     cmd_tail: list[str]) -> dict:
+    result = run_regression(
+        python, staging, child_env([str(isolated)]), cmd_tail,
+        list(INSTALLED_UNIFIED_PRODUCT_TARGETS), installed_root=isolated,
+    )
+    result["scope"] = "installed-unified-product"
+    result["selected_product_tests"] = list(INSTALLED_UNIFIED_PRODUCT_TARGETS)
+    return result
+
+
 def run_regression(python: Path, staging: Path, env: dict, cmd_tail: list[str],
-                   targets: list[str]) -> dict:
+                   targets: list[str], *, installed_root: Path | None = None) -> dict:
     """Copy the committed tests into a scratch root and run pytest there.
 
     backend/ and domains/ are deliberately NOT copied: tests/conftest.py puts its
@@ -771,7 +816,7 @@ def run_regression(python: Path, staging: Path, env: dict, cmd_tail: list[str],
     # both modes and the comparison would be meaningless.
     (staging / ".project-local" / "task-runtime").mkdir(parents=True)
     (staging / ".project-local" / "task-artifacts").mkdir(parents=True)
-    result = run_pytest(python, staging, env, cmd_tail, targets)
+    result = run_pytest(python, staging, env, cmd_tail, targets, installed_root=installed_root)
     result["scope"] = "staged-tests"
     result["source_fixture_sha256"] = (
         sha256_file(staging / fixture) if (staging / fixture).is_file() else None)
@@ -780,7 +825,7 @@ def run_regression(python: Path, staging: Path, env: dict, cmd_tail: list[str],
 
 
 def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
-               targets: list[str]) -> dict:
+               targets: list[str], *, installed_root: Path | None = None) -> dict:
     """Run pytest with a basetemp this run owns.
 
     Without one, pytest uses the shared
@@ -801,12 +846,46 @@ def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
     run into a teardown error -- the same shape as the shared-directory
     failure, one level further out. The scratch tree this verification owns
     stays where it is; only pytest's own scratch moves.
+
+    Three settings keep one run's scratch out of another run's way, and all
+    three are needed -- the historical red row was a collection error, not a
+    test failure:
+
+    * ``TMPDIR``/``TEMP``/``TMP`` point at a directory this run owns. The
+      backend's capability probe (``backend/core/qualifications.py``) creates
+      a ``TemporaryDirectory(prefix="aiwl-probe-")`` in the temporary root and
+      deletes it again; two runs that share one temporary root therefore
+      watch each other's directories appear and vanish.
+    * ``--basetemp`` sits inside that private directory, so pytest's own
+      scratch is not the shared ``pytest-of-<user>`` tree either.
+    * ``--confcutdir`` is the scratch root. Without it pytest 9 walks the
+      *parents* of the collected path all the way to the drive root
+      (``_pytest/main.py``: the argument's parents are added to the collected
+      path list, and ``Config._confcutdir`` is ``None`` unless the option is
+      given), so the collection tree escaped this run's scratch into the
+      shared temporary root and every directory there became a collected
+      node. The Windows branch of the match test then calls
+      ``samefile_nofollow(node.path, matchparts[0])`` (``_pytest/pathlib.py``),
+      which ``lstat()``s that node: a sibling ``aiwl-probe-*`` directory that
+      a concurrent session deleted in the meantime raised
+      ``FileNotFoundError: [WinError 2]`` and the whole run died with
+      "1 error during collection" before a single test was executed.
+      Measured on this machine: the same staged legacy tree collects and
+      passes with these three settings, and dies during collection with
+      ``FileNotFoundError: [WinError 2] ... aiwl-probe-*`` without them.
     """
-    basetemp = Path(tempfile.gettempdir()) / (
-        "awl-basetemp-" + uuid.uuid4().hex[:12])
+    temp_root = Path(tempfile.gettempdir()) / ("awl-tmp-" + uuid.uuid4().hex[:12])
+    temp_root.mkdir(parents=True, exist_ok=True)
+    basetemp = temp_root / "basetemp"
     basetemp.mkdir(parents=True, exist_ok=True)
-    cmd = [str(python), "-B", "-m", "pytest", *cmd_tail,
-           "--basetemp", str(basetemp), "--rootdir", str(root), *targets]
+    env = dict(env)
+    for variable in ("TMPDIR", "TEMP", "TMP"):
+        env[variable] = str(temp_root)
+    invocation = (["-c", INSTALLED_PYTEST, str(installed_root)]
+                  if installed_root is not None else ["-m", "pytest"])
+    cmd = [str(python), "-B", *invocation, *cmd_tail,
+           "--basetemp", str(basetemp), "--rootdir", str(root),
+           "--confcutdir", str(root), *targets]
     finished = subprocess.run(cmd, cwd=str(root), env=env, text=True,
                               encoding="utf-8", errors="replace", timeout=2400,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -819,7 +898,9 @@ def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
                                                   "no tests ran"))),
                    "no summary line")
     return {"command": cmd, "cwd": str(root), "exit_code": finished.returncode,
-            "basetemp": str(basetemp),
+            "basetemp": str(basetemp), "temp_root": str(temp_root),
+            "confcutdir": str(root),
+            "temp_env": {key: env[key] for key in ("TMPDIR", "TEMP", "TMP")},
             "summary_line": summary, "failed": failed, "failed_count": len(failed),
             "stdout_tail": tail(finished.stdout, 4000), "stderr_tail": tail(finished.stderr,
                                                                             2000)}
@@ -1302,8 +1383,19 @@ def main(argv: list[str] | None = None) -> int:
         record("legacy-regression", "BLOCKED",
                summary="skipped by --skip-regression; not evidence of anything",
                evidence={"command": "not run"}, required=False)
+        record("installed-unified-product-regression", "BLOCKED",
+               summary="skipped by --skip-regression; no installed product test evidence",
+               evidence={"command": "not run"}, required=False)
     else:
         cmd_tail = ["-q", "-p", "no:cacheprovider", "--tb=short", "-rfE"]
+        product = run_installed_product_regression(
+            python, workdir / "unified-product-installed", isolated, cmd_tail)
+        record("installed-unified-product-regression",
+               "PASS" if product["exit_code"] == 0 else "FAIL",
+               summary=("Required installed product subset: work loop, return/recovery, "
+                        "resource and process restart. " + product["summary_line"]),
+               evidence={"run": product, "mode": "staged test code / wheel product imports",
+                         "product_import_root": str(isolated)}, required=True)
         legacy_installed = run_regression(python, workdir / "legacy-installed", iso_env,
                                           cmd_tail, ["tests/legacy"])
         legacy_baseline = run_regression(python, workdir / "legacy-baseline-source",
@@ -1316,6 +1408,9 @@ def main(argv: list[str] | None = None) -> int:
                           and legacy_installed["exit_code"] == 0
                           and legacy_baseline["failed_count"] == 0
                           and legacy_baseline["exit_code"] == 0)
+        # This is a mixed suite with checkout-only assertions; do not
+        # interpret either result as installed product evidence.
+        report["staged_diagnostics"] = {"installed": installed, "source_baseline": baseline}
         new_failures = sorted(set(installed["failed"]) - set(baseline["failed"]))
         record("legacy-regression", "PASS" if absolute_clean else "FAIL",
                summary=("%d legacy failure(s)/error(s) against the install and %d against the "
@@ -1380,14 +1475,15 @@ def main(argv: list[str] | None = None) -> int:
         #     directory it happens to sit in proves less than running it
         #     against a checkout that was made from the commit.
         #
-        # The clone is made with --no-hardlinks into a short root (Windows
-        # MAX_PATH bites otherwise) and is removed when the run ends.
+        # The bundle and independent checkout are kept in the declared scratch
+        # directory as source-only audit evidence.
         audit_clone = None
         clone_error = None
         try:
             audit_clone = clone_for_audit(workdir)
             clone_sha = clone_for_audit_sha(audit_clone)
         except (OSError, subprocess.SubprocessError) as exc:
+            audit_clone = None
             clone_error = "%s: %s" % (type(exc).__name__, exc)
         if audit_clone is None:
             record("source-audit-in-clean-checkout", "BLOCKED",
@@ -1397,7 +1493,7 @@ def main(argv: list[str] | None = None) -> int:
                    evidence={"clone_error": clone_error,
                              "note": "the citation guard below was still run against this "
                                      "working tree, and its result is reported as such"},
-                   required=False)
+                   required=True)
             source_provenance = run_pytest(
                 python, SOURCE_ROOT, base_env, cmd_tail,
                 ["tests/unified/test_v32_population_measurements.py"])

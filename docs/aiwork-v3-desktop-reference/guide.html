@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>AIWORK · 现场演示与入口对照</title><link rel="icon" href="assets/mark.svg">
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:85px}body{margin:0;background:#17181b;color:#eeeef0;font:15px/1.75 "Segoe UI","Microsoft YaHei",sans-serif;min-width:1100px}nav{display:flex;align-items:center;gap:29px;position:sticky;top:0;z-index:2;background:#1d1e22;border-bottom:1px solid #393a42;padding:14px 5vw}nav img{width:32px}nav b{font:800 20px Arial;margin:0 auto 0 -20px}a{color:#f3b091;text-underline-offset:4px}nav a{color:#d1d2d9;text-decoration:none}a:hover{color:#ff8054}.button{border-radius:6px;color:#201a16;background:#ff8054;padding:6px 19px;font-weight:700}.button:hover{background:#ffa377;color:black}main{max-width:1350px;margin:auto;padding:44px 5vw}h1{font-size:36px;line-height:1.28;margin:10px 0 18px}h2{font-size:23px;margin:38px 0 16px}h3{font-size:19px;margin:4px 0 10px}p,li,td{color:#c4c6cf}b,h3{color:white}.intro,article{display:grid;grid-template-columns:1fr 1fr;gap:46px;align-items:center;border-bottom:1px solid #3a3b41;padding:25px 0}article{grid-template-columns:1.25fr 1fr}img{width:100%;display:block}.shot{border:1px solid #44454a;border-radius:7px;overflow:hidden}.shot:hover{border-color:#ff8054}ol{padding-left:19px}li{margin-bottom:10px}li::marker,em{color:#ff895b}em{font-style:normal;font-weight:600;font-size:13px;letter-spacing:1px}table{border-collapse:collapse;text-align:left;font-size:14px;width:100%}th{background:#28292e;position:sticky;top:67px}td,th{border-bottom:1px solid #37383e;vertical-align:top;padding:15px 13px}td:first-child{width:18%}td:nth-child(2){width:24%}td:nth-child(3){color:#86d9c2;width:24%}small{display:block;color:#a9abb6;font-size:12px;margin:6px 0}tr:hover{background:#222328}input{font:inherit;background:#222327;border:1px solid #41424b;border-radius:5px;color:white;padding:7px 12px;width:390px;margin-bottom:18px}.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.gallery a{font-size:13px;color:#c4c6cf;background:#222328;text-decoration:none;border:1px solid #38393f;padding:8px}.gallery img{aspect-ratio:1.65;object-fit:contain;background:#111;margin-bottom:5px}.gallery a:hover{border-color:#ff8054}code{font-family:Consolas;color:#d8d9e1}
+</style></head>
+<body><nav><img alt="" src="assets/mark.svg"><b>AIWORK</b><a href="review.html">直接审片</a><a href="#demo">演示路径</a><a href="#gallery">实测截图</a><a href="#limits">演示边界</a><a href="#map">旧能力 → 新入口</a><a class="button" href="index.html">打开工作台 ↗</a></nav>
+<main><section class="intro"><div><em>WINDOWS　 /　 离线前端原型</em><h1>潮汐回声 · 海洋艺术展</h1>
+<p>将压缩包完整解压，用 Windows 桌面 Chrome 双击 <a href="index.html">index.html</a>。无需安装、登录或启动服务。按 F11 切换浏览器全屏。</p>
+<p>第一次打开进入示例画布，也可<a href="index.html#start">直接从空白项目开工</a>。以后用同一浏览器和同一路径打开，会继续上次的工作。演示菜单可重置样例，重置会清除本原型的已有输入。</p>
+</div><a class="shot" href="output/playwright/01-desktop.png"><img src="output/playwright/01-desktop.png" alt="成果画布"></a></section>
+<h2 id="demo">三条现场演示路径</h2>
+<article><div><em>A　/　从灵感到返工</em><h3>只退回海报 V2</h3><ol>
+<li>点左侧「项目」→「空白项目」。将下方展厅小图拖入输入区，或写一句想法，按 Ctrl + Enter。也可粘贴链接。</li>
+<li>打开「潮汐回声」。单击主海报，在下方点「对比版本」，看两版标题和排期。点右边 V2，再点「退回 V2」，填写意见并确认。</li>
+<li>点左侧「交付」。导视和空间图仍已通过，进度应为 2 / 4。导视的原件有变化，空间工程缺件，整套仍待复核。</li></ol></div>
+<a class="shot" href="output/playwright/03-compare.png"><img src="output/playwright/03-compare.png" alt="海报并排"></a></article>
+<article><div><em>B　/　不中断看稿</em><h3>在海报旁处理视频权限</h3><ol>
+<li>在主海报行选择「对比」。右侧「待处理」→「视频权限请求」→「查看授权范围」。如已处理，可先重置演示再对比。</li>
+<li>确认单个代理文件、时限和禁止项，点「模拟允许执行一次」。两张海报原位保留。切到「执行」核对「已授权 · 未执行」。</li>
+<li>回到「待处理」，在「最近交件」点宣传片 V2。点 00:09 批注，播放后可在新时间点添加批注。记录技术检查通过，稿件仍待审。点「返回对比」回到海报。</li></ol></div>
+<a class="shot" href="output/playwright/13-full-compare.png"><img src="output/playwright/13-full-compare.png" alt="侧栏查看权限"></a></article>
+<article><div><em>C　/　跨项目复用</em><h3>只带走导视方法</h3><ol>
+<li>回画布，双击已通过的导视展板 →「保存候选」。检查通用方法、待替换项，确认保存，选「林间来信 · 纸艺展」。</li>
+<li>在资源库选「复用到本项目」，填写纸艺展目标。展开「品牌、资料与知识」，选森屿造物活动版、纸艺展补充规范，勾选 AAOS，选择纸材与照明规范。交接对象选设计师。</li>
+<li>默认未接入。可先试「授权有效（模拟）」查看编号，再返回修改，改为「已撤权」。再次预览，确认已排除知识条目，未带入澜岸美术馆或海洋展资料。点「固定当前版本」，在「历史」回看。</li></ol></div>
+<a class="shot" href="output/playwright/09-preview.png"><img src="output/playwright/09-preview.png" alt="失效引用降级"></a></article>
+<article><div><em>D　/　视频审片与返工</em><h3><a href="review.html">直接打开宣传片 V2</a></h3><ol>
+<li>画布上的宣传片支持悬停扫片。点顶部「视频审片」，在右侧批注里点 00:14:00，检查选区和时间轴上的入点、出点。时间码依次表示分、秒、帧。</li>
+<li>空格播放或暂停，左右键逐帧。用 I 和 O 设区间，支持循环。按 R 在画面拖框并记录选区，或按 C 写批注。用区间旁的 × 清除选段。</li>
+<li>进入「上版复核」点 V1 意见，选择并排或划线。拖动分界线看开场区别。两版对齐同一时间码，剪辑重排后的镜头由人核对。</li>
+<li>把镜头或意见标为待修改，点「整理返工单」。勾选要发给剪辑师的意见，检查时间码和参考帧，固定后从历史回查。固定指令、退回稿件和技术检查分别操作。</li>
+<li>「制作与交付」分开查看分镜、素材、代理、工程、横竖版和母版要求。演示视频和音频可在本页临时预览，刷新后仅保留文件名。工程只登记名称。</li></ol></div>
+<a class="shot" href="output/playwright/17-markup.png"><img src="output/playwright/17-markup.png" alt="按时间码和画面区域审片"></a></article>
+<h2>继续探索</h2><p><b>画布</b>　拖动空白处平移，滚轮缩放，拖动成果摆放。Shift 多选后编组，右上角适应全部。点图钉取消固定，进预览时自动收起。右上角「待办」可重新打开。Esc 关闭浮层或返回，Tab 移动焦点。</p>
+<p><b>治理</b>　从项目列表打开「文档归档与巡检」。按状态筛选或搜索工具，展开执行详情的时间线。进入「策略评估」比较两套指令，记录变更依据后可模拟试用和回退。权限、预算和旧交接单均保留。</p>
+<p><b>审稿</b>　从成果预览的「对象详情」发起正式送审。批准这版稿只写入该版模拟结论。可从「交件与执行」追溯批次，也可从「维护」准备补件交接。</p>
+<h2 id="gallery">实测截图</h2>
+<p>Windows 桌面 Chrome，普通窗口 1440 × 960，内容区 1426 × 866。全屏内容区 2048 × 1152，显示缩放 125%，截图 2560 × 1440。点图查看原尺寸。<a href="output/playwright/checks.json">普通窗口检查记录</a>　<a href="output/playwright/full-paths.json">全屏三条路径记录</a>　<a href="output/playwright/video.json">审片记录</a></p>
+<div class="gallery" id="shots"></div>
+<h2 id="limits">演示边界</h2>
+<p><b>浏览器内实际可用</b>　状态保存、拖放、分组、双版预览、静音样片播放、时间点批注、筛选、指令快照与跨项目候选。缩略图和文本仅存本浏览器的本地存储。更换浏览器、路径、清空存储或使用隐私窗口可能丢失记录。只用虚构输入。</p>
+<p><b>全部为样例</b>　交件方、源工程、宿主、检查结果、授权、成本、评估、签收与引用均为模拟。演示使用原创合成图片、排版与两段 30 秒静音剪辑。候选按预设方法提炼，不进行模型分析。项目间分开保存样例，未建立安全隔离。</p>
+<p><b>未来接入</b>　真实文件身份和变更检测、依赖核查、宿主回执、Agent 控制与预算、AAOS 授权、服务端历史、真人签字和交付均需独立接入及验收。本轮没有后端、真实文件库、数据库迁移或对外派发。</p>
+<h2 id="map">旧能力 → 新入口</h2><p>对照30 个能力族、56 个历史入口和 28 个正式视图。沿用 V2 的归类，复核当前能力、入口登记与正式路由。表中列出可到达的演示位置和保留边界，正式实现状态仍以项目登记为准。</p>
+<input id="filter" type="search" aria-label="筛选入口" placeholder="搜索原名称、新入口或能力 ID"><table><thead><tr><th>能力族</th><th>旧入口与正式视图</th><th>新入口</th><th>演示范围与待接入项</th></tr></thead><tbody><tr><td><b>统一桌面、界面与 HUD</b><small>desktop</small></td><td>work / 工作、design / 工作台、design / 仪表盘、design / 界面状态、design / 组件规范<small>正式视图　总览、工作台、界面状态、组件规范</small></td><td>项目 → 空白项目 / 创意制作 → 成果画布</td><td>桌面窗口和全屏。界面状态、组件直接体现在流程中，不提供 HUD 或组件展台。</td></tr>
+<tr><td><b>项目与工作单元</b><small>project</small></td><td>work / 项目、work / 项目详情、design / 项目、design / 团队协作<small>正式视图　项目、团队协作</small></td><td>项目 → 选择、新建、续接</td><td>按项目保存本地演示位置。团队协作仍在范围外，没有真实身份或访问隔离。</td></tr>
+<tr><td><b>会话与上下文接续</b><small>session</small></td><td>work / 记忆、design / 制作记录与待继续<small>正式视图　制作记录与待继续</small></td><td>项目切换 / 历史 → 固定的指令</td><td>重开保留视图、版本、板面、视频位置和草稿。弹窗与临时输入不续接。</td></tr>
+<tr><td><b>需求、创意方向与方案</b><small>design-plan</small></td><td>design / 设计辅助、design / 输入与目标、design / 分析与方案<small>正式视图　设计辅助、输入与目标、分析与方案</small></td><td>灵感 → 用于指令 → 追加项目要求</td><td>自由录入与人工整理，未分析真实需求或生成方案。</td></tr>
+<tr><td><b>设计输入、文件与产物</b><small>design-assets</small></td><td>design / 品牌系统<small>正式视图　品牌系统</small></td><td>创意制作 → 画布 / 列表 → 对象详情，资源库 → 品牌包</td><td>预览、工程与依赖分列。可临时预览选入的影音。路径变化和缺件均为样例，未读源工程。</td></tr>
+<tr><td><b>设计质量、Jury 与专业预检</b><small>design-quality</small></td><td>design / 预检 / QA<small>正式视图　预检 / QA</small></td><td>单件预览 → 技术检查 / 批准这版稿 / 退回，视频审片 → 批注、镜头与上版复核</td><td>技术检查与审稿分别记录。没有印前检测、专业签字或真实验收。</td></tr>
+<tr><td><b>任务、工作流与交接</b><small>task</small></td><td>work / 任务包、work / 工作流、work / 编辑器、design / 目标生成包<small>正式视图　任务交接、目标生成包</small></td><td>组装本轮指令 → 预览 → 固定，历史 → 交接单</td><td>可改草稿和回看快照。没有任务导出、派发或通用流程编辑器。</td></tr>
+<tr><td><b>证据、回执与验收</b><small>evidence</small></td><td>work / 交付、work / 可信、work / 审计追踪、work / 证据区间、design / 交付中心、design / 证据系统<small>正式视图　交付中心、证据系统</small></td><td>历史 → 交件记录，对象详情 → 交件与执行，视频审片 → 整理返工单 / 制作与交付</td><td>仅追溯演示批次、意见与预览。没有真实文件校验或打包交付。</td></tr>
+<tr><td><b>外部 Agent 与执行器</b><small>execution</small></td><td>work / 智能体、work / 执行、work / 执行详情<small>正式视图　执行记录</small></td><td>Agent 治理 → 工作队列 → 执行详情</td><td>演示运行、观察、失联、失败与交件。无宿主启停或真实 Agent。</td></tr>
+<tr><td><b>授权与权限</b><small>permissions</small></td><td>work / 审批中心</td><td>待处理 → 视频权限请求 → 查看授权范围</td><td>模拟一次性允许或拒绝，只改变审核记录。没有授权令牌或执行。</td></tr>
+<tr><td><b>采集与运行监测</b><small>telemetry</small></td><td>work / 监控、work / 观察者<small>正式视图　当前工作</small></td><td>工作队列 → 最近观测 / 时间线与证据</td><td>样例快照，无系统采集、心跳或私有会话读取。</td></tr>
+<tr><td><b>用量、成本与资源</b><small>usage</small></td><td>work / 用量缓存</td><td>执行详情 → 累计成本，工作队列 → 超出预算</td><td>演示金额和限制，不计费，不接真实缓存。</td></tr>
+<tr><td><b>受管配置、规则与技能</b><small>configuration</small></td><td>work / 规则适配、work / 隐私与采集、work / 设置、work / 规则策略、design / 系统设置<small>正式视图　系统设置</small></td><td>Agent 治理 → 工作流与规则 / 策略评估，维护 → 采集与隐私</td><td>可变更下一轮演示策略。没有改系统配置、预算或权限。</td></tr>
+<tr><td><b>问题汇总与修复核验</b><small>issues</small></td><td>—</td><td>工作队列 → 失败 → 查看缺件与维护</td><td>展示问题与处理建议，未执行修复。</td></tr>
+<tr><td><b>维护方案与适用性</b><small>solutions</small></td><td>—</td><td>维护 → 准备维护交接</td><td>生成可编辑草稿，真实适用性、复测和恢复待宿主支持。</td></tr>
+<tr><td><b>软件、路径与环境</b><small>software</small></td><td>work / 软件环境、work / 软件、work / 试用方案、work / 试用失败、work / 试用读回</td><td>Agent 治理 → 工具与能力，维护 → 宿主与插件</td><td>示例环境与限制，未扫描路径、安装、试用或读回。</td></tr>
+<tr><td><b>外部软件与能力情报</b><small>radar</small></td><td>work / 能力资产、design / 能力目录<small>正式视图　能力目录</small></td><td>资源库 / 工具与能力</td><td>仅本地演示清单，无联网发现、订阅或资格探测。</td></tr>
+<tr><td><b>设计软件与生成管线</b><small>design-tools</small></td><td>work / 工具、work / 集成/MCP、design / 创作工具、design / 自动化连接器<small>正式视图　创作工具、自动化连接器</small></td><td>对象详情 → 外部宿主，工具与能力 → 技能与插件</td><td>只描述制作来源、适用工具与范围，无 MCP 或自动化连接。</td></tr>
+<tr><td><b>软件×模型×入口档案</b><small>design-target</small></td><td>work / 模型、design / 模型选择、design / 目标组合<small>正式视图　模型选择、目标组合</small></td><td>指令 → 交接对象，治理 → 工具与能力</td><td>显示示例工具、模型与接收方，不更改模型或鉴权。</td></tr>
+<tr><td><b>专业设计领域包</b><small>design-domain</small></td><td>design / 设计领域<small>正式视图　设计领域</small></td><td>资源库 → 专家包</td><td>可追加展陈方法，没有实际专家推理。</td></tr>
+<tr><td><b>提示词生成与反推</b><small>design-prompt</small></td><td>design / 提示词工程<small>正式视图　提示词工程</small></td><td>已通过稿 → 保存提示词候选 → 复用到本项目</td><td>用预设通用方法演示提炼，不读图反推。</td></tr>
+<tr><td><b>设计知识、方法与提示词库</b><small>design-knowledge</small></td><td>design / 知识与提示词库<small>正式视图　知识与提示词库</small></td><td>资源库 → 提示词 / 项目资料</td><td>按项目筛选资料，只有通用候选跨项目。无真实文件库。</td></tr>
+<tr><td><b>知识候选与未来 AAOS 接口</b><small>candidate</small></td><td>—</td><td>指令 → 品牌、资料与知识 → AAOS AI 库</td><td>只预览模拟授权编号。失效时排除，不连接 AAOS 或复制正文。</td></tr>
+<tr><td><b>研究资料与能力源</b><small>research</small></td><td>design / 研究洞察<small>正式视图　研究洞察</small></td><td>资源库 → 项目资料 → 来源与许可</td><td>展示元数据，不检索或核验真实研究资料。</td></tr>
+<tr><td><b>视觉重构与图层拆解</b><small>design-reconstruction</small></td><td>—</td><td>对象详情 → 源工程与依赖</td><td>仅为以后交接留位置。图层拆解与重构在专业工具侧。</td></tr>
+<tr><td><b>维护清理与恢复</b><small>cleanup</small></td><td>—</td><td>维护 → 数据恢复，演示 → 重置演示</td><td>只能重置本原型的样例。无系统清理或备份恢复。</td></tr>
+<tr><td><b>公共协议与 Schema</b><small>contracts</small></td><td>—</td><td>历史 → 固定交接单</td><td>仅展示人能读的交接字段，未接协议和 Schema。</td></tr>
+<tr><td><b>自身开发与能力进化</b><small>evolution</small></td><td>—</td><td>治理 → 策略评估</td><td>只比较样例指令，未接软件自更新或能力进化。</td></tr>
+<tr><td><b>构建、测试与交付</b><small>build-test</small></td><td>—</td><td>开发验证记录</td><td>仅本原型有浏览器实测，无正式应用构建、远程 CI 或发布。</td></tr>
+<tr><td><b>未分类来源，必须人工复核</b><small>unclassified</small></td><td>—</td><td>无操作入口</td><td>保持人工复核边界，不把未归类来源写成已迁移。</td></tr></tbody></table>
+<p id="empty" hidden>没有匹配的入口。</p>
+<h2>依据与素材</h2><p>本地依据包括 <code>migration/capability-family-register.csv</code>、<code>migration/ui-entry-disposition.csv</code>、<code>apps/workbench/shell.ts</code> 与独立 V2 的审计索引。保留项目原标识和原型中的 <a href="assets/LUCIDE-LICENSE.txt">Lucide 图标及许可</a>。无新增运行依赖。</p>
+<p>交互参考了 <a href="https://pureref.com/handbook/canvas/">PureRef 画布导航</a>、<a href="https://help.frame.io/en/articles/9952618-comparison-viewer">Frame.io 双版对照</a>、<a href="https://help.frame.io/en/articles/9105251-commenting-on-your-media">时间码批注</a>与 <a href="https://kitsu.cg-wire.com/guides/review-publishing/review/">Kitsu 审稿记录</a>。只有手动访问这些外部文档时需要联网。</p>
+</main>
+<script>
+const photos={'01-desktop':'默认窗口','02-start':'空白开工','03-compare':'海报对比','04-delivery':'整套交付','05-scope':'视频权限','06-video':'时点批注','07-resource':'跨项目复用','08-assemble':'指令抽屉','08b-authorized':'模拟有效引用','09-preview':'撤权后预览','10-queue':'治理队列','11-evaluation':'策略评估','12-fullscreen':'全屏画布','13-full-compare':'全屏对比','14-full-queue':'全屏队列','16-review':'视频审片','17-markup':'画面标记','18-comment':'区间批注','19-pair':'同步并排','20-wipe':'划线对比','21-handoff':'返工指令','22-deliver':'交付规格','23-skim':'画布扫片','24-full-review':'全屏审片','25-full-wipe':'全屏划线'}
+for(const [file,label] of Object.entries(photos)){
+ const a=document.createElement('a'),im=new Image();a.href=im.src='output/playwright/'+file+'.png';im.alt=label;a.append(im,label);document.getElementById('shots').append(a)
+}
+document.querySelector('#filter').oninput=ev=>{
+ const text=ev.target.value.trim().toLowerCase()
+ for(const tr of document.querySelectorAll('tbody tr'))tr.hidden=!tr.textContent.toLowerCase().includes(text)
+ document.querySelector('#empty').hidden=!!document.querySelector('tbody tr:not([hidden])')
+}
+</script></body></html>

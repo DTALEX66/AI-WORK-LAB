@@ -5396,3 +5396,85 @@ details，将来上面加卡片就会静默展开错的那张）。真实 Chrome
 
 **未做、也不在本轮授权内**：真实宿主（Adobe）与外部模型、真人专业验收、真实私有库与凭据、
 E:/F: 盘、`main` 的快进并入、PR、Release、部署、远程 CI、`.project-local/` 内容的任何外发。
+
+### 15.144 Phase 1 正式桌面前端：白橙默认主题、首页重做与 W02–W05 修复
+
+本节只记录**实测到的**读数。没有实测的写"未实测"。本轮不动后端契约、不新增后端能力、
+不写真实数据、不调真实模型或外部 Agent。
+
+**零、范围与基线。** 独立工作树 `<repo>/.project-local/worktrees/phase1-20261222-mcode`（detached），
+基线 `472ae4bc53aed83be85c2d549f24a22490a85fac`（= 远端 `integration/aiwork-current` 当时的尖端）。
+本轮做统一视觉升级与缺陷修复：白橙为默认主色、深石墨降为可选专业审稿预设、首页首屏重做、
+W02–W05 缺陷修复、全站设计令牌统一。交接件见
+`docs/acceptance/20261222/PHASE1-DESKTOP-FRONTEND-HANDOFF.md`。
+
+**一、正式构建产物身份（本轮最终，全部回执绑定这一份）。**
+`apps/workbench/build/main.js` sha256 `58be04f7…fb6c4`（869,757 B，gzip 237.53 KB）；
+`apps/workbench/style.css` sha256 `35f04bed…ae8d3f6`。矩阵收据的两个源站、W04 回执、
+W05 浏览器回执都逐字绑定了这两个哈希——旧回执不得冒充新候选。
+
+**二、本轮实修的产品缺陷（逐条带读数）。**
+① W03 画布"标签变、画面不变"：`result-canvas.ts` 自定义 `setTransform` 的等值守卫丢弃排队帧，
+后续平移被钳位后不再产生新帧，变换从未落到 DOM。改为直接应用排队帧。聚焦探针实测 100%→110%、
+`sceneInlineTransform` = `scale(1.1) translate(-64.5px,-24.27px)`、img 高度 176→193.6 px、
+原图 naturalWidth/Height 不变（未重采样原件）。
+② W04 关闭专注评审后位置丢失：原实现只保存窗口滚动量，真正滚动的是文档，打开弹层时文档变矮
+使滚动被钳到 0。改为记录 opener 视口位置、关闭后按差值回位，回位期间临时 `overflow-anchor:none`。
+回执实测 185.6 → 185.6 完全复位。
+③ W05 视频回件被误判为"媒体非法"：本机 ffprobe 启动器路径失效，`ffprobe` 启动即失败，
+后端把"工具起不来"当成"容器不合格"返回 422。`backend/core/video_return.py` 增加启动器预检，
+起不来返回 503 `VIDEO_RETURN_PROBE_UNAVAILABLE`；探针新增 `--ffprobe` 显式指向可用二进制。
+④ 首页首屏：从"巨大标题 + 两个空白卡片"改为「从这里开始」+ 6 个真实入口 + 按需展开的需求表单；
+有历史时增加"最近在做什么"摘要，四项全部取自本机服务读回，读不到写"未读回"而不写 0。空库如实为空。
+⑤ 大面积橙色包边：整页容器被程序化聚焦时画了 2px 品牌橙描边，首启首页变成一整圈橙框。
+容器改为 1px 中性描边，可操作元素仍用品牌橙焦点环；并补 `scroll-padding-top` / `scroll-margin-top`。
+⑥ 安装门禁 19/20：pytest 退出清理吃共享临时目录（WinError 2）与临时根下的兄弟目录被误收集。
+修复限定在 pytest 临时目录与收集边界（`TMPDIR/TEMP/TMP`、`--basetemp`、`--confcutdir`），
+**不删测试、不 skip、不改断言**。
+
+**三、探针判据与产品缺陷分开记账。** 缩放断言同步读高度 → 轮询等待 rAF 落帧；
+全屏断言严格相等 → ±2 px 容差（本机 125% DPI 下 outerWidth 与 screen.width 差 1–2 px）；
+鼠标点击会触发 Chromium 自身滚动 → 改用键盘激活并以 opener 视口位置为判据；
+外观检查跨窗口沿用上一窗口主题 → 每窗口先恢复默认外观；深石墨改为"预设可选 + 可持久化 + 可恢复默认"；
+首页标题随改版更新并**新增** 6 个入口存在性断言（加强，不是放宽）。
+
+**四、验收读数（全部绑定第一条的构建）。**
+真 Chrome 路由矩阵（普通窗 + 真正全屏）**PASS 298/298，0 失败，0 缺夹具**，画布两种窗口均通过，
+协作边界两模式确认（`route-browser.json` + `fixture-run.json` status PASS、browser_exit_code 0）；
+W04 固定版本并排对照 PASS（字节核验、专注评审、同步缩放、三处注入负例、滚动复位、
+真全屏 2048×1152、0 写请求、0 页面错误）；W05 视频审稿 PASS（两版真实隔离视频 sha256
+`25a1d35e…`/`79e93544…`，technical PASS/PASS，11 项拒绝各自成立，3 次真实 CLI 起服，真全屏时码面板）；
+外观专项 APPROBE_PASS 22 项；首页取证 PASS；前端单测 `unit.mjs`/`appshell.mjs`/
+`shape-notice-coverage.mjs` 全绿；独立安装门禁 overall PASS（source-audit 3/0/0、
+installed-behavior 16/0/0、environment-health 1/0/0，legacy-regression 行对安装件 0 失败）。
+
+**五、推送前的治理读数（本轮现读）。**
+`scripts/check_project_current.py --check` → PASS rc=0；
+`build_blocker_register`/`build_deferral_register`/`build_task_acceptance_register`/`build_test_census`
+四个 `--check` 全 rc=0（census 724/724、49 文件、无删测试）；
+`tests/unified/test_repository_push_gate.py` 34 passed；`test_v32_population_measurements.py` 16 passed。
+
+**六、一条环境类红项在本轮被消除，并留下可复核的依据。**
+`test_v20_inrepo_evidence.py::test_environment_baseline_agrees_with_this_interpreter_right_now`
+要求检出内存在基线所指解释器 `.venv/Scripts/python.exe`，且版本与基线一致（3.13.14）。
+本工作树原先没有 `.venv`，该用例因此红（与"46 条缺 .venv"同类）。处置：在工作树内落地
+3.13.14 虚拟环境（`.venv/` 已被 gitignore，不入 Git），复跑 **23 passed**。
+这不是放宽断言——基线版本号仍必须与运行解释器一致，改断言才是放宽。
+
+**七、未闭合项（如实记录，不当作已完成）。**
+① 源码全量 751 项本轮**未全量重跑**；历史读数（2026-12-22 20:42:52）751 项、60 失败 6 错误，
+66 条红项已分类（46 缺 `.venv` 环境类、2 条 video-result 路由未登记、3 条 detached HEAD 锚点、
+3 条 bundle 基线未重绑、1 条 Python 版本基线、1 条安装收据产出时机、10 条其它）。
+安装门禁在安装件上另记全量基线 188 失败 / 566 通过 / 6 错误。本轮**未把任何红项改绿，也未放宽门禁**。
+② `test_two_simultaneous_revisers_cannot_both_land` 间歇失败（未类型化 `ValueError`；
+两次全量与 8 次单跑均通过），疑真实并发缺口，建议单独立项。
+③ 首页摘要的"最近交付成果"读的是交付包（bundles），不读任务内返回版本明细；
+若要首页直接列出最近固定版本，需另立一次前端读回改动。
+④ 真人专业验收、真实宿主往返、真实私有数据迁移均未做，按边界记 NOT_RUN。
+⑤ 本轮界面**尚未经 owner 的视觉与功能签字**；按约定，签字前不开始新增后端任务。
+
+**八、本批上传。** owner 2026-12-22 会话内原话「做完本轮 全部上传 做好交接」，
+按 `INTEGRATION_POLICY.md` §6 定点放行：只快进 `refs/heads/integration/aiwork-current`；
+主线、归档分支、标签、发布、远程 CI 与 `.project-local/` 内容外发均不在授权范围。
+推送用 `scripts/check_push_gate.py` 同一守卫，**不使用 `--no-verify`**；授权记录与收据留在
+`.project-local/`，不提交。推送后的远端读回记在下一节。

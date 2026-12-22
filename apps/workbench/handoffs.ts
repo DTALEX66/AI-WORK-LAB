@@ -51,10 +51,12 @@ interface ScoringPolicy {
   minimum_dimensions: Record<string, number>;
   dimensions: { id: string; title: string; weight: number }[];
 }
-interface Review { verification_id: string; axis: string; outcome: string; detail: string; evidence_refs?: string[]; checks: { revision_requested?: boolean; quality_scoring?: { score: number }; automatic_technical?: boolean; editable_original_host_validation?: string } }
+interface VideoReference { role: string; media_type: string; sha256: string; byte_size: number; duration_ms: number; width: number; height: number }
+interface VideoRange { start_ms: number; end_ms: number; sha256: string }
+interface Review { verification_id: string; axis: string; outcome: string; detail: string; evidence_refs?: string[]; checks: { revision_requested?: boolean; video_range?: VideoRange; quality_scoring?: { score: number }; automatic_technical?: boolean; editable_original_host_validation?: string } }
 interface NativeReference { id: string; sha256: string }
 interface Delivery {
-  result_id: string; attempt_id: string; content_sha256: string; raw: { summary: string; filename?: string; returnedAsset?: Pick<AssetRecord, 'id' | 'version_id' | 'sha256'>; returnedEditableOriginal?: NativeReference };
+  result_id: string; attempt_id: string; content_sha256: string; raw: { summary: string; filename?: string; returnedAsset?: Pick<AssetRecord, 'id' | 'version_id' | 'sha256'>; returnedEditableOriginal?: NativeReference; returnedVideo?: VideoReference };
   verifications: Review[]; binding?: { amends_result_id?: string };
 }
 interface TaskRow { task_id: string; project_id: string; title: string; kind: string; lifecycle: string; updated_at: string }
@@ -77,6 +79,8 @@ const pageLink = (project: string, task = '', create = false) =>
     ...(create ? { create: '1' } : {}) }).toString();
 const resultLink = (project: string, task: string, result: string) =>
   pageLink(project, task) + '&' + new URLSearchParams({ result }).toString();
+const reviewLink = (project: string, task: string, focus: string) =>
+  '#/handoffs?' + new URLSearchParams({ project, task, review: '1', focus }).toString();
 const recordLink = (project: string, record: string) =>
   '#/handoffs?' + new URLSearchParams({ project, record }).toString();
 const taskKinds: Readonly<Record<string, string>> = { work: '工作', repair: '维护', improvement: '改进' };
@@ -112,6 +116,423 @@ function handoffProgress(task: Task) {
   return { attempt, current, change, technical, finished, nextStep };
 }
 
+async function fixedResultImage(result: Delivery): Promise<string> {
+  const asset = result.raw.returnedAsset;
+  if (!asset) throw new Error('此返回版本没有登记栅格原件。');
+  const read = await api<AssetContentResponse>('/v1/results/' + encodeURIComponent(result.result_id) + '?view=preview');
+  if (read.asset.id !== asset.id || read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
+    throw new Error('读回原件与所选返回版本不符。');
+  if (!['image/jpeg', 'image/png'].includes(read.asset.media_type)) throw new Error('固定原件不是 PNG 或 JPEG。');
+  const content = Uint8Array.from(atob(read.content_base64), b => b.charCodeAt(0));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', content));
+  const digest = 'sha256:' + Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+  if (digest !== asset.sha256) throw new Error('固定原件的字节核验不符。');
+  return 'data:' + read.asset.media_type + ';base64,' + read.content_base64;
+}
+
+/**
+ * Move, don't rebuild, the existing review UI. DOM state, selected fixed
+ * versions, the video clock and unsaved inputs survive returning to the task.
+ * The browser's modal top layer makes the underlying workspace inert.
+ */
+let reviewReturn: { taskHash: string; result: string; scroll: ScrollToOptions } | null = null;
+function moveReviewBody(parent: HTMLElement, body: HTMLElement, before: HTMLElement | null = null): void {
+  // New Chromium can preserve active playback while relocating connected nodes.
+  const host = parent as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
+  if (host.moveBefore) host.moveBefore(body, before);
+  else host.insertBefore(body, before);
+}
+function openReviewStage(title: string, body: HTMLElement, opener: HTMLElement, notice?: HTMLElement): void {
+  if (!body.isConnected || body.closest('dialog')) return;
+  const scroll = { left: window.scrollX, top: window.scrollY };
+  // Opening the modal moves the review body into the top layer, so the document
+  // gets shorter and the browser clamps the window scroll. Remember where the
+  // opener sat on screen and put it back by delta, not by absolute offset.
+  const openerTop = opener.getBoundingClientRect().top;
+  // The workbench shell scrolls inside #content, not the window. Saving only the
+  // window offset lost the reader's place when the focused review closed.
+  const scrollHost = (() => {
+    let node = body.parentElement;
+    while (node && node !== document.body) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+      node = node.parentElement;
+    }
+    return null;
+  })();
+  const hostScroll = scrollHost ? { top: scrollHost.scrollTop, left: scrollHost.scrollLeft } : null;
+  const restoreScroll = (): void => {
+    const root = document.documentElement;
+    const previousAnchor = root.style.overflowAnchor;
+    root.style.overflowAnchor = 'none';
+    if (opener.isConnected) {
+      const delta = opener.getBoundingClientRect().top - openerTop;
+      if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+      else window.scrollTo(scroll);
+    } else {
+      window.scrollTo(scroll);
+    }
+    if (scrollHost && hostScroll) {
+      scrollHost.scrollTop = hostScroll.top;
+      scrollHost.scrollLeft = hostScroll.left;
+    }
+    root.style.overflowAnchor = previousAnchor;
+  };
+  const anchor = el('div', { 'aria-hidden': 'true' });
+  // Keep the original document extent while the preview is in a modal. Removing
+  // a tall video frame otherwise clamps the page scroll before close can restore it.
+  anchor.style.minHeight = body.getBoundingClientRect().height + 'px';
+  body.before(anchor);
+  const originalHash = window.location.hash;
+  const noticeAnchor = notice ? document.createComment('review-notice-return') : null;
+  if (noticeAnchor) notice?.before(noticeAnchor);
+  const leave = el('button', { type: 'button', class: 'ghost-btn' }, '退出专注评审');
+  const stage = el('div', { class: 'handoff-review-stage-content' }, ...(notice ? [notice] : []));
+  const dialog = el('dialog', { class: 'handoff-review-stage', 'aria-label': title },
+    el('header', { class: 'handoff-review-stage-header' },
+      el('div', {}, el('small', { class: 'eyebrow' }, 'AIWORK / 专注评审'), el('h2', {}, title)), leave), stage);
+  if (body.dataset.reviewResult) reviewReturn = { taskHash: originalHash, result: body.dataset.reviewResult, scroll };
+  // Keep the modal under the route node so a true route change invalidates all
+  // preview callbacks and existing per-result player cleanup still runs.
+  anchor.parentElement?.append(dialog);
+  moveReviewBody(stage, body);
+  dialog.addEventListener('close', () => {
+    const anchorWasConnected = anchor.isConnected;
+    if (anchorWasConnected && anchor.parentElement) {
+      moveReviewBody(anchor.parentElement, body, anchor);
+      anchor.remove();
+    }
+    if (notice && noticeAnchor?.isConnected) noticeAnchor.replaceWith(notice);
+    if (anchorWasConnected && reviewReturn?.taskHash === originalHash && reviewReturn?.result === body.dataset.reviewResult)
+      reviewReturn = null;
+    dialog.remove();
+    if (opener.isConnected) {
+      opener.focus({ preventScroll: true });
+      restoreScroll();
+      requestAnimationFrame(() => {
+        if (opener.isConnected && !dialog.open && window.location.hash === originalHash) restoreScroll();
+      });
+    }
+  }, { once: true });
+  leave.onclick = () => dialog.close();
+  dialog.showModal();
+}
+/** Compare persisted results of exactly one task; ordinal is presentation only. */
+function resultComparison(project: Project, task: Task): HTMLElement {
+  const entries = task.results.map((row, i) => ({ row, label: '返回版本 v' + (i + 1) }))
+    .filter(({ row }) => Boolean(row.raw.returnedAsset));
+  const select = (label: string, position: number) => {
+    const input = el('select', { 'aria-label': label }, ...entries.map(({ row, label }) =>
+      option(row.result_id, label + (row.raw.filename ? ' · ' + row.raw.filename : ''))));
+    input.value = entries[position]!.row.result_id;
+    return input;
+  };
+  const left = select('左侧固定版本', entries.length - 2);
+  const right = select('右侧固定版本', entries.length - 1);
+  const output = el('div', { class: 'handoff-compare-grid', 'aria-label': '固定版本对照记录' });
+  const status = el('p', { role: 'status' }, '选择两版并读取登记原件。');
+  const modeHint = el('p', { class: 'handoff-compare-hint', 'aria-live': 'polite' },
+    '擦拭和透明叠加需要两版原件均核验成功，且解码像素尺寸相同。');
+  const wipe = option('wipe', '擦拭');
+  const overlay = option('overlay', '透明叠加');
+  const mode = el('select', {}, option('side', '左右并排'), wipe, overlay);
+  const makeZoom = (label: string) => el('select', { 'aria-label': label },
+    ...[100, 125, 150, 200].map(n => option(String(n), n + '%')));
+  const zoom = makeZoom('同步缩放');
+  const zoomLeft = makeZoom('左版缩放');
+  const zoomRight = makeZoom('右版缩放');
+  const sync = el('input', { type: 'checkbox' });
+  sync.checked = true;
+  const syncField = el('label', { class: 'handoff-compare-sync' }, sync, '联动两侧的缩放');
+  const zoomField = field('同步缩放', zoom);
+  const leftZoomField = field('左版缩放', zoomLeft);
+  const rightZoomField = field('右版缩放', zoomRight);
+  const amount = el('input', { type: 'range', min: '0', max: '100', step: '1', value: '50' });
+  const amountLabel = el('span');
+  const amountReadout = el('output', { class: 'review-clock', 'aria-hidden': 'true' });
+  const amountField = el('label', { class: 'handoff-field handoff-compare-amount' },
+    el('span', {}, amountLabel, ' · ', amountReadout), amount);
+  const frame = el('div', { class: 'handoff-compare-frame' });
+  const canvas = el('div', { class: 'handoff-compare-align' }, frame);
+  const viewport = el('div', { class: 'handoff-compare-viewport', tabindex: '0', role: 'region',
+    'aria-label': '固定原件重合预览，放大后可滚动' }, canvas);
+  const stack = el('div', { class: 'handoff-compare-stack', hidden: '' }, viewport);
+  type Pane = { card: HTMLElement; preview: HTMLElement; download: HTMLAnchorElement; image?: HTMLImageElement };
+  let panes: Pane[] = [];
+  let canStack = false;
+  let wipePosition = '50';
+  let overlayOpacity = '50';
+  let generation = 0;
+
+  const updateAmount = () => {
+    if (mode.value === 'wipe') wipePosition = amount.value;
+    if (mode.value === 'overlay') overlayOpacity = amount.value;
+    amountReadout.value = amount.value + '%';
+    amount.setAttribute('aria-valuetext', amountReadout.value);
+    frame.style.setProperty('--review-wipe', wipePosition + '%');
+    frame.style.setProperty('--review-opacity', String(Number(overlayOpacity) / 100));
+  };
+  amount.oninput = updateAmount;
+  const updateZoom = (resetScroll = false) => {
+    const stacked = mode.value !== 'side' && canStack;
+    const linked = stacked || sync.checked;
+    zoomField.hidden = !linked;
+    leftZoomField.hidden = rightZoomField.hidden = linked;
+    syncField.hidden = stacked;
+    sync.disabled = !panes.some(pane => pane.image);
+    zoom.disabled = !linked || sync.disabled;
+    zoomLeft.disabled = linked || !panes[0]?.image;
+    zoomRight.disabled = linked || !panes[1]?.image;
+    panes.forEach(({ preview }, i) => {
+      const value = linked ? zoom.value : i === 0 ? zoomLeft.value : zoomRight.value;
+      preview.style.setProperty('--review-zoom', String(Number(value) / 100));
+      if (resetScroll) preview.scrollTo(0, 0);
+    });
+    canvas.style.setProperty('--review-zoom', String(Number(zoom.value) / 100));
+    if (resetScroll && viewport.isConnected) viewport.scrollTo(0, 0);
+  };
+  zoom.onchange = () => updateZoom(true);
+  sync.onchange = () => updateZoom(true);
+  zoomLeft.onchange = () => { updateZoom(); panes[0]?.preview.scrollTo(0, 0); };
+  zoomRight.onchange = () => { updateZoom(); panes[1]?.preview.scrollTo(0, 0); };
+  const updateMode = () => {
+    if (!canStack) mode.value = 'side';
+    const stacked = mode.value !== 'side';
+    stack.hidden = amountField.hidden = !stacked;
+    stack.dataset.mode = mode.value;
+    wipe.disabled = overlay.disabled = !canStack;
+    mode.disabled = !canStack;
+    for (const { preview, image } of panes) {
+      preview.hidden = stacked;
+      if (stacked && image) frame.append(image);
+      else if (image && image.parentElement !== preview) preview.append(image);
+    }
+    if (stacked) {
+      amountLabel.textContent = mode.value === 'wipe' ? '擦拭：左版可见比例' : '透明叠加：右版不透明度';
+      amount.value = mode.value === 'wipe' ? wipePosition : overlayOpacity;
+      updateAmount();
+    }
+    updateZoom(true);
+  };
+  mode.onchange = updateMode;
+  const clear = () => {
+    canStack = false;
+    panes = [];
+    frame.replaceChildren();
+    output.replaceChildren();
+    updateMode();
+    modeHint.textContent = '擦拭和透明叠加需要两版原件均核验成功，且解码像素尺寸相同。';
+  };
+  clear();
+  left.onchange = right.onchange = () => {
+    ++generation;
+    clear();
+    status.textContent = '选择已更改。请重新读取所选两版。';
+  };
+  const compare = el('button', { type: 'button', class: 'handoff-action', onclick: async () => {
+    const requested = ++generation;
+    clear();
+    const a = entries.find(x => x.row.result_id === left.value);
+    const b = entries.find(x => x.row.result_id === right.value);
+    if (!a || !b || a.row.result_id === b.row.result_id) {
+      status.textContent = '请选择两个不同的已登记返回版本。';
+      return;
+    }
+    status.textContent = '正在读取两版原件并逐一核对内容…';
+    panes = [a, b].map(({ row, label }, index) => {
+      const preview = el('div', { class: 'handoff-compare-media', tabindex: '0', role: 'region',
+        'aria-label': label + ' 原件预览（放大后可滚动）' }, '正在读取固定原件…');
+      const download = el('a', { download: row.raw.filename || '原件', hidden: '' }, '保存本版原件');
+      const checks = row.verifications.map(review => review.checks?.revision_requested
+        ? el('li', {}, '该版已退回', ...(review.detail ? [' · ' + review.detail] : []))
+        : el('li', {}, review.axis === 'technical' ? '技术核验 · ' : '专业验收 · ',
+          el('span', { lang: 'en' }, review.outcome)));
+      const card = el('article', { 'aria-label': label, dataset: { resultId: row.result_id } },
+        el('h4', {}, label), el('p', { class: 'handoff-compare-origin' },
+          `${index === 0 ? '左版' : '右版'} · 登记栅格原件 · ${row.raw.filename || row.raw.returnedAsset!.id}`), preview,
+        el('p', {}, row.raw.summary), checks.length ? el('ul', {}, ...checks) : el('p', {}, '该版尚无核验记录。'),
+        el('div', { class: 'actions' }, el('a', { href: resultLink(project.project_id, task.task_id, row.result_id) }, '查看该版记录'), download));
+      return { card, preview, download };
+    });
+    const pair = panes;
+    output.append(...pair.map(pane => pane.card));
+    await Promise.all([a, b].map(async ({ row, label }, index) => {
+      const pane = pair[index]!;
+      try {
+        const src = await fixedResultImage(row);
+        if (generation !== requested || !output.isConnected) return;
+        const image = el('img', { src, alt: label + ' · ' + row.raw.summary, class: 'handoff-preview' });
+        await image.decode();
+        if (generation !== requested || !output.isConnected) return;
+        if (!image.naturalWidth || !image.naturalHeight) throw new Error('无法读取本版图像的解码尺寸。');
+        pane.image = image;
+        pane.preview.replaceChildren(image);
+        pane.download.href = src;
+        pane.download.hidden = false;
+      } catch (error) {
+        if (generation !== requested || !output.isConnected) return;
+        pane.preview.textContent = '本版原件未通过读回。未替换为其他版本。' + errMsg(error);
+      }
+    }));
+    if (generation !== requested || !output.isConnected) return;
+    const first = pair[0]?.image;
+    const second = pair[1]?.image;
+    const count = pair.filter(pane => pane.image).length;
+    const identical = count === 2 && a.row.raw.returnedAsset?.sha256 === b.row.raw.returnedAsset?.sha256;
+    canStack = Boolean(first && second && first.naturalWidth === second.naturalWidth && first.naturalHeight === second.naturalHeight);
+    if (first && second) {
+      const size = (image: HTMLImageElement) => image.naturalWidth + ' × ' + image.naturalHeight;
+      modeHint.textContent = canStack
+        ? `两版解码尺寸相同：${size(first)}。擦拭和叠加为目视对照，两个版本总是同倍率。`
+        : `解码尺寸不同：左版 ${size(first)}，右版 ${size(second)}。仅可并排，不自动拉伸或配准。`;
+      if (canStack) canvas.style.setProperty('--review-stack-ratio', String(first.naturalWidth / first.naturalHeight));
+    } else {
+      modeHint.textContent = '缺少核验成功并可解码的第二份原件；擦拭和透明叠加不可用。';
+    }
+    status.textContent = '已核对 ' + count + '/2 份登记原件。' + (identical ? ' 两版的登记图像字节相同。' : '')
+      + ' 对比只读，不改变验收或授权。';
+    updateMode();
+  } }, '并排读取固定版本');
+  const body = el('div', { class: 'handoff-comparison-body' },
+    el('p', {}, '只查看同一任务中已登记的外部成果，不继承其他版本的签收或退回意见。'),
+    el('div', { class: 'handoff-compare-controls' }, field('左侧版本', left), field('右侧版本', right), compare),
+    el('div', { class: 'handoff-compare-view-tools' }, field('对照方式', mode), syncField, zoomField,
+      leftZoomField, rightZoomField, amountField), status, modeHint, stack, output,
+    el('p', { class: 'handoff-compare-hint' }, '像素差异：暂不可用。当前无法验证同一色彩空间和像素对齐，不生成差异图。'));
+  const focus = el('button', { type: 'button', class: 'ghost-btn',
+    onclick: () => openReviewStage('固定版本并排评审', body, focus) }, '进入并排专注评审');
+  return fold('对比两个返回版本', focus, body);
+}
+
+function videoTime(ms: number): string {
+  const minutes = Math.floor(ms / 60000).toString().padStart(2, '0');
+  const seconds = ((ms % 60000) / 1000).toFixed(3).padStart(6, '0');
+  return minutes + ':' + seconds;
+}
+
+const videoInspectorKey = 'aiwork:video-inspector:v1';
+let videoInspectorPreference: boolean | undefined;
+function videoInspectorCollapsed(): boolean {
+  if (videoInspectorPreference !== undefined) return videoInspectorPreference;
+  try { return globalThis.localStorage?.getItem(videoInspectorKey) === 'collapsed'; }
+  catch { return false; }
+}
+
+function videoInspectorLayout(content: HTMLElement, inspector: HTMLElement, version: string) {
+  inspector.id = 'handoff-video-inspector-' + content.dataset.reviewResult;
+  const toggle = el('button', { type: 'button', class: 'ghost-btn', 'aria-controls': inspector.id });
+  const apply = (collapsed = videoInspectorCollapsed()) => {
+    if (collapsed && inspector.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    inspector.hidden = collapsed;
+    content.dataset.inspector = collapsed ? 'collapsed' : 'expanded';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.textContent = collapsed ? '展开审片检查器' : '收起审片检查器';
+  };
+  toggle.onclick = () => {
+    const collapsed = !inspector.hidden;
+    videoInspectorPreference = collapsed;
+    try { globalThis.localStorage?.setItem(videoInspectorKey, collapsed ? 'collapsed' : 'expanded'); }
+    catch { /* This session can still change its local layout. */ }
+    apply(collapsed);
+  };
+  content.prepend(el('div', { class: 'handoff-review-toolbar' },
+    el('span', {}, '审片 · ' + version), toggle));
+  apply();
+  return apply;
+}
+
+function fixedVideoPlayer(result: Delivery, action: (label: string, callback: () => Promise<void>) => HTMLElement) {
+  const ref = result.raw.returnedVideo!;
+  const player = el('video', { controls: '', preload: 'metadata', tabindex: '0',
+    class: 'handoff-fixed-video', 'aria-label': '固定版本视频' });
+  player.hidden = true;
+  const scrub = el('input', { type: 'range', min: '0', max: String(ref.duration_ms), step: '1', value: '0',
+    'aria-label': '本版播放位置', disabled: true });
+  const clock = el('span', { class: 'review-clock' }, '00:00.000 / ' + videoTime(ref.duration_ms));
+  const timeline = el('div', { class: 'review-video-timeline', hidden: '' }, field('审片时间轴', scrub), clock);
+  const showTime = () => {
+    const ms = Math.min(ref.duration_ms, Math.max(0, Math.round(player.currentTime * 1000)));
+    if (!Number.isFinite(ms)) return;
+    scrub.value = String(ms);
+    scrub.setAttribute('aria-valuetext', videoTime(ms));
+    clock.textContent = videoTime(ms) + ' / ' + videoTime(ref.duration_ms);
+  };
+  scrub.oninput = () => { if (!scrub.disabled && player.readyState >= 1) player.currentTime = Number(scrub.value) / 1000; };
+  player.onloadedmetadata = () => { scrub.disabled = false; timeline.hidden = false; showTime(); };
+  player.ontimeupdate = player.onseeked = showTime;
+  const status = el('p', { role: 'status' }, '外部送审代理：' + ref.width + ' × ' + ref.height + ' · ' + videoTime(ref.duration_ms)
+    + '。容器已探查，不等于专业签收。');
+  const start = el('input', { type: 'number', min: 0, max: ref.duration_ms / 1000, step: '.001' });
+  const end = el('input', { type: 'number', min: 0, max: ref.duration_ms / 1000, step: '.001' });
+  const capture = (label: string, field: HTMLInputElement) => el('button', { type: 'button', class: 'ghost-btn',
+    onclick: () => {
+      if (!player.hidden && player.readyState >= 1)
+        field.value = Math.min(player.currentTime, ref.duration_ms / 1000).toFixed(3);
+      else status.textContent = '请先读取、播放并定位到固定版本的时间点。';
+    } }, label);
+  const rangeFields = el('div', { class: 'handoff-video-range' },
+    el('p', {}, '时码可选；填同一点记录单点意见。单位：秒，使用本版来源。'),
+    field('起点（秒）', start), capture('取当前为起点', start),
+    field('终点（秒）', end), capture('取当前为终点', end));
+  let url: string | undefined;
+  let observer: MutationObserver | undefined;
+  const cleanup = () => {
+    observer?.disconnect();
+    if (url) URL.revokeObjectURL(url);
+    url = undefined;
+    player.removeAttribute('src');
+    player.hidden = true;
+    timeline.hidden = true;
+    scrub.disabled = true;
+  };
+  const readVideo = action('读取此固定视频', async () => {
+    cleanup();
+    status.textContent = '正在核验该版视频字节…';
+    try {
+      const read = await api<{result_id: string; video: VideoReference; content_base64: string}>(
+        '/v1/results/' + encodeURIComponent(result.result_id) + '?view=returned-video');
+      if (read.result_id !== result.result_id || read.video.role !== 'returned_video'
+          || read.video.media_type !== 'video/mp4' || read.video.sha256 !== ref.sha256
+          || read.video.byte_size !== ref.byte_size || read.video.duration_ms !== ref.duration_ms
+          || read.content_base64.length > 4 * Math.ceil((8 * 1024 * 1024) / 3))
+        throw new Error('读回与固定视频版本不符。');
+      const bytes = Uint8Array.from(atob(read.content_base64), b => b.charCodeAt(0));
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      const digest = 'sha256:' + Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+      if (bytes.byteLength !== ref.byte_size || digest !== ref.sha256) throw new Error('固定视频字节核验不符。');
+      if (!panel.isConnected) return;
+      url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+      player.onerror = () => {
+        if (!url) return;
+        cleanup();
+        status.textContent = '本机无法播放该版。没有改用其他视频。';
+      };
+      player.src = url;
+      player.hidden = false;
+      status.textContent = '已核对原始字节。本机播放仅作审稿，不代表交付或专业验收。';
+      requestAnimationFrame(() => {
+        if (player.isConnected && !player.hidden && document.activeElement === document.body)
+          player.focus({ preventScroll: true });
+      });
+      observer = new MutationObserver(() => { if (!panel.isConnected) cleanup(); });
+      observer.observe(document.body, { childList: true, subtree: true });
+    } catch (error) {
+      status.textContent = '该版视频未读回。没有改用其他视频。';
+      throw error;
+    }
+  });
+  const panel = el('div', { class: 'handoff-video-panel' }, player, timeline,
+    el('div', { class: 'handoff-video-controls' }, readVideo, status));
+  return { panel, rangeFields, selectedRange: (): VideoRange | undefined => {
+    if (!start.value && !end.value) return;
+    const a = Math.round(start.valueAsNumber * 1000);
+    const b = Math.round(end.valueAsNumber * 1000);
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < a || b > ref.duration_ms)
+      throw new Error('请输入本版时长内有效的起止时间。');
+    return { start_ms: a, end_ms: b, sha256: ref.sha256 };
+  } };
+}
+
 function queueTask(project: Project, task: TaskRow): HTMLElement {
   const next = el('small', { 'aria-live': 'polite' });
   const updated = typeof task.updated_at === 'string' ? Date.parse(task.updated_at) : NaN;
@@ -143,21 +564,45 @@ function freshStart(): HTMLElement {
   const requirement = textBox('例如：制作一张新品发布图，交回可编辑原件。');
   requirement.required = true;
   const error = el('p', { role: 'alert' });
-  return el('section', { class: 'v2-fresh-start' },
+  const form = el('form', { onsubmit: (event: SubmitEvent) => {
+    event.preventDefault();
+    const text = requirement.value.trim();
+    if (!text) { error.textContent = '请填写要完成的事。'; requirement.focus(); return; }
+    freshRequirement = { text, project: null };
+    window.location.hash = '#/handoffs?create=1&fresh=1';
+  } }, field('任务需求', requirement),
+  el('div', { class: 'v2-fresh-actions' },
+    el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'),
+    el('button', { type: 'submit', class: 'primary-btn' }, '整理任务')),
+  error);
+  const isV3 = typeof document !== 'undefined'
+    && document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3';
+  if (!isV3) return el('section', { class: 'v2-fresh-start' },
     el('small', {}, '本地工作空间'),
     el('h3', {}, '从一条需求开始'),
-    el('p', {}, '整理清楚想完成的工作，再交给合适的专业软件或协作者。'),
-    el('form', { onsubmit: (event: SubmitEvent) => {
-      event.preventDefault();
-      const text = requirement.value.trim();
-      if (!text) { error.textContent = '请填写要完成的事。'; requirement.focus(); return; }
-      freshRequirement = { text, project: null };
-      window.location.hash = '#/handoffs?create=1&fresh=1';
-    } }, field('任务需求', requirement),
-    el('div', { class: 'v2-fresh-actions' },
-      el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'),
-      el('button', { type: 'submit', class: 'primary-btn' }, '整理任务')),
-    error));
+    el('p', {}, '整理清楚想完成的工作，再交给合适的专业软件或协作者。'), form);
+  // 首启不制造示例作品，也不放大标题：给出真实入口，让用户先看真实内容。
+  const entry = (href: string, title: string, note: string) => el('a', { class: 'v3-home-entry', href },
+    el('span', { class: 'v3-home-entry-title' }, title),
+    el('small', {}, note),
+    el('span', { class: 'v3-home-entry-arrow', 'aria-hidden': 'true' }, '↗'));
+  return el('section', { class: 'v2-fresh-start v3-home-start' },
+    el('header', { class: 'v3-home-head' },
+      el('small', { class: 'v3-home-kicker' }, 'AIWORK · 本机工作台'),
+      el('h3', {}, '从这里开始'),
+      el('p', {}, '本机还没有项目与任务，所以这里不展示示例作品。下面每个入口都通向真实页面；'
+        + '需求成形以后再整理任务，表单按需展开。')),
+    el('div', { class: 'v3-home-entries' },
+      entry('#/intake', '灵感', '登记想法与线索'),
+      entry('#/knowledge', '资料与提示词', '检索本机资料、提示词与专家规则'),
+      entry('#/prompts', '提示词资产', '模板、专家与品牌规则'),
+      entry('#/brand-systems', '品牌与系统', '已登记的品牌系统与设计规范'),
+      entry('#/projects', '项目', '本机项目与素材'),
+      entry('#/result-canvas', '成果画布', '按项目索引外部产物与固定版本')),
+    el('details', { class: 'v3-home-demand' },
+      el('summary', {}, '已有明确需求？整理任务'),
+      form));
+
 }
 
 export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (value: boolean) => void): HTMLElement {
@@ -170,7 +615,10 @@ export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (va
     option('ACTIVE', '进行中'), option('closed', '已结束'));
   const focus = el('div', { 'aria-live': 'polite' });
   const load = el('button', { type: 'button', class: 'ghost-btn', onclick: refreshQueue }, '刷新跨项目待办');
-  const regular = el('div', { class: 'v2-queue' }, focus,
+  const regular = el('div', { class: 'v2-queue' },
+    el('div', { class: 'actions v3-inspiration-shortcuts' },
+      el('a', { class: 'ghost-btn', href: '#/knowledge' }, '浏览灵感与提示词'),
+      el('a', { class: 'ghost-btn', href: '#/result-canvas' }, '查找项目成果')), focus,
     el('div', { class: 'v2-queue-filters' }, field('项目', projectFilter), field('状态', statusFilter), load),
     el('section', { class: 'panel' }, el('h3', {}, '设计交接待办'), queue),
     el('section', { class: 'panel' }, el('h3', {}, '工作与维护记录'), records));
@@ -191,8 +639,10 @@ export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (va
     focus.replaceChildren(...(latest && project ? [el('section', { class: 'v2-current-task' },
       el('small', {}, '最近更新的未结束任务 · ' + project.display_name),
       el('h3', {}, latest.title),
-      el('a', { class: 'primary-btn', href: latest.kind === 'design' ? pageLink(project.project_id, latest.task_id) :
-        recordLink(project.project_id, latest.task_id) }, '继续任务'))] : []));
+      el('div', { class: 'actions' },
+        el('a', { class: 'primary-btn', href: latest.kind === 'design' ? pageLink(project.project_id, latest.task_id) :
+          recordLink(project.project_id, latest.task_id) }, '继续任务'),
+        ...(project.source === 'design' ? [el('a', { class: 'ghost-btn', href: '#/result-canvas?' + new URLSearchParams({ project: project.project_id }) }, '浏览本项目成果')] : [])))] : []));
       const designProjects = registry.unified.filter(project => project.source === 'design');
       const projectById = new Map(registry.unified.map(project => [project.project_id, project]));
       const workRows = ledger.tasks.filter(isWorkRecord).reverse();
@@ -270,18 +720,110 @@ const observedAttemptStates: Readonly<Record<string, string>> = {
 export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
   type ObservationRow = TaskRow & { current_attempt_id: string | null };
   const projects = el('select', { 'aria-label': '观察项目', disabled: true }, option('', '全部项目'));
-  const content = el('div', { 'aria-live': 'polite' });
+  const content = el('div', { class: 'observation-queue', 'aria-live': 'polite' });
+  const inspectorTitle = el('h4', { tabindex: '-1' }, '任务核对');
+  const inspectorStatus = el('div', { role: 'status' });
+  const inspectorBody = el('div', {});
+  const close = el('button', { type: 'button', class: 'ghost-btn', onclick: () => clearSelection(true) }, '清除选择');
+  const inspector = el('aside', { class: 'observation-inspector', 'aria-label': '任务核对' },
+    inspectorTitle, inspectorStatus, inspectorBody, close);
   const reload = el('button', { type: 'button', class: 'ghost-btn', onclick: refresh }, '重新读取统一任务账本');
-  const panel = el('section', { class: 'panel', 'aria-label': '统一任务观察' },
+  const panel = el('section', { class: 'panel observation-panel', 'aria-label': '统一任务观察' },
     el('h3', {}, ongoingOnly ? '统一任务 · 未结束' : '统一任务 · 全部记录'),
-    el('p', {}, '仅观察本机账本，每条可按需核对当前尝试。不启动工具，不代替 Agent 状态或验收。'),
-    el('div', { class: 'actions' }, field('观察项目', projects), reload), content);
+    el('p', {}, '按项目查看任务。选中任务后，分别核对执行、授权与返回版本。此页不派发、不审批。'),
+    el('div', { class: 'actions' }, field('观察项目', projects), reload),
+    el('div', { class: 'observation-workspace' }, content, inspector),
+    el('details', { class: 'v3-governance-summary' }, el('summary', {}, '费用与策略候选'),
+      el('p', {}, '当前任务账本不提供实际费用或策略候选读回；未读回不等于零费用或没有候选，也不会改变权限。')));
   const id = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+  const decisionLabels: Readonly<Record<string, string>> = {
+    PASS: '通过', FAIL: '未通过', BLOCKED: '阻塞', NOT_RUN: '未运行', PENDING: '待处理', RUNNING: '处理中',
+  };
+  const permission: Readonly<Record<string, string>> = { PENDING: '等待执行授权', ACTIVE: '当前授权有效',
+    UNAVAILABLE: '当前授权不可用（可能已撤销、过期或不覆盖此包）', NOT_APPLICABLE: '当前任务包状态不适用' };
   let request = 0;
+  let selection = 0;
+  let active: HTMLButtonElement | undefined;
   projects.onchange = () => { void refresh(); };
+  function clearSelection(restore = false) {
+    selection++;
+    const trigger = active;
+    active?.setAttribute('aria-pressed', 'false');
+    active = undefined;
+    inspectorTitle.textContent = '任务核对';
+    inspectorStatus.textContent = '选择一条任务，核对当前尝试和已收回的固定版本。';
+    inspectorBody.replaceChildren();
+    close.hidden = true;
+    if (restore) trigger?.focus();
+  }
+  const fact = (label: string, value: string | HTMLElement) =>
+    el('div', {}, el('dt', {}, label), el('dd', {}, value));
+  const reviewStatus = (review: Review | undefined, missing: string) => review
+    ? review.checks?.revision_requested ? '已退回修改' : (decisionLabels[review.outcome] ?? '未识别判定') + ` · ${review.outcome}`
+    : missing;
+  async function inspect(row: ObservationRow, project: Project, trigger: HTMLButtonElement) {
+    clearSelection();
+    const selected = ++selection;
+    active = trigger;
+    trigger.setAttribute('aria-pressed', 'true');
+    inspectorTitle.textContent = row.title;
+    inspectorTitle.focus({ preventScroll: true });
+    inspectorStatus.textContent = '正在核对所选任务…';
+    close.hidden = false;
+    try {
+      const current = await api<Task>(`/v1/tasks/${encodeURIComponent(row.task_id)}`);
+      if (selected !== selection) return;
+      if (current.task_id !== row.task_id || current.project_id !== row.project_id || current.kind !== row.kind
+          || current.lifecycle !== row.lifecycle || current.current_attempt_id !== row.current_attempt_id) {
+        inspectorStatus.textContent = '任务或当前尝试已变化，请重新读取统一任务账本。';
+        return;
+      }
+      if (!Array.isArray(current.attempts) || !Array.isArray(current.results))
+        throw new Error('服务未返回完整的尝试或结果记录。');
+      const matching = current.attempts.filter(attempt => attempt.attempt_id === row.current_attempt_id);
+      const exact = matching.at(0);
+      if (row.current_attempt_id && (matching.length !== 1 || typeof exact?.execution_state !== 'string'))
+        throw new Error('缺少同一尝试的有效状态。');
+      const exactResults = exact ? current.results.filter(result => result.attempt_id === exact.attempt_id) : [];
+      const fixed = exactResults.at(-1);
+      if (fixed && (!id(fixed.result_id) || !Array.isArray(fixed.verifications)))
+        throw new Error('固定结果编号或核验记录不完整。');
+      const technical = fixed?.verifications.filter(review => review.axis === 'technical').at(-1);
+      const professional = fixed?.verifications.filter(review => review.axis === 'professional').at(-1);
+      const auth = el('span', {}, exact?.pack_plan_id && isWorkRecord(row)
+        ? '正在读回维护授权…' : '此处没有可核对的维护授权读回；不能推定获准执行。');
+      const taskUrl = row.kind === 'design' ? pageLink(row.project_id, row.task_id)
+        : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : undefined;
+      inspectorStatus.textContent = `${project.display_name} · ${taskKinds[row.kind] ?? row.kind}`;
+      inspectorBody.replaceChildren(el('dl', { class: 'observation-facts' },
+        fact('任务账本', lifecycleLabels[row.lifecycle] ?? row.lifecycle),
+        fact('当前尝试', exact ? `${observedAttemptStates[exact.execution_state] ?? '未识别的尝试状态'} · ${exact.execution_state}` : '账本未记录当前尝试'),
+        fact('执行授权', auth),
+        fact('固定回件', fixed ? '已读回固定结果，不代表通过验收' : '当前尝试未登记回件；不影响追踪任务'),
+        fact('技术核验', reviewStatus(technical, fixed ? '此版本尚无技术判定' : '无当前回件可核对')),
+        fact('专业验收', reviewStatus(professional, fixed ? '此版本尚无专业裁决' : '无当前回件可核对'))),
+        el('div', { class: 'actions' },
+          ...(taskUrl ? [el('a', { href: taskUrl, class: 'ghost-btn' }, '打开此任务')] : []),
+          ...(fixed && row.kind === 'design'
+            ? [el('a', { href: resultLink(row.project_id, row.task_id, fixed.result_id), class: 'ghost-btn' }, '打开当前固定结果')] : [])));
+      if (exact?.pack_plan_id && isWorkRecord(row)) {
+        try {
+          const pack = await api<WorkPackReadback>(`/v1/attempts/${encodeURIComponent(exact.attempt_id)}?view=manual-pack`);
+          if (pack.pack_id !== exact.pack_plan_id) throw new Error('任务包编号不匹配。');
+          if (selected === selection) auth.textContent = (pack.authorization_state && permission[pack.authorization_state]
+            || '当前授权状态未读回') + ` · 任务包 ${pack.status}`;
+        } catch (error) {
+          if (selected === selection) auth.textContent = '授权未读回；不能据此确认可执行。' + errMsg(error);
+        }
+      }
+    } catch (error) {
+      if (selected === selection) inspectorStatus.textContent = '任务未读回。' + errMsg(error);
+    }
+  }
   async function refresh() {
     const generation = ++request;
     const selected = projects.value;
+    clearSelection();
     reload.disabled = true;
     content.replaceChildren(el('p', {}, '正在读回统一任务账本…'));
     try {
@@ -295,8 +837,10 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
           || registry.unified.some(row => !id(row?.project_id) || typeof row.display_name !== 'string'))
         throw new Error('项目或任务账本回复不完整。');
       const byId = new Map(registry.unified.map(row => [row.project_id, row]));
-      if (selected && !byId.has(selected)) throw new Error('已选项目未读回。');
-      if (ledger.tasks.some(row => !id(row?.task_id) || !id(row.project_id)
+      if (byId.size !== registry.unified.length || (selected && !byId.has(selected)))
+        throw new Error('项目重复或已选项目未读回。');
+      if (new Set(ledger.tasks.map(row => row?.task_id)).size !== ledger.tasks.length
+          || ledger.tasks.some(row => !id(row?.task_id) || !id(row.project_id)
           || typeof row.title !== 'string' || typeof row.kind !== 'string' || typeof row.lifecycle !== 'string'
           || (row.current_attempt_id !== null && !id(row.current_attempt_id))
           || !byId.has(row.project_id) || Boolean(selected && row.project_id !== selected)))
@@ -307,36 +851,11 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
       const displayed = ledger.tasks.filter(row => !ongoingOnly || !taskIsClosed(row)).slice().reverse();
       content.replaceChildren(displayed.length ? el('ul', { class: 'list' }, ...displayed.map(row => {
         const project = byId.get(row.project_id)!;
-        const detail = el('small', { 'aria-live': 'polite' },
-          row.current_attempt_id ? '当前尝试状态未读回' : '账本未记录当前尝试');
-        const inspect = el('button', { type: 'button', class: 'ghost-btn',
-          'aria-label': `读取当前尝试 · ${row.title}`, onclick: async () => {
-            inspect.disabled = true;
-            detail.replaceChildren('正在核对当前尝试…');
-            try {
-              const current = await api<Task>(`/v1/tasks/${encodeURIComponent(row.task_id)}`);
-              if (current.task_id !== row.task_id || current.project_id !== row.project_id
-                  || current.lifecycle !== row.lifecycle || current.current_attempt_id !== row.current_attempt_id) {
-                detail.replaceChildren('任务或当前尝试已变化，请重新读取统一任务账本。');
-                return;
-              }
-              const exact = current.attempts.find(attempt => attempt.attempt_id === row.current_attempt_id);
-              if (!exact || typeof exact.execution_state !== 'string')
-                throw new Error('缺少同一尝试的有效状态。');
-              detail.replaceChildren(`${observedAttemptStates[exact.execution_state] ?? '未识别的尝试状态'} · ${exact.execution_state} · ${exact.attempt_id}`);
-            } catch (error) {
-              detail.replaceChildren('当前尝试未读回。' + errMsg(error));
-            } finally {
-              inspect.disabled = false;
-            }
-          } }, '读取当前尝试');
-        const title = row.kind === 'design' ? pageLink(row.project_id, row.task_id)
-          : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : undefined;
-        return el('li', { class: 'list-item' }, el('div', {}, el('strong', {}, row.title),
+        const trigger = el('button', { type: 'button', class: 'ghost-btn observation-task', 'aria-pressed': 'false',
+          onclick: () => void inspect(row, project, trigger) }, el('strong', {}, row.title),
           el('small', {}, `${project.display_name} · ${taskKinds[row.kind] ?? row.kind} · ${lifecycleLabels[row.lifecycle] ?? row.lifecycle}`),
-          detail), el('div', { class: 'actions' },
-          ...(row.current_attempt_id ? [inspect] : []),
-          ...(title ? [el('a', { href: title, class: 'ghost-btn' }, '打开此任务')] : [])));
+          el('small', {}, row.current_attempt_id ? '可核对当前尝试' : '尚无当前尝试'));
+        return el('li', {}, trigger);
       })) : el('p', {}, ongoingOnly ? '已读回：此范围没有未结束任务。' : '已读回：此范围没有任务记录。'));
     } catch (error) {
       if (generation === request) content.replaceChildren(el('p', { class: 'error' },
@@ -364,6 +883,9 @@ async function downloadDesignTaskPack(task: Task, attempt: Attempt, pack: Pack):
     `/v1/design/plans/${encodeURIComponent(pack.plan_id)}/revisions/${revision}`);
   if (pinned.content_sha256 !== pack.plan_content_sha256) throw new Error('方案修订与交接包记录不符。');
   const lastReview = task.results.flatMap(r => r.verifications).find(v => v.verification_id === attempt.base_fingerprint);
+  if (attempt.base_fingerprint && (!lastReview?.checks?.revision_requested || !lastReview.detail?.trim())) {
+    throw new Error('未能从任务历史核对本轮退回意见，未导出任务包。请刷新后重试。');
+  }
   const body = { title: task.title, plan_document: pinned.document, acceptance: task.acceptance,
     requested_changes: lastReview?.detail, target_version: 'plan-r' + revision, pack_ref: pack,
     return_instructions: '请交回 PNG 或 JPEG 原件，并说明本次修改。' };
@@ -373,7 +895,8 @@ async function downloadDesignTaskPack(task: Task, attempt: Attempt, pack: Pack):
 
 function workTaskForm(projects: Project[], requested: string | null): HTMLElement {
   const available = projects.filter(project => project.source === 'work');
-  const projectPick = el('select', { 'aria-label': '工作项目' }, option('', '请选择本机工作项目'),
+  const prereq = el('p', { role: 'status' }, available.length ? '' : '先登记一个已有的本机工作项目，再填写维护要求。设计项目不能代替工作项目。');
+  const projectPick = el('select', { 'aria-label': '工作项目', required: true }, option('', '请选择本机工作项目'),
     ...available.map(project => option(project.project_id, project.display_name)));
   if (requested && available.some(project => project.project_id === requested)) projectPick.value = requested;
   const typePick = el('select', { 'aria-label': '任务类型' }, option('repair', '维护修复'), option('work', '常规工作'));
@@ -384,7 +907,7 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
   const status = el('p', { role: 'status', 'aria-live': 'polite' });
   const controls = el('fieldset', { class: 'handoff-card' }, el('legend', {}, '任务要求'),
     field('工作项目', projectPick), field('任务类型', typePick), field('维护任务名称', title),
-    field('复现与材料', materials), field('维护验收要求', delivery),
+    field('维护验收要求', delivery), fold('补充复现与材料（可选）', field('复现与材料', materials)),
     el('button', { type: 'submit', class: 'handoff-action' }, '创建维护任务'));
   const form = el('form', { onsubmit: async (event: SubmitEvent) => {
     event.preventDefault();
@@ -406,7 +929,8 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
     } finally {
       controls.disabled = false;
     }
-  } }, controls, status);
+  } }, controls);
+  form.hidden = !available.length;
   const projectName = el('input', { maxlength: 120 });
   const projectRoot = el('input', { placeholder: '本机已存在的项目目录' });
   const register = el('button', { type: 'button', class: 'handoff-action', onclick: async () => {
@@ -418,11 +942,17 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
       const project = await api<Project>('/v1/projects', { source: 'work',
         name: needed(projectName.value, '请填写项目名称。'),
         root_path: needed(projectRoot.value, '请填写本机项目目录。') });
+      if (project.source !== 'work' || !/^[0-9a-f]{32}$/.test(project.project_id))
+        throw new Error('未确认工作项目身份，请回到列表重新读回。');
       available.push(project);
       projectPick.append(option(project.project_id, project.display_name));
       projectPick.value = project.project_id;
       status.textContent = '工作项目已登记。';
+      prereq.textContent = '';
+      form.hidden = false;
+      controls.disabled = false;
       newProject.open = false;
+      projectPick.focus();
     } catch (error) {
       status.textContent = errMsg(error);
     } finally {
@@ -433,7 +963,7 @@ function workTaskForm(projects: Project[], requested: string | null): HTMLElemen
   const newProject = fold('登记本机工作项目', field('工作项目名称', projectName), field('本机项目目录', projectRoot), register);
   newProject.open = !available.length;
   return el('div', { class: 'handoff-page' }, el('div', { class: 'page-head' },
-    el('h2', {}, '新建维护任务'), el('a', { href: '#/dashboard' }, '返回总览')), newProject, form);
+    el('h2', {}, '新建维护任务'), el('a', { href: '#/dashboard' }, '返回总览')), prereq, newProject, form, status);
 }
 
 async function workHandoffControls(task: Task): Promise<HTMLElement | null> {
@@ -629,6 +1159,18 @@ async function importImage(project: Project, file: File): Promise<AssetRecord> {
 export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.hash.split('?')[1]);
   const exactResult = params.get('result');
+  const focusedResult = params.get('focus');
+  const reviewing = params.get('review') === '1';
+  if (params.has('review') || params.has('focus')) {
+    const keys = ['project', 'task', 'review', 'focus'];
+    if (!reviewing || keys.some(key => params.getAll(key).length !== 1)
+        || [...params.keys()].some(key => !keys.includes(key))
+        || ['project', 'task', 'focus'].some(key => !/^[0-9a-f]{32}$/.test(params.get(key) ?? ''))) {
+      target.append(section('无法打开专注评审', el('p', {}, '未收到唯一且完整的项目、任务与成果编号。没有切换到其他版本。'),
+        el('a', { href: '#/handoffs' }, '打开任务交接')));
+      return;
+    }
+  }
   const { unified } = await api<{ unified: Project[] }>('/v1/projects');
   if (!Array.isArray(unified)) {
     target.append(el('h2', {}, '任务交接'), ...shapeNoticeRows({ [SHAPE_MISSING]: ['unified'] }));
@@ -712,7 +1254,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const left = el('div', { class: 'handoff-index' });
   const right = el('div', { class: 'handoff-detail' });
   panel.append(left, right);
-  target.append(el('div', { class: 'handoff-page' }, el('h2', {}, '任务交接'), notice, panel));
+  target.append(el('div', { class: reviewing ? 'handoff-page handoff-focused-page' : 'handoff-page' },
+    el('h2', {}, reviewing ? '专注评审' : '任务交接'), notice, panel));
 
   function refresh(projectId = project?.project_id ?? '', taskId = params.get('task') ?? '', create = false) {
     if (!panel.isConnected) return;
@@ -730,6 +1273,41 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       finally { panel.disabled = false; }
     },
   }, label);
+  if (reviewing && focusedResult) {
+    left.hidden = true;
+    panel.classList.add('handoff-exact');
+    const taskId = params.get('task')!;
+    const taskHash = project ? pageLink(project.project_id, taskId) : '#/handoffs';
+    const returnHash = reviewReturn?.result === focusedResult && reviewReturn.taskHash.startsWith('#/handoffs?')
+      && new URLSearchParams(reviewReturn.taskHash.split('?')[1]).get('project') === project?.project_id
+      && new URLSearchParams(reviewReturn.taskHash.split('?')[1]).get('task') === taskId
+      ? reviewReturn.taskHash : taskHash;
+    const back = el('a', { class: 'ghost-btn', href: returnHash }, '返回任务交接');
+    if (!project) {
+      right.append(section('未找到固定成果', el('p', {}, '链接中的项目不存在或不可访问。未切换到其他项目。'), back));
+      return;
+    }
+    try {
+      const task = await api<Task>('/v1/tasks/' + encodeURIComponent(taskId));
+      const version = Array.isArray(task.results) ? task.results.find(row => row.result_id === focusedResult) : undefined;
+      if (task.task_id !== taskId || task.project_id !== project.project_id || task.kind !== 'design' || !version) {
+        right.append(section('未找到固定成果', el('p', {}, '该成果不属于链接中的任务，未改用最新版本。'), back));
+        return;
+      }
+      right.append(el('header', { class: 'handoff-review-page-header' },
+        el('div', {}, el('small', { class: 'eyebrow' }, version.raw.returnedVideo ? '固定视频 / 审片' : '固定成果 / 评审'),
+          el('h3', { tabindex: '-1', 'data-route-focus': 'true' }, task.title),
+          el('p', {}, '这个页面只显示指定成果。历史版本可读，但不能沿用其他版本的签收。')), back));
+      if (task.results.filter(row => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project, task));
+      renderResultHistory(project, task, null, () => {
+        if (window.location.hash === reviewLink(project.project_id, taskId, focusedResult))
+          window.dispatchEvent(new Event('hashchange'));
+      }, focusedResult);
+    } catch (error) {
+      right.append(section('固定成果未读回', el('p', {}, '没有切换到其他版本。' + errMsg(error)), back));
+    }
+    return;
+  }
   if (exactResult !== null) {
     left.hidden = true;
     panel.classList.add('handoff-exact');
@@ -862,9 +1440,23 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const completed = tasks.filter(row => taskIsClosed(row));
   const selected = tasks.find(row => row.task_id === params.get('task'))
     ?? (creating || params.has('task') ? undefined : unfinished.at(-1) ?? completed.at(-1));
-  const list = el('nav', { 'aria-label': '项目任务', class: 'handoff-tasks' }, ...[...unfinished].reverse().concat([...completed].reverse()).map(task =>
-    el('a', { href: pageLink(project.project_id, task.task_id), 'aria-current': selected === task ? 'page' : null },
-      task.title, el('small', {}, taskIsClosed(task) ? terminalLabels[task.lifecycle] : '进行中'))));
+  const list = el('nav', { 'aria-label': '项目任务', class: 'handoff-tasks' }, ...[...unfinished].reverse().concat([...completed].reverse()).map(task => {
+    const title = el('span', { class: 'handoff-task-title', id: 'handoff-task-title-' + task.task_id }, task.title);
+    const link = el('a', { class: 'handoff-task-link', href: pageLink(project.project_id, task.task_id),
+      'aria-current': selected === task ? 'page' : null }, title,
+      el('small', { class: 'handoff-task-state' }, taskIsClosed(task) ? terminalLabels[task.lifecycle] : '进行中'));
+    const row = el('div', { class: 'handoff-task-row' }, link);
+    if (Array.from(task.title).length > 16) {
+      const expand = el('button', { class: 'ghost-btn handoff-task-expand', type: 'button',
+        'aria-expanded': 'false', 'aria-controls': title.id, 'aria-describedby': title.id, onclick: () => {
+          const expanded = expand.getAttribute('aria-expanded') === 'true';
+          expand.setAttribute('aria-expanded', String(!expanded));
+          expand.textContent = expanded ? '展开全名' : '收起全名';
+        } }, '展开全名');
+      row.append(expand);
+    }
+    return row;
+  }));
   left.append(section('项目待办与历史', tasks.length ? list : el('p', {}, '这个项目还没有交接任务。')));
 
   const plans = el('select', { 'aria-label': '交接方案' },
@@ -1088,16 +1680,33 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         reload();
       })));
     } else {
-      const file = el('input', { type: 'file', accept: 'image/png,image/jpeg' });
+      const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,video/mp4,.mp4' });
       const summary = textBox('这次交回了什么');
       const native = nativeReturnForm(prefix, attempt, pack, action);
       right.append(native.panel);
-      right.append(section('等待外部结果', exportPack, field('返回原件（PNG / JPEG）', file), field('交付说明', summary),
+      right.append(section('等待外部结果', exportPack, field('返回原件（PNG / JPEG，或不超过 8 MiB 的 MP4）', file), field('交付说明', summary),
         action('导入这一版', async () => {
           const selectedFile = file.files?.[0];
           if (!selectedFile) throw new Error('请选择返回的原件。');
           const description = needed(summary.value, '请填写交付说明。');
           const attachment = native.selected();
+          if (selectedFile.type === 'video/mp4' || /[.]mp4$/i.test(selectedFile.name)) {
+            if (attachment) throw new Error('本轮视频不能同时登记 XCF。');
+            if (!selectedFile.size || selectedFile.size > 8 * 1024 * 1024)
+              throw new Error('请选择不超过 8 MiB 的本机 MP4 代理。母版保留在外部软件。');
+            const content = new Uint8Array(await selectedFile.arrayBuffer());
+            let binary = '';
+            for (let i = 0; i < content.length; i += 8192) binary += String.fromCharCode(...content.subarray(i, i + 8192));
+            await api(prefix + '/video-result', { data_origin: attempt.data_origin,
+              video: { media_type: 'video/mp4', content_base64: btoa(binary) }, result: {
+                schemaVersion: 'ai-work-lab/design-result/v1', resultId: 'video-' + attempt.attempt_id,
+                taskId: task.task_id, attemptId: attempt.attempt_id, designProjectId: pack.design_project_id,
+                planId: pack.plan_id, planRevision: revision, targetVersion: version, filename: selectedFile.name,
+                summary: description, evidenceRefs: [],
+              } });
+            reload();
+            return;
+          }
           const asset = await importImage(project, selectedFile);
           await api(prefix + '/results', { data_origin: attempt.data_origin,
             ...(attachment ? { editable_original_ref: attachment } : {}), result: {
@@ -1112,25 +1721,57 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     }
   }
 
+  if (task.results.filter(row => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project, task));
   renderResultHistory(project, task, null, reload);
+  if (reviewReturn?.taskHash === window.location.hash) {
+    const saved = reviewReturn;
+    reviewReturn = null;
+    requestAnimationFrame(() => {
+      if (!panel.isConnected || saved.taskHash !== window.location.hash) return;
+      Array.from(panel.querySelectorAll<HTMLElement>('button[data-review-open]'))
+        .find(button => button.dataset.reviewOpen === saved.result)?.focus({ preventScroll: true });
+      window.scrollTo(saved.scroll);
+    });
+  }
 
-  function renderResultHistory(fixedProject: Project, task: Task, fixedResult: string | null, reload: () => void) {
+  function renderResultHistory(fixedProject: Project, task: Task, fixedResult: string | null, reload: () => void,
+      focusedId: string | null = null) {
     const { attempt: reviewAttempt, current, change, technical, finished } = handoffProgress(task);
     const reviewPack = reviewAttempt?.pack_ref;
     for (const [index, result] of task.results.entries()) {
-      if (fixedResult !== null && result.result_id !== fixedResult) continue;
+      if (fixedResult !== null && result.result_id !== fixedResult || focusedId !== null && result.result_id !== focusedId) continue;
       const asset = result.raw.returnedAsset;
-      const history = section('返回版本 v' + (index + 1), el('p', {}, result.raw.summary));
-      if (fixedResult === null) history.append(el('a', { href: resultLink(fixedProject.project_id, task.task_id, result.result_id) },
-        '打开此固定版本'));
-      right.append(history);
+      const video = result.raw.returnedVideo ? fixedVideoPlayer(result, action) : null;
+      const version = '返回版本 v' + (index + 1);
+      const heading = el('h3', {}, version);
+      const content = el('div', { class: video ? 'handoff-review-result handoff-video-review' : 'handoff-review-result',
+        dataset: { reviewResult: result.result_id } });
+      const media = el('div', { class: 'handoff-review-source' });
+      const history = el('div', { class: 'handoff-review-inspector' }, el('p', {}, result.raw.summary));
+      const box = el('section', { class: 'handoff-card' }, heading);
+      if (asset || video) content.append(media);
+      content.append(history);
+      const syncVideoLayout = video ? videoInspectorLayout(content, history, version) : null;
+      if (fixedResult === null && focusedId === null) {
+        const focus = el('button', { type: 'button', class: 'ghost-btn', dataset: { reviewOpen: result.result_id },
+          onclick: () => {
+            syncVideoLayout?.();
+            openReviewStage((video ? '审片' : '成果评审') + ' · ' + version, content, focus, notice);
+          } },
+          video ? '进入专注审片' : '进入专注评审');
+        box.append(el('div', { class: 'handoff-review-entry' },
+          el('a', { href: resultLink(fixedProject.project_id, task.task_id, result.result_id) }, '打开此固定版本'),
+          ...(asset || video ? [focus] : [])));
+      }
+      box.append(content);
+      right.append(box);
       if (result.binding?.amends_result_id) {
         const oldIndex = task.results.findIndex(row => row.result_id === result.binding?.amends_result_id);
         history.append(el('p', {}, oldIndex >= 0 ? `同轮补件 · 基于返回版本 v${oldIndex + 1} · 旧版不变`
           : '同轮补件 · 未读回旧版'));
       }
       if (fixedResult === null && result === current && !finished && !change
-          && reviewAttempt?.execution_state === 'RESULT_RECEIVED' && reviewPack && !result.raw.returnedEditableOriginal) {
+          && reviewAttempt?.execution_state === 'RESULT_RECEIVED' && reviewPack && !result.raw.returnedEditableOriginal && !result.raw.returnedVideo) {
         history.append(nativeReturnForm('/v1/attempts/' + encodeURIComponent(reviewAttempt.attempt_id), reviewAttempt, reviewPack,
           action, { taskId: task.task_id, base: result, reload }).panel);
       }
@@ -1168,7 +1809,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
           roleNotice.replaceChildren(el('ul', {},
             el('li', {}, '栅格预览：' + stateText(files.roles.preview)),
             el('li', {}, '可编辑原件：' + stateText(files.roles.editable_original, true)),
-            el('li', {}, '交换件：' + exchange)),
+            el('li', {}, '交换件：' + exchange),
+            ...(result.raw.returnedVideo ? [el('li', {}, '视频原件：' + (files.roles.returned_video?.state === 'AVAILABLE' ? '固定字节可读' : '该版当前不可读'))] : [])),
           el('p', {}, '这里只核对本版本的登记文件，不判定交付要求是否齐全，不代表技术验收或专业签收。'));
         } catch (error) {
           roleNotice.textContent = '本版本文件状态未读回，请重试。';
@@ -1194,31 +1836,38 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       }));
       if (asset) {
         const preview = el('div');
-        history.append(action('查看原件 · ' + (result.raw.filename || asset.id), async () => {
-          const read = await api<AssetContentResponse>(`/v1/results/${result.result_id}?view=preview`);
-          if (read.asset.id !== asset.id || read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
-            throw new Error('当前原件与收到的版本不符。');
-          const src = 'data:' + read.asset.media_type + ';base64,' + read.content_base64;
+        media.append(action('查看原件 · ' + (result.raw.filename || asset.id), async () => {
+          preview.replaceChildren();
+          const src = await fixedResultImage(result);
           preview.replaceChildren(el('img', { src, alt: result.raw.summary, class: 'handoff-preview' }),
             el('a', { href: src, download: result.raw.filename || '原件' }, '保存原件'));
         }), preview);
       }
+      if (video) media.append(video.panel);
       for (const review of result.verifications) {
         const label = review.checks?.revision_requested ? '已退回修改' :
           (review.axis === 'technical' ? (review.checks?.automatic_technical ? '自动技术核验' : '技术核验') : '专业验收')
           + ' · ' + review.outcome;
         history.append(el('p', { class: 'handoff-review' }, el('strong', {}, label),
           review.checks?.quality_scoring ? ` · 评分 ${review.checks.quality_scoring.score} 分` : '',
-          '　' + (review.detail || '')));
+          '　' + (review.detail || ''),
+          ...(review.checks?.video_range ? [el('small', {}, ' · ' + videoTime(review.checks.video_range.start_ms)
+            + ' – ' + videoTime(review.checks.video_range.end_ms))] : [])));
       }
       if (fixedResult !== null || result !== current || finished || change) continue;
       const path = '/v1/results/' + result.result_id + '/verifications';
-      history.append(action('运行技术核验', async () => { await api(path, { axis: 'technical' }); reload(); }));
+      const reloadReview = () => {
+        if (content.closest('dialog[open]')) window.location.hash = reviewLink(fixedProject.project_id, task.task_id, result.result_id);
+        else reload();
+      };
+      history.append(action('运行技术核验', async () => { await api(path, { axis: 'technical' }); reloadReview(); }));
       const reason = textBox('需要改哪里，下一版怎样才算合格');
-      history.append(fold('退回此版本', field('修改意见', reason), action('保存退回意见', async () => {
+      history.append(fold('退回此版本', field('修改意见', reason), ...(video ? [video.rangeFields] : []),
+        action('保存退回意见', async () => {
+        const range = video?.selectedRange();
         await api(path, { axis: 'professional', professional_verdict: 'REQUEST_CHANGES',
-          statement: needed(reason.value, '请填写修改意见。') });
-        reload();
+          statement: needed(reason.value, '请填写修改意见。'), ...(range ? { video_range: range } : {}) });
+        reloadReview();
       })));
       if (task.acceptance.professional_required && technical?.outcome === 'PASS') {
         const approval = el('input', { placeholder: '本机签字回执编号' });
@@ -1252,7 +1901,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         history.append(fold('登记专业验收', el('p', {}, '请在本机运行 scripts/human_approval.py，为此版本签字。'),
           el('code', {}, result.result_id), ...scoreFields, field('签字回执编号', approval), action('登记通过', async () => {
             await api(path, { axis: 'professional', professional_verdict: 'PASS', approval_ref: needed(approval.value, '请填写回执编号。') });
-            reload();
+            reloadReview();
           })));
       }
     }

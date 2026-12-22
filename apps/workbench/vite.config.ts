@@ -66,6 +66,15 @@ export default defineConfig({
       input: 'main.ts',
       output: {
         format: 'es',
+        // The wheel ships this resource, not the vendored source directory.
+        banner: () => {
+          const license = readFileSync(new URL('./vendor/panzoom/MIT-License.txt', import.meta.url), 'utf8');
+          const upstream = readFileSync(new URL('./vendor/panzoom/panzoom.es.js', import.meta.url), 'utf8');
+          const helperNotice = upstream.match(/\/\*+\r?\nCopyright \(c\) Microsoft Corporation\.[\s\S]*?\*\//)?.[0];
+          if (!helperNotice) throw new Error('Vendored Panzoom Microsoft helper notice missing');
+          return '/*! @panzoom/panzoom 4.6.0 — SPDX-License-Identifier: MIT\n'
+            + license.trimEnd() + '\n*/\n/*!\n' + helperNotice.split(/\r?\n/).slice(1, -1).join('\n') + '\n*/';
+        },
         entryFileNames: 'main.js',
         chunkFileNames: 'chunks/[name].js',
         inlineDynamicImports: true,

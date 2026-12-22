@@ -28,8 +28,8 @@ reported so a reader can check them:
   INSIDE the checkout, so "is there a .git above me" answers "yes" for the
   install as well and would call the wheel a checkout.
 
-The verdict is ``packaged`` only when the tree carries installation metadata
-and git does not track its files. ``source`` when git does track them.
+The verdict is ``packaged`` only when the AIWORK wheel RECORD owns the imported
+module bytes and git does not track those files. ``source`` when git does track them.
 Anything else is ``unknown`` rather than a guess: a tree that is neither is not
 something this module can read a name for, and calling it "packaged" would be
 the very silence this module exists to remove.
@@ -39,8 +39,13 @@ judging and never changes how the process was started.
 """
 from __future__ import annotations
 
+import base64
+import csv
+import hashlib
 import os
+import re
 import subprocess
+from email.parser import Parser
 from pathlib import Path
 
 #: The names this module answers with.
@@ -48,25 +53,15 @@ PACKAGED = "packaged"
 SOURCE = "source"
 UNKNOWN = "unknown"
 
-#: Markers of a source checkout, relative to the package root.
-_CHECKOUT_MARKERS = (".git", "pyproject.toml")
-#: Markers of an installed tree: the wheel's own metadata directory.
-_INSTALL_MARKERS = (".dist-info", ".egg-info", ".egg-link")
+#: A wheel installation must own the modules being identified, not merely
+#: have arbitrary installation metadata somewhere up the directory tree.
+_DISTRIBUTION_NAME = "ai-work-lab"
+_ORIGIN_FILES = ("backend/__init__.py", "backend/core/runtime_origin.py")
 
 
 def _package_root() -> Path:
     """The directory the ``backend`` package was imported from."""
     return Path(__file__).resolve().parents[2]
-
-
-def _ancestors(start: Path):
-    """Every directory from ``start`` up to the filesystem root."""
-    current = start
-    while True:
-        yield current
-        if current.parent == current:
-            return
-        current = current.parent
 
 
 def _has_git_marker(package_root: Path) -> bool:
@@ -85,9 +80,9 @@ def _has_git_marker(package_root: Path) -> bool:
     git-ignored, or it is not in a repository at all); a checkout's own
     modules are. So this asks git directly.
     """
-    probe = package_root / "__init__.py"
+    probe = package_root / "backend" / "__init__.py"
     if not probe.is_file():
-        probe = package_root
+        return False
     try:
         completed = subprocess.run(
             ["git", "ls-files", "--error-unmatch", "--", str(probe)],
@@ -99,17 +94,46 @@ def _has_git_marker(package_root: Path) -> bool:
 
 
 def _install_metadata(package_root: Path) -> str | None:
-    """The installation metadata directory at the package root, if there is one."""
-    for directory in _ancestors(package_root):
+    """Find the AIWORK wheel record owning the actual imported module bytes.
+
+    Unrelated metadata, an ancestor install, editable metadata without owned
+    wheel records, or a changed file does not qualify. This is a local origin
+    check, not a cryptographic signature or a professional acceptance receipt.
+    """
+    try:
+        candidates = sorted(package_root.glob("*.dist-info"))
+    except OSError:
+        return None
+    matched = []
+    for directory in candidates:
         try:
-            entries = sorted(entry.name for entry in directory.iterdir())
-        except OSError:
+            if not directory.is_dir() or directory.is_symlink():
+                continue
+            metadata = Parser().parsestr((directory / "METADATA").read_text(encoding="utf-8"))
+            name = re.sub(r"[-_.]+", "-", metadata.get("Name", "")).lower()
+            if name != _DISTRIBUTION_NAME:
+                continue
+            with (directory / "RECORD").open(encoding="utf-8", newline="") as stream:
+                rows = list(csv.reader(stream))
+            records = {}
+            for row in rows:
+                if len(row) == 3 and row[0] in _ORIGIN_FILES:
+                    if row[0] in records:
+                        raise ValueError("duplicate origin record")
+                    records[row[0]] = row[1:]
+            if records.keys() != set(_ORIGIN_FILES):
+                continue
+            for relative, (digest, size) in records.items():
+                path = package_root / relative
+                data = path.read_bytes()
+                expected = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode("ascii").rstrip("=")
+                if digest != "sha256=" + expected or size != str(len(data)):
+                    break
+            else:
+                matched.append(directory.name)
+        except (OSError, UnicodeError, ValueError, csv.Error):
             continue
-        for name in entries:
-            for marker in _INSTALL_MARKERS:
-                if name.endswith(marker):
-                    return name
-    return None
+    return matched[0] if len(matched) == 1 else None
 
 
 def observe() -> dict:

@@ -3,6 +3,8 @@
 // navigation over the B07 12-route IA + per-view readback renderers. Reads workbench/
 // design state via named imports (no cross-module writes).
 
+import { renderAppearancePanel, restoreAppearance } from './appearance.js';
+
 import type {
   AssetContentResponse,
   AssetListResponse,
@@ -57,6 +59,7 @@ import type {
   TokenDocumentRecord,
 } from './contracts.js';
 import { handoffQueue, renderHandoffs, unifiedObservation } from './handoffs.js';
+import { renderResultCanvas } from './result-canvas.js';
 import { api, byId, cancelPendingReads, connected, errMsg, projects, setStatus, token } from './workbench.js';
 // W03 reuses the SAME pure domain helpers the legacy single-page brief flow uses
 // (design.ts): one validation rule, one error vocabulary, one idempotency key
@@ -406,6 +409,8 @@ export const NAV_DAILY_VIEWS: readonly string[] = ['dashboard', 'projects', 'han
 // Chinese page name for a view id. Headings must never expose the internal route
 // id (`research`, `preflight-qa`) where the operator clicked a Chinese label.
 export function viewLabel(view: string): string {
+  if (view === 'unknown-route') return '找不到此页';
+  if (view === 'result-canvas') return '项目成果画布';
   return ROUTE_VIEWS.find((route) => route.view === view)?.label ?? view;
 }
 
@@ -424,7 +429,8 @@ export function viewLabel(view: string): string {
 //      page has no meaning without an id, so it would navigate to nothing.
 // So the parameterized route is resolved SEPARATELY and is reachable only by
 // navigating from a project row — which is how a detail page should work.
-export type AppView = RouteView | 'project-detail' | 'project-material' | 'capability-detail' | 'domain-detail';
+export type AppView = RouteView | 'project-detail' | 'project-material' | 'capability-detail' | 'domain-detail'
+  | 'result-canvas' | 'unknown-route';
 
 /** Which nav entry a parameterized detail address lives inside.
  *
@@ -435,6 +441,7 @@ export type AppView = RouteView | 'project-detail' | 'project-material' | 'capab
 const DETAIL_NAV_OWNER: Partial<Record<AppView, RouteView>> = {
   'project-detail': 'projects',
   'project-material': 'projects',
+  'result-canvas': 'projects',
   'capability-detail': 'capabilities',
   'domain-detail': 'design-domains',
 };
@@ -984,63 +991,34 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   } }, '读取客户端活动');
   const observerActivity = el('section', { class: 'panel' }, el('h3', {}, '客户端活动'),
     el('p', {}, '仅统计已观察的执行。'), loadActivity, activityView);
-  const pricingView = el('div', { 'aria-live': 'polite' });
-  const priceLabels: Readonly<Record<string, string>> = {
-    UNKNOWN: '无报价', INVALID: '报价无效', STALE: '报价已过期',
-    NOT_METERED: '订阅计费', USAGE_COVERAGE_INCOMPLETE: '用量覆盖不完整',
-    CACHE_TARIFF_UNSUPPORTED: '有缓存用量，缺少适用计价规则',
-  };
-  const tokenLabels = {
-    input_tokens: '输入', output_tokens: '输出', cache_read_tokens: '缓存读取', cache_write_tokens: '缓存写入',
-  };
-  const loadPricing = el('button', { type: 'button', class: 'ghost-btn', onclick: async () => {
-    loadPricing.disabled = true;
-    pricingView.replaceChildren(el('p', {}, '正在读取用量估价…'));
-    try {
-      const data = await api<{ usage_pricing?: { scope: string; models?: {
-        project_id: string; provider: string; model: string; price_status: string;
-        sample_count: number; priced_sample_count: number; estimated_cost: string | null;
-        currency?: string; price_source?: string; price_valid_until?: string;
-        measured_tokens?: Record<string, { total: number | null; measured_samples: number }>;
-        latency_ms?: { total: string | null; measured_samples: number };
-      }[] } }>('/work/observer/projection');
-      const pricing = data.usage_pricing;
-      if (pricing?.scope !== 'canonical_usage_samples' || !Array.isArray(pricing.models))
-        throw new Error('估价证据不可用。');
-      pricingView.replaceChildren(pricing.models.length ? el('ul', { class: 'list' },
-        ...pricing.models.map(row => {
-          const amount = row.price_status === 'ESTIMATED' && typeof row.estimated_cost === 'string' && row.currency
-            ? `${row.estimated_cost} ${row.currency}` : priceLabels[row.price_status] ?? '无可用估价';
-          return el('li', { class: 'list-item' },
-            el('div', {}, el('strong', {}, `${row.provider} / ${row.model}`), el('small', {}, row.project_id),
-              ...Object.entries(tokenLabels).map(([key, label]) => {
-                const reading = row.measured_tokens?.[key];
-                const value = reading?.total != null && Number.isFinite(reading.total)
-                  ? `${reading.total.toLocaleString('zh-CN')} token（${reading.measured_samples} / ${row.sample_count} 条样本）`
-                  : '无实测数据';
-                return el('small', {}, `${label} · ${value}`);
-              }), el('small', {}, row.latency_ms?.total == null ? '延迟 · 无实测数据'
-                : `累计延迟 · ${row.latency_ms.total} ms（${row.latency_ms.measured_samples} / ${row.sample_count} 条样本）`)),
-            el('div', {}, el('strong', {}, amount),
-              el('small', {}, `${row.priced_sample_count} / ${row.sample_count} 条样本有估价依据`),
-              row.price_source ? el('small', {}, `报价来源 ${row.price_source}`) : '',
-              row.price_valid_until ? el('small', {}, `有效至 ${row.price_valid_until}`) : ''));
-        })) : el('p', {}, '当前没有用量样本。'));
-    } catch (error) {
-      pricingView.replaceChildren(el('p', {}, '用量估价未读回。' + errMsg(error)));
-    } finally {
-      loadPricing.disabled = false;
-    }
-  } }, '读取用量估价');
-  const observerPricing = el('section', { class: 'panel' }, el('h3', {}, '用量估价'),
-    el('p', {}, '仅按本机报价估算输入／输出用量；缓存计价未覆盖。估算不是实际费用，实际费用以账单为准。'), loadPricing, pricingView);
+  const observerPricing = usagePricingPanel();
   const dashboardReference = el('details', { class: 'v2-dashboard-reference' },
     el('summary', {}, '工作区状态、治理与传统入口'));
   const legacyKnownEmpty = !projects.projects.length && !shapeFieldMissing(projects, "projects") && health.status !== OFFLINE.health.status;
   const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
     pageHead.hidden = firstUse;
     dashboardReference.hidden = firstUse;
+    homeNow.hidden = firstUse;
   });
+    // 2026-09-30 — 活跃生产 + 最近交付 + Host/Capability 状态 + Quick Launch。
+    // 全部来自真实读回：活跃生产 = in_flight triage；最近交付 = /bundles 读回；
+    // Host 状态 = /environment shared_inputs + 能力登记表（诚实 UNKNOWN 占位，
+    // 不做假探测）；Quick Launch = 跳转各视图的一行直达。
+  // 首页摘要（2026-12-22）：只写本机服务真实读回的数量与入口；详细行留在下方折叠区，
+  // 同一份读回不重复渲染成两套列表。读不到时写「未读回」，不写 0。
+  const needsHuman = triageRows.filter((row) => row.bucket === 'needs_human');
+  const digestItem = (label: string, value: string, href: string) => el('li', { class: 'v3-home-summary-item' },
+    el('div', {}, el('strong', {}, label), el('small', {}, value)),
+    el('a', { href, class: 'ghost-btn' }, '查看'));
+  const homeNow = el('section', { class: 'v3-home-now', 'aria-label': '工作台近况' },
+    el('div', { class: 'v3-home-now-head' },
+      el('h3', {}, '最近在做什么'),
+      el('p', { class: 'view-hint' }, '这里只写本机服务真实读回的数量与入口；逐条明细在下方折叠区里。')),
+    el('ul', { class: 'v3-home-summary' },
+      digestItem('待审（需人工处理）', readable === 0 ? '未读回' : `${needsHuman.length} 项`, '#/current-work'),
+      digestItem('进行中作业', readable === 0 ? '未读回' : `${activeProductionRows.length} 项`, '#/current-work'),
+      digestItem('最近交付成果', readable === 0 ? '未读回' : (allBundles.length ? `${allBundles.length} 个交付包` : '尚无交付包'), '#/deliverables'),
+      digestItem('可继续的项目', continueProj ? continueProj.name : '尚无可继续的项目', '#/projects')));
   dashboardReference.append(
     observerActivity,
     observerPricing,
@@ -1055,10 +1033,6 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
       triagePanel('needs_human', '待审（需人工处理）', '无待审任务'),
       triagePanel('failed', '失败', '无失败任务')),
     ...shapeNoticeRows(environment, health, projects, systems)),
-    // 2026-09-30 — 活跃生产 + 最近交付 + Host/Capability 状态 + Quick Launch。
-    // 全部来自真实读回：活跃生产 = in_flight triage；最近交付 = /bundles 读回；
-    // Host 状态 = /environment shared_inputs + 能力登记表（诚实 UNKNOWN 占位，
-    // 不做假探测）；Quick Launch = 跳转各视图的一行直达。
     el('div', { class: 'two-col spaced-top' },
       el('div', { class: 'panel' },
         el('h3', {}, `活跃生产（${activeProductionRows.length}）`),
@@ -1150,7 +1124,23 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
     el('p', { class: 'eyebrow' }, '设计域状态机（UI 参考稿 B10/B07 · 非服务状态，未读回）'),
     blueprintCards,
     stateMachineStepper());
-  target.replaceChildren(pageHead, taskHome, dashboardReference);
+  const entryProjects = document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3' && !disconnectedNotice(projects) && !shapeFieldMissing(projects, 'projects') && recent.length ? el('section', {
+    class: 'v3-project-overview', 'aria-labelledby': 'v3-overview-projects',
+  }, el('div', { class: 'v3-overview-heading' },
+    el('div', {}, el('p', { class: 'eyebrow' }, '创意制作 / 项目工作台'),
+      el('h3', { id: 'v3-overview-projects' }, '选一个项目开始'),
+      el('p', { class: 'view-hint' }, recentIds.length ? '优先展示本机最近打开的项目。' : '按本机服务返回顺序展示。')),
+    el('a', { href: '#/projects', class: 'ghost-btn' }, '全部项目')),
+  el('ul', { class: 'v3-overview-projects' }, ...recent.slice(0, 4).map(project =>
+    el('li', {}, el('a', { href: projectDetailHash(project.id), class: 'v3-project-entry' },
+      el('span', { class: 'v3-project-symbol', 'aria-hidden': 'true' }, '▤'),
+      el('strong', {}, project.name),
+      el('small', {}, recentIds.includes(project.id) ? '最近打开' : '已登记'),
+      el('span', { class: 'v3-project-arrow', 'aria-hidden': 'true' }, '↗'))))),
+  el('div', { class: 'v3-project-followups' },
+    el('a', { href: '#/result-canvas' }, '浏览固定成果'),
+    el('a', { href: '#/knowledge' }, '查看参考与提示词'))) : null;
+  target.replaceChildren(pageHead, ...(entryProjects ? [entryProjects] : []), homeNow, taskHome, dashboardReference);
   // B10 count-up in browser (no-op under vm unit-smoke where performance is undefined)
   target.querySelectorAll<HTMLElement>('strong[data-count]').forEach((k) => animateKpiCount(k));
 }
@@ -1229,19 +1219,22 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
     el('div', { class: 'page-head' },
       el('div', {},
         el('h2', {}, '当前工作'),
-        el('p', {}, '统一内核的只读投影：项目、进行中的执行、观察与用量。页面不写任何状态。')),
+        el('p', {}, '项目、执行状态、观察与用量均来自只读记录。'),
+        el('p', { class: 'view-hint' }, '可在维护任务内查看并登记已有执行授权；暂无统一审批中心。执行授权不代表稿件通过。')),
       el('div', { class: 'page-actions' },
         el('a', { href: '#/handoffs?create=1', class: 'primary-btn' }, '新建设计任务'),
         el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'))),
-    el('div', { class: 'kpi-grid' },
+    unifiedObservation(true),
+    el('details', { class: 'v3-governance-summary' },
+      el('summary', {}, '读取项目与运行摘要'),
+      el('div', { class: 'kpi-grid' },
       kpiCard(String(projects.projects.length), '传统设计项目', '服务端传统设计项目台账读回'),
       kpiCard(tasksMissing ? '未读回' : String(openRows.length),  '传统设计进行中',
         tasksMissing ? '有项目任务未读回，不给数字' : '仅传统设计任务，按 attempt 状态归类'),
       kpiCard(clientsMissing ? '未读回' : `${liveClients} / ${clients.length}`, '客户端活动',
         clientsMissing ? '投影缺少 client_activity' : 'LIVE / 全部观察记录'),
       kpiCard(pricingMissing ? '未读回' : String(pricedModels.length), '有估价依据的模型',
-        pricingMissing ? '投影缺少 usage_pricing' : 'price_status=ESTIMATED 且带币种的条目')),
-    unifiedObservation(true),
+        pricingMissing ? '投影缺少 usage_pricing' : 'price_status=ESTIMATED 且带币种的条目'))),
     el('section', { class: 'panel' },
       el('h3', {}, '传统设计记录 · ' + openHeading),
       ...(projects.projects.length > probes.length ? [el('p', {}, `仅读取前 ${probes.length}/${projects.projects.length} 个传统设计项目。`)] : []),
@@ -1273,6 +1266,59 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
 // 界面的结构参考宿主参考软件的过程时间线（行内步骤 + 状态 + 折叠），但数据只有我们
 // 已有的两处读面：/projects 与各项目的 tasks。attempt 状态原词上屏，取消请求与确认
 // 分成两列写，因为「操作者要求取消」和「宿主已确认取消」不是一件事。
+function usagePricingPanel(): HTMLElement {
+  const pricingView = el('div', { 'aria-live': 'polite' });
+  const priceLabels: Readonly<Record<string, string>> = {
+    UNKNOWN: '无报价', INVALID: '报价无效', STALE: '报价已过期',
+    NOT_METERED: '订阅计费', USAGE_COVERAGE_INCOMPLETE: '用量覆盖不完整',
+    CACHE_TARIFF_UNSUPPORTED: '有缓存用量，缺少适用计价规则',
+  };
+  const tokenLabels = {
+    input_tokens: '输入', output_tokens: '输出', cache_read_tokens: '缓存读取', cache_write_tokens: '缓存写入',
+  };
+  const loadPricing = el('button', { type: 'button', class: 'ghost-btn', onclick: async () => {
+    loadPricing.disabled = true;
+    pricingView.replaceChildren(el('p', {}, '正在读取用量估价…'));
+    try {
+      const data = await api<{ usage_pricing?: { scope: string; models?: {
+        project_id: string; provider: string; model: string; price_status: string;
+        sample_count: number; priced_sample_count: number; estimated_cost: string | null;
+        currency?: string; price_source?: string; price_valid_until?: string;
+        measured_tokens?: Record<string, { total: number | null; measured_samples: number }>;
+        latency_ms?: { total: string | null; measured_samples: number };
+      }[] } }>('/work/observer/projection');
+      const pricing = data.usage_pricing;
+      if (pricing?.scope !== 'canonical_usage_samples' || !Array.isArray(pricing.models))
+        throw new Error('估价证据不可用。');
+      pricingView.replaceChildren(pricing.models.length ? el('ul', { class: 'list' },
+        ...pricing.models.map(row => {
+          const amount = row.price_status === 'ESTIMATED' && typeof row.estimated_cost === 'string' && row.currency
+            ? `${row.estimated_cost} ${row.currency}` : priceLabels[row.price_status] ?? '无可用估价';
+          return el('li', { class: 'list-item' },
+            el('div', {}, el('strong', {}, `${row.provider} / ${row.model}`), el('small', {}, row.project_id),
+              ...Object.entries(tokenLabels).map(([key, label]) => {
+                const reading = row.measured_tokens?.[key];
+                const value = reading?.total != null && Number.isFinite(reading.total)
+                  ? `${reading.total.toLocaleString('zh-CN')} token（${reading.measured_samples} / ${row.sample_count} 条样本）`
+                  : '无实测数据';
+                return el('small', {}, `${label} · ${value}`);
+              }), el('small', {}, row.latency_ms?.total == null ? '延迟 · 无实测数据'
+                : `累计延迟 · ${row.latency_ms.total} ms（${row.latency_ms.measured_samples} / ${row.sample_count} 条样本）`)),
+            el('div', {}, el('strong', {}, amount),
+              el('small', {}, `${row.priced_sample_count} / ${row.sample_count} 条样本有估价依据`),
+              row.price_source ? el('small', {}, `报价来源 ${row.price_source}`) : '',
+              row.price_valid_until ? el('small', {}, `有效至 ${row.price_valid_until}`) : ''));
+        })) : el('p', {}, '当前没有用量样本。'));
+    } catch (error) {
+      pricingView.replaceChildren(el('p', {}, '用量估价未读回。' + errMsg(error)));
+    } finally {
+      loadPricing.disabled = false;
+    }
+  } }, '读取用量估价');
+  return el('section', { class: 'panel' }, el('h3', {}, '用量估价'),
+    el('p', {}, '实测用量和本机报价估算分开；无可用估价不是零费用。本页不读取实际账单。'), loadPricing, pricingView);
+}
+
 export async function renderExecutions(target: HTMLElement): Promise<void> {
   target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回执行记录…'));
   const projects = await apiOrEmpty<ProjectListView>('/projects', OFFLINE.projects);
@@ -1291,8 +1337,10 @@ export async function renderExecutions(target: HTMLElement): Promise<void> {
     el('div', { class: 'page-head' },
       el('div', {},
         el('h2', {}, '执行记录'),
-        el('p', {}, '每个项目下的任务按 attempt 逐条列出；状态词来自服务，页面不改写。'))),
+        el('p', {}, '按项目查看执行尝试与服务回执；证据、用量估价和维护各有入口。'))),
+    relatedViews('执行记录相关入口', [['#/records', '制作记录与失败原因'], ['#/evidence', '项目证据'], ['#/handoffs?workCreate=1', '新建维护任务']]),
     unifiedObservation(false),
+    usagePricingPanel(),
     el('section', { class: 'panel' },
       el('h3', {}, '传统设计记录 · ' + heading),
       ...(projects.projects.length > probes.length ? [el('p', {}, `仅读取前 ${probes.length}/${projects.projects.length} 个传统设计项目。`)] : []),
@@ -1314,52 +1362,49 @@ export async function renderExecutions(target: HTMLElement): Promise<void> {
 }
 
 // B10 sparkline（SVG 折线 + 渐变，用于质量趋势 / KPI 视觉）
+// Sibling destinations keep their original hashes; local sections use native controls instead of a second router.
+function relatedViews(label: string, entries: readonly (readonly [string, string])[]): HTMLElement {
+  return el('nav', { class: 'page-actions', 'aria-label': label },
+    ...entries.map(([href, title]) => el('a', { href, class: 'ghost-btn' }, title)));
+}
+
 const BRAND_MODULES = ['Logo', 'Color', 'Typography', 'Icon', 'Graphic Language', 'Templates', 'Applications', 'Assets'] as const;
 
 export async function renderBrandSystems(target: HTMLElement): Promise<void> {
   target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回设计系统…'));
   const systems = await apiOrEmpty<DesignSystemListResponse>('/design-systems', OFFLINE.designSystems);
-  const sysCount = systems.design_systems.length;
-  // B10 1:1 page-head (h2 + p + page-actions).
-  const pageHead = el('div', { class: 'page-head' },
-    el('div', {},
-      el('h2', {}, '品牌系统'),
-      // 「模块为视觉占位」这件事说一次就够：改前 8 个模块卡各写一遍
-      // 「视觉占位 · 资产与版本由服务端目录读回」，同一屏出现 8 次（2026-12-05 量测）。
-      el('p', {}, '下方模块为视觉占位；资产与版本由服务端目录读回。')),
-    el('div', { class: 'page-actions' }));
-  const kpis = el('div', { class: 'kpi-grid' },
-    kpiCard(String(sysCount), '设计系统', '资源登记总数 · 服务端目录读回'),
-    // A frontend constant counted into a KPI is a number the service never read
-    // back, however honest the caption. It reads as unmeasured until there is a
-    // brand-module store behind it.
-    kpiCard('—', 'VI 模块', '无服务端读回 · 下方为设计参考模块名,非资产统计'),
-    kpiCard('—', '活跃绑定', '绑定在工作台 DESIGN LAYER 执行'));
-  // B10 1:1 three-col brand panels — .panel/.tag/.muted bodies only (B10 CSS 已存在类).
-  // 卡片只留模块名与「VI 模块」标签；占位说明已在页头说过，卡片不再各写一遍。
-  const moduleGrid = el('div', { class: 'three-col' },
-    ...BRAND_MODULES.map((name) => el('div', { class: 'panel', dataset: { module: name } },
-      el('h3', {}, name),
-      el('span', { class: 'tag info' }, 'VI 模块'))));
-  const systemsList = el('div', { class: 'panel' },
-    el('h3', {}, `设计系统登记（${sysCount}）`),
-    el('ul', { class: 'list' },
-      ...(systems.design_systems.length
-        ? systems.design_systems.map((system) => el('li', { class: 'list-item' },
-            el('div', {},
-              el('strong', {}, `${system.name} · ${system.title}`),
-              el('small', {}, `v${system.version} · 证据 ${system.evidence_level}`)),
-            el('span', { class: 'tag info' }, system.version)))
-        : [emptyLi(systems, '尚无登记设计系统', '在工作台 DESIGN LAYER 绑定后读回此处')
-      ])
-    )
-  );
+  const filter = el('input', { type: 'search', class: 'input', id: 'brand-system-filter',
+    placeholder: '按名称或版本筛选' });
+  const status = el('p', { role: 'status', class: 'muted' });
+  const list = el('ul', { class: 'list' });
+  const unread = shapeNotice(systems) || disconnectedNotice(systems);
+  function updateList(): void {
+    const term = filter.value.trim().toLowerCase();
+    const matches = systems.design_systems.filter(system =>
+      `${system.name} ${system.title} ${system.version} v${system.version}`.toLowerCase().includes(term));
+    status.textContent = unread ? '设计系统登记未读回' : `显示 ${matches.length} / ${systems.design_systems.length} 条`;
+    list.replaceChildren(...(matches.length
+      ? matches.map(system => el('li', { class: 'list-item' },
+          el('div', {}, el('strong', {}, `${system.name} · ${system.title}`),
+            el('small', {}, `证据级 ${system.evidence_level}`)),
+          el('span', { class: 'tag info' }, `版本 ${system.version}`)))
+      : [unread || !term
+          ? emptyLi(systems, '尚无登记设计系统', '通过项目中的设计层查看和绑定可用版本。')
+          : el('li', { class: 'list-item' }, '没有符合筛选条件的版本。')]));
+  }
+  filter.oninput = updateList;
+  updateList();
+
   target.replaceChildren(
-    pageHead,
-    kpis,
-    moduleGrid,
-    systemsList,
-    el('p', { class: 'view-hint' }, '绑定到方向的操作在工作台「05 / DESIGN LAYER」页执行；本页只读回，不修改。'),
+    el('div', { class: 'page-head' },
+      el('div', {}, el('h2', {}, '品牌系统'), el('p', {}, '浏览登记版本；绑定在具体项目的设计层完成。')),
+      relatedViews('品牌资源相关入口', [['#/projects', '打开项目与设计层'], ['#/knowledge?scope=prompt', '提示词库']])),
+    el('section', { class: 'panel' },
+      el('h3', {}, '设计系统登记'), el('label', {}, '筛选版本', filter), status, list),
+    el('details', { class: 'advanced' }, el('summary', {}, 'VI 模块与专家资源的接入范围'),
+      el('div', { class: 'advanced-body' },
+        el('p', {}, el('span', { class: 'tag neutral' }, '仅分类参考'), ' ', BRAND_MODULES.join(' · ')),
+        el('p', {}, '目前没有独立的 VI 模块资产版本或跨项目专家档案接口；设计系统登记不表示相关资产获授权。'))),
     ...shapeNoticeRows(systems));
 }
 
@@ -2874,6 +2919,7 @@ export async function renderCapabilityLibrary(target: HTMLElement,
         // 页头不再复述一遍判定规则；这里只说「空白不是 0」这一条读者最容易误读的事。
         el('p', {}, '来源锁、修订账与模型雷达的读回。空白不等于 0，未经验收的项标为未判定。')),
       el('div', { class: 'page-actions' }, shown)),
+    relatedViews('能力地图相关入口', [['#/domains', '按领域浏览'], ['#/tools', '工具与连接状态'], ['#/settings', '设置与本机诊断']]),
     el('div', { class: 'panel' },
       el('h3', {}, `能力记录（${data.counts.total}）`),
       el('p', { class: 'view-hint' },
@@ -3464,8 +3510,9 @@ export async function renderSettings(target: HTMLElement): Promise<void> {
     apiOrEmpty<KnowledgeLibraryView>('/knowledge-entries/search?limit=1',
       OFFLINE.knowledgeLibrary),
   ]);
-  const catalogOffline = disconnectedNotice(catalog);
-  const knowledgeOffline = disconnectedNotice(knowledge);
+  const catalogOffline = disconnectedNotice(catalog) || shapeNotice(catalog);
+  const knowledgeOffline = disconnectedNotice(knowledge) || shapeNotice(knowledge);
+  const environmentUnread = disconnectedNotice(env) || shapeNotice(env);
   // `long` = 该值是文件系统路径这类长标识。UI-AUDIT-20261006 F-1：长值不得
   // 塞进 .tag —— .tag 是 nowrap 短状态药丸，承载完整路径时会把 .list-item
   // 撑到 ~600px，再被 .panel 的 overflow:hidden 静默裁掉（1440 下实测裁掉
@@ -3491,9 +3538,8 @@ export async function renderSettings(target: HTMLElement): Promise<void> {
   const pageHead = el('div', { class: 'page-head' },
     el('div', {},
       el('h2', {}, '系统设置'),
-      el('p', {}, '这一页只收四件事：模型服务、目标工具档案、导入更新、备份与诊断。'
-        + '设置只读回服务端诊断，不修改任何配置；没有读回的项不用默认值代替。')),
-    el('div', { class: 'page-actions' }));
+      el('p', {}, '调整本机外观；模型、目标工具、导入和诊断信息保持只读。')),
+    relatedViews('设置相关入口', [['#/capabilities', '能力目录'], ['#/automation', '连接器登记']]));
 
   const modelsPanel = el('section', { class: 'panel', id: 'settings-models' },
     el('h3', {}, '模型服务'),
@@ -3558,16 +3604,24 @@ export async function renderSettings(target: HTMLElement): Promise<void> {
     // 面板标题与首行不能再同名（此前两处都叫"环境状态"，读起来像重复）；标题说明这是
     // 哪一类信息，行内才是值。
     el('h3', {}, '备份与诊断'),
-    el('ul', { class: 'list' },
-      ...rows.map((r) => valueRow(r.label, r.value, r.long,
-        r.label === '代理配置' ? 'warn' : 'info'))),
+    environmentUnread ? el('p', { class: 'error' }, '运行环境未完整读回，不能判定本机状态。')
+      : el('ul', { class: 'list' }, ...rows.map((r) => valueRow(r.label, r.value, r.long,
+          r.label === '代理配置' ? 'warn' : 'info'))),
     indexLine,
-    el('p', { class: 'view-hint' },
-      '本服务没有备份路由：备份是文件系统操作，这一页不伪造"备份"按钮。'
-      + '写入以追加方式保存，诊断读数来自本次实时读回。'));
+    el('p', {}, el('span', { class: 'tag neutral' }, '备份未接入'), ' 备份是文件系统操作，工作台不执行。'));
 
+  const appearancePanel = document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3' ? renderAppearancePanel() : null;
+  const sections = [...(appearancePanel ? [appearancePanel] : []), modelsPanel, targetProfilesPanel, importPanel, backupPanel];
+  const jump = el('nav', { class: 'kb-actions', 'aria-label': '设置分区' },
+    ...[...(appearancePanel ? ['外观'] : []), '模型服务', '目标工具档案', '导入更新', '备份与诊断'].map((label, i) => {
+      const section = sections[i];
+      section.tabIndex = -1;
+      return el('button', { type: 'button', class: 'ghost-btn', 'aria-controls': section.id,
+        onclick: () => { section.focus({ preventScroll: true }); section.scrollIntoView({ block: 'start' }); } }, label);
+    }));
   target.replaceChildren(
-    pageHead,
+    pageHead, jump,
+    ...(appearancePanel ? [appearancePanel] : []),
     el('div', { class: 'two-col' }, modelsPanel, targetProfilesPanel),
     el('div', { class: 'two-col' }, importPanel, backupPanel),
     el('details', { class: 'advanced' },
@@ -4641,6 +4695,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
           el('strong', {}, row.title)),
         el('small', {}, row.summary),
         el('small', {}, `适用：${targets}`),
+        el('small', {}, `来源版本：${row.source_version || '未记录'} · 许可：${row.license || '未记录'}（${row.license_status || '未记录'}）`),
         ...(why ? [el('small', { class: 'muted' }, why)] : [])),
       el('div', { class: 'kb-badges' }, ...badges));
   };
@@ -4770,8 +4825,10 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
         el('h2', {}, promptOnly ? '提示词库' : '知识与提示词库'),
         el('p', {}, promptOnly ? '保存与修订可复用的提示词正文。本页不发送到外部工具，也不等于已绑定任务。'
           : '检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。')),
-      el('div', { class: 'page-actions' }, newButton, importButton, rebuildButton,
-        ...(promptOnly ? [el('a', { href: '#/knowledge', class: 'ghost-btn' }, '查看全部知识条目')] : []))),
+      el('div', { class: 'page-actions' }, newButton, importButton, rebuildButton)),
+    relatedViews('资源库相关入口', promptOnly
+      ? [['#/knowledge', '查看全部知识条目'], ['#/prompts', '按项目装配提示词'], ['#/brand-systems', '品牌登记版本']]
+      : [['#/knowledge?scope=prompt', '只看提示词'], ['#/tools', '查看工具与连接授权'], ['#/evidence', '查看项目许可依据']]),
     searchForm,
     // 检索说明压成一句。改前这句 50 余字且与标题区重叠。
     // 「精确匹配」四个字必须留：三个标签框收进折叠区后，placeholder 不再自带这个语义，
@@ -4782,6 +4839,12 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     meta,
     formHost,
     el('div', { class: 'split kb-split' }, listPanel, detailHost),
+    ...(!promptOnly ? [el('details', { class: 'advanced' },
+      el('summary', {}, '外部来源与授权边界'),
+      el('div', { class: 'advanced-body' },
+        el('p', {}, el('span', { class: 'tag neutral' }, 'AAOS 未接入'),
+          ' 只浏览或导入本机条目，不连接或同步外部知识库。'),
+        el('p', {}, '选中条目可查看登记的来源版本、许可范围和失效判断；登记、失效与撤销外部系统权限不是同一个操作。')))] : []),
     notes);
 
   const initial = await load(0);
@@ -7675,7 +7738,9 @@ export async function projectPickerPanel(target: HTMLElement, title: string,
     ...(preamble ? [preamble] : []),
     el('label', { class: 'project-picker' }, '项目', select), content,
     ...shapeNoticeRows(data));
+  let loadRevision = 0;
   const load = async (): Promise<void> => {
+    const revision = ++loadRevision;
     const id = select.value;
     if (!id) {
       // Three routed views (创作工具 / 交付中心 / 证据系统) shared this handler and
@@ -7691,9 +7756,10 @@ export async function projectPickerPanel(target: HTMLElement, title: string,
     }
     content.replaceChildren(el('p', { class: 'view-loading' }, '正在读回该项目…'));
     try {
-      content.replaceChildren(await body(id));
+      const result = await body(id);
+      if (loadRevision === revision) content.replaceChildren(result);
     } catch (error) {
-      content.replaceChildren(el('p', { class: 'error' }, `读回失败：${errMsg(error)}`));
+      if (loadRevision === revision) content.replaceChildren(el('p', { class: 'error' }, `读回失败：${errMsg(error)}`));
     }
   };
   select.onchange = () => { void load(); };
@@ -7710,8 +7776,9 @@ export async function renderProjects(target: HTMLElement): Promise<void> {
   const pageHead = el('div', { class: 'page-head' },
     el('div', {},
       el('h2', {}, '项目'),
-      el('p', {}, '支持筛选、编辑与本地持久化。数据来自服务端台账；新建 / 选择项目在工作台执行，本页只读回。')),
+      el('p', {}, '回到已有设计项目，或查看固定成果；本页读取服务端台账。')),
     el('div', { class: 'page-actions' },
+      el('a', { class: 'ghost-btn', href: '#/result-canvas' }, '打开成果画布'),
       el('button', {
         type: 'button', class: 'primary-btn',
         onclick: () => { window.location.hash = '#/handoffs?create=1&fresh=1'; },
@@ -7794,11 +7861,14 @@ function toolDirectoryPanel(hash: string): HTMLElement {
   const panel = el('section', { class: 'panel', 'aria-label': '本机工具与连接目录' },
     el('h3', {}, '本机工具与连接目录'),
     el('p', {}, '登记、探测资格、连接、授权是不同事实。只查看本机内核已登记的操作和探测记录，不启动软件、适配器或模型。'),
+    el('p', {}, el('span', { class: 'tag neutral' }, '技能安装与权限变更未接入此目录'),
+      ' 此处只核对登记与读回证据。'),
     el('div', { class: 'actions' },
       ...(focus.length ? [el('a', { href: '#/tools', class: 'ghost-btn' }, '返回工具目录')] : []),
       ...(valid ? [reload] : []),
       el('a', { href: '#/automation', class: 'ghost-btn' }, '查看自动化连接器登记'),
-      el('a', { href: '#/capabilities', class: 'ghost-btn' }, '查看能力目录')),
+      el('a', { href: '#/capabilities', class: 'ghost-btn' }, '查看能力目录'),
+      el('a', { href: '#/knowledge', class: 'ghost-btn' }, '查看本机知识与来源')),
     body);
   const label = { tool: '本机处理组件', connection: '外部连接' } as const;
   const rowId = (row: ToolRegistryReading, kind: ToolRegistryKind) =>
@@ -8606,7 +8676,10 @@ export async function renderEvidence(target: HTMLElement): Promise<void> {
         + '交付登记的预检和收据需要选中交付包后读取。能力探测记录由上方卡片读取。'),
       ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp));
     return done;
-  }, qualificationEvidencePanel());
+  }, el('div', {},
+    el('p', { class: 'view-hint' }, '这里查看设计项目证据。工作执行证据的区间查询尚未接入此界面。'),
+    relatedViews('证据相关入口', [['#/deliverables', '查交付包与收据'], ['#/records', '查执行事件'], ['#/knowledge', '查知识来源与使用许可']]),
+    qualificationEvidencePanel()));
 }
 
 // 项目详情 — B07 routes.json 的 `/projects/:id`（project-detail）。W03「项目中心」
@@ -9960,6 +10033,30 @@ export async function renderProjectDetail(id: string, target: HTMLElement): Prom
     ...shapeNoticeRows(bundlesResp, layerResp, listing, systemsResp, tasks, tokensResp));
 }
 
+function renderUnknownRoute(target: HTMLElement): HTMLElement {
+  const heading = el('h2', { tabindex: '-1' }, '找不到此页');
+  target.replaceChildren(el('section', { class: 'route-recovery panel', 'aria-labelledby': 'missing-route-title' },
+    el('small', { class: 'eyebrow' }, 'AIWORK / 地址不可用'), heading,
+    el('p', {}, '这个地址可能不完整，或入口已迁移。此页保留原地址，没有切换项目、任务或成果版本。'),
+    el('div', { class: 'actions' },
+      el('a', { class: 'primary-btn', href: '#/dashboard' }, '返回工作台'),
+      el('a', { class: 'ghost-btn', href: '#/projects' }, '打开项目'),
+      el('a', { class: 'ghost-btn', href: '#/handoffs' }, '打开任务交接'))));
+  heading.id = 'missing-route-title';
+  return heading;
+}
+
+export function resolveAppView(hash: string): AppView {
+  if (isProjectMaterialPath(hash)) return 'project-material';
+  if (projectDetailId(hash)) return 'project-detail';
+  if (capabilityDetailId(hash)) return 'capability-detail';
+  if (domainDetailId(hash)) return 'domain-detail';
+  const path = hashPath(hash);
+  if (path === '#/compatibility') return 'workbench';
+  if (path === '#/result-canvas') return 'result-canvas';
+  return ROUTE_VIEWS.find(route => route.hash === path)?.view ?? 'unknown-route';
+}
+
 export async function renderRoute(view: AppView, target: HTMLElement): Promise<void> {
   // D06: entering a view retires the previous view's in-flight reads. Without this, a slow read
   // for the page the operator just left resolved into the new page's DOM -- the same class of
@@ -9969,6 +10066,8 @@ export async function renderRoute(view: AppView, target: HTMLElement): Promise<v
   cancelPendingReads();
   target.replaceChildren();
   switch (view) {
+    case 'unknown-route': renderUnknownRoute(target); return;
+    case 'result-canvas': await renderResultCanvas(target, window.location.hash); return;
     case 'handoffs': await renderHandoffs(target); return;
     case 'dashboard': await renderDashboard(target); return;
     case 'current-work': await renderCurrentWork(target); return;
@@ -10129,26 +10228,7 @@ export function mountAppShell(): void {
     }
   };
 
-  const current = (): AppView => {
-    // Parameterized B07 route resolved BEFORE the exact-match table (it has no
-    // ROUTE_VIEWS entry by design — see the AppView comment).
-    if (isProjectMaterialPath(window.location.hash)) return 'project-material';
-    if (projectDetailId(window.location.hash)) return 'project-detail';
-    // DL-UI-U03 / R2 §5: same shape for one capability's detail address.
-    if (capabilityDetailId(window.location.hash)) return 'capability-detail';
-    // R2 §2: one domain pack's detail address, same shape again.
-    if (domainDetailId(window.location.hash)) return 'domain-detail';
-    if (hashPath(window.location.hash) === '#/compatibility') return 'workbench';
-    // A condition (`#/capabilities?domain=…`) changes what a view shows, never which view it
-    // is: matching the raw hash here made a conditional address fall through to the legacy
-    // workbench page, i.e. the condition silently lost the route it was carried on.
-    const match = ROUTE_VIEWS.find((route) => route.hash === hashPath(window.location.hash));
-    // Dev-mode: an empty hash defaults to the dashboard (the informative B10
-    // page) instead of the bare legacy single-page workbench, so opening the
-    // dev server URL with no hash still shows a populated view.
-    if (!match && devMode()) return 'dashboard';
-    return match ? match.view : 'workbench';
-  };
+  const current = (): AppView => resolveAppView(window.location.hash);
 
   // WCAG 2.4.1 bypass block. The link is the first child of <body>, so it survives
   // both shells; whichever shell is visible owns "main content". Its static href
@@ -10187,6 +10267,11 @@ export function mountAppShell(): void {
     if (showWorkbench) {
       workspace.hidden = !connected;
       active('workbench');
+      if (routeView.firstChild) {
+        cancelPendingReads();
+        routeView.replaceChildren();
+        routeView.removeAttribute('aria-busy');
+      }
       return;
     }
     login.hidden = true;
@@ -10195,6 +10280,14 @@ export function mountAppShell(): void {
     // entry highlighted -- opening a detail must not read as having left the list.
     active(DETAIL_NAV_OWNER[view] ?? view);
     const target = byId<HTMLDivElement>('route-view');
+    if (view === 'unknown-route') {
+      cancelPendingReads();
+      const heading = renderUnknownRoute(target);
+      target.removeAttribute('aria-busy');
+      announceRoute(viewLabel(view));
+      heading.focus();
+      return;
+    }
     if (!token && !devMode()) {
       // No service token in memory and no dev bypass: the API views would only
       // 401. Say so instead of faking data (no phantom KPIs before a
@@ -10435,8 +10528,69 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key === 'Escape' && sidebar.classList.contains('open')) setNavOpen(false);
   });
+  // Desktop V3: keep all existing routes and their permission checks. The rail
+  // offers short, direct routes, while the existing complete index remains a disclosure.
+  const v3Area = (view: string): string =>
+    ['current-work', 'executions', 'automation-connectors', 'evidence', 'collaboration'].includes(view)
+      ? 'governance'
+      : ['knowledge', 'prompt-intelligence', 'research', 'brand-systems', 'capabilities',
+          'capability-detail', 'creative-tools', 'design-domains', 'domain-detail', 'model-selection',
+          'target-profiles', 'settings', 'ui-states', 'ui-components'].includes(view)
+        ? 'resources' : 'creative';
+  const v3Tabs = [
+    { id: 'creative', label: '创意制作', href: '#/dashboard' },
+    { id: 'governance', label: 'Agent 治理', href: '#/current-work' },
+    { id: 'resources', label: '资源库', href: '#/knowledge' },
+  ].map(({ id, label, href }) => el('a', { href, dataset: { v3Area: id } }, label));
+  const v3RailLinks = {
+    creative: [
+      ['dashboard', '▦', '概览', '#/dashboard'], ['projects', '▤', '项目', '#/projects'],
+      ['intake', '◇', '灵感', '#/intake'], ['handoffs', '↗', '交接', '#/handoffs'],
+      ['result-canvas', '▣', '成果', '#/result-canvas'], ['records', '≡', '历史', '#/records'],
+    ],
+    governance: [
+      ['current-work', '▦', '队列', '#/current-work'], ['executions', '≡', '执行', '#/executions'],
+      ['evidence', '▤', '证据', '#/evidence'], ['automation-connectors', '◇', '连接', '#/automation'],
+    ],
+    resources: [
+      ['knowledge', '▤', '知识', '#/knowledge'], ['prompt-intelligence', '◇', '提示词', '#/prompts'],
+      ['brand-systems', '▣', '品牌', '#/brand-systems'], ['creative-tools', '⌘', '工具', '#/tools'],
+      ['capabilities', '▦', '能力', '#/capabilities'],
+    ],
+    common: [['settings', '⚙', '设置', '#/settings']],
+  };
+  const v3Rail = Object.entries(v3RailLinks).flatMap(([area, links]) => links.map(([view, icon, label, href]) =>
+    el('a', { href, dataset: { v3Route: view, v3RailArea: area } },
+      el('span', { 'aria-hidden': 'true' }, icon!), el('strong', {}, label!))));
+  const v3Menu = el('button', { type: 'button', class: 'v3-index-trigger',
+    'aria-expanded': 'false', 'aria-controls': 'app-sidebar' },
+    el('span', { 'aria-hidden': 'true' }, '☰'), el('strong', {}, '全功能'));
+  function closeV3Index(restoreFocus = false): void {
+    sidebar.classList.remove('v3-index-open');
+    v3Menu.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) v3Menu.focus();
+  }
+  v3Menu.onclick = () => {
+    if (sidebar.classList.contains('v3-index-open')) { closeV3Index(); return; }
+    sidebar.classList.add('v3-index-open');
+    v3Menu.setAttribute('aria-expanded', 'true');
+    sidebar.querySelector<HTMLElement>('.nav button:not(.is-folded)')?.focus();
+  };
+  window.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && sidebar.classList.contains('v3-index-open')) closeV3Index(true);
+  });
+  sidebar.addEventListener('click', (event: Event) => {
+    if (sidebar.classList.contains('v3-index-open') &&
+        (event.target as HTMLElement).closest('button[data-route]')) closeV3Index(true);
+  });
+  const v3Toolbar = el('div', { class: 'v3-toolbar' },
+    el('a', { class: 'v3-brand', href: '#/dashboard', 'aria-label': 'AIWORK 工作台' },
+      el('span', { 'aria-hidden': 'true' }, '///'), 'AIWORK'),
+    el('a', { class: 'v3-project', href: '#/projects' }, '项目'),
+    el('nav', { class: 'v3-primary-nav', 'aria-label': '工作区一级导航' }, ...v3Tabs));
   const topbar = el('header', { class: 'topbar' },
     navToggle,
+    v3Toolbar,
     el('div', { class: 'search', id: 'openPalette', role: 'button', tabindex: '0' },
       `${modKey} K\u3000搜索页面 / 命令 / 资源`),
     // DL-KB-06：右上角的设置入口。它是普通 .ghost-btn，不是 .app-nav-item —— 后者必须与
@@ -10464,6 +10618,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   const app = el('div', { class: 'app', id: 'b10-app' },
     el('div', { class: 'ambient' }),
     el('div', { class: 'grid-bg' }),
+    el('nav', { class: 'v3-rail', 'aria-label': '工作区快捷入口' }, ...v3Rail, v3Menu),
     sidebar,
     el('main', { class: 'main' },
       topbar,
@@ -10498,6 +10653,19 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     // `hidden` on .app needs an explicit rule (an author `display:grid` beats
     // the UA [hidden] rule) — see `.app[hidden]` in style.css.
     app.hidden = !routed;
+    app.dataset.v3View = view;
+    const selectedArea = v3Area(view);
+    app.dataset.v3Area = selectedArea;
+    for (const tab of v3Tabs) {
+      if (tab.getAttribute('data-v3-area') === selectedArea) tab.setAttribute('aria-current', 'location');
+      else tab.removeAttribute('aria-current');
+    }
+    for (const item of v3Rail) {
+      item.hidden = item.dataset.v3RailArea !== 'common' && item.dataset.v3RailArea !== selectedArea;
+      const activeView = view === 'result-canvas' ? view : (DETAIL_NAV_OWNER[view as AppView] ?? view);
+      if (item.getAttribute('data-v3-route') === activeView) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
     offlineNotice.hidden = Boolean(token) || !devMode();
     if (legacyNav) legacyNav.toggleAttribute('hidden', routed);
     for (const node of legacyChrome) node.toggleAttribute('hidden', routed);
@@ -10509,7 +10677,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     for (const item of Array.from(sidebar.querySelectorAll<HTMLElement>('.nav button'))) {
       // A project-detail page has no nav button of its own (B10's sidebar has no
       // detail entry), so keep 项目 highlighted while it is open.
-      const highlight = view === 'project-detail' ? 'projects' : view;
+      const highlight = DETAIL_NAV_OWNER[view as AppView] ?? view;
       const selected = item.dataset.route === highlight;
       item.classList.toggle('active', selected);
       if (selected) {
@@ -10883,7 +11051,7 @@ function wireB10Topbar(openPalette: () => void, openDrawer: () => void): void {
 // 而不是留一个按下去什么都不发生的开关（那正是本任务包禁的假动作）。
 // ============================================================================
 
-export type PaletteId = 'design-lab' | 'ui2026' | 'stitch' | 'aiwork-v2';
+export type PaletteId = 'design-lab' | 'ui2026' | 'stitch' | 'aiwork-v2' | 'aiwork-v3';
 export type SchemeId = 'dark' | 'light';
 
 interface PaletteSpec {
@@ -10912,6 +11080,8 @@ const PALETTES: readonly PaletteSpec[] = [
     missingScheme: '这份基线只声明了浅色一侧的值，暗色不自造。' },
   { id: 'aiwork-v2', label: 'AIWORK V2', schemes: ['light'],
     missingScheme: 'V2 使用深色侧栏与浅色工作区；旧黑白主题仍保留。' },
+  { id: 'aiwork-v3', label: 'AIWORK V3', schemes: ['dark'],
+    missingScheme: 'V3 采用深色专业工作台；需要浅色可切换既有黑白或 V2 色板。' },
 ];
 
 function paletteSpec(id: PaletteId): PaletteSpec {
@@ -10952,10 +11122,10 @@ export function readThemeChoice(): { palette: PaletteId; scheme: SchemeId } {
   // attribute -- the switch would silently fall back to the default instead of saying so.
   const knownPalette = (value: string | null): PaletteId | null =>
     (PALETTES.some((entry) => entry.id === value) ? value as PaletteId : null);
-  // Only the current official local launcher defaults to the V2 visual language.
+  // Only the current official local launcher defaults to the V3 visual language.
   // An existing explicit palette URL and the historical manual launcher stay intact.
   const fallback: PaletteId = typeof document !== 'undefined' && document.body?.dataset?.localSession === 'auto'
-    ? 'aiwork-v2' : PALETTES[0].id;
+    ? 'aiwork-v3' : PALETTES[0].id;
   const palette: PaletteId = knownPalette(applied.palette) ?? knownPalette(urlParam('palette')) ?? fallback;
   const spec = paletteSpec(palette);
   const fromUrlScheme = urlParam('scheme');
@@ -11310,6 +11480,7 @@ export function mountThemeControls(): void {
   if (sidebar) sidebar.append(buildThemeControls());
   if (flatNav) flatNav.append(buildThemeControls());
   applyTheme();
+  restoreAppearance();
 }
 
 /**
@@ -11746,9 +11917,9 @@ async function loadTaskEvents(projectId: string, job: string, host: HTMLElement)
 export async function renderRecords(target: HTMLElement): Promise<void> {
   await projectPickerPanel(target, viewLabel('records'),
     async (projectId: string) => recordsBody(projectId),
-    el('p', { class: 'view-hint' },
-      '这里列出服务里真实存在的作业：状态词、尝试次数与取消标记都来自读回，不是界面推断。'
-      + '没有任务的项目会如实显示空列表，不会画出示例记录。'));
+    el('div', {},
+      relatedViews('制作记录相关入口', [['#/executions', '执行历史与费用依据'], ['#/evidence', '打开项目证据'], ['#/handoffs?workCreate=1', '新建维护任务']]),
+      el('p', { class: 'view-hint' }, '选择项目后，展开单条任务查看最近事件。取消请求不等于宿主已经确认。')));
 }
 
 /** DL-UI-U06 · 运行与恢复现场。只读投影：这里没有任何按钮会启动宿主，也没有一个判定词。
@@ -13578,9 +13749,9 @@ async function promptIntelligencePanel(projectId: string): Promise<HTMLElement> 
 export async function renderPromptIntelligence(target: HTMLElement): Promise<void> {
   await projectPickerPanel(target, viewLabel('prompt-intelligence'),
     async (projectId: string) => promptIntelligencePanel(projectId),
-    el('p', { class: 'view-hint' },
-      '从简报与方向装配可逐段追溯的正文，或把观测反推成一条已存资产的描述。'
-      + '不运行模型、不调用宿主、不替人验收。'),
+    el('div', {},
+      relatedViews('提示词工程相关入口', [['#/knowledge?scope=prompt', '浏览可复用提示词及修订'], ['#/brand-systems', '查看品牌登记版本']]),
+      el('p', { class: 'view-hint' }, '从项目简报与方向装配提示词，或根据项目资产记录整理描述。不运行模型。')),
     '本页向本机服务提交生成请求并把产出存为一条结果（只写本机状态库，不外发）；'
       + '签署同样只写本机，不导出、不发送，也不修改任何已交付版本。');
 }

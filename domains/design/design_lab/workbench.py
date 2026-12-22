@@ -21,7 +21,7 @@ ROUTES = {'/workbench': ('index.html', 'text/html'),
 # design-lab/scripts/verify_workbench_packaging.py fails the wheel-install job when
 # the installed bytes differ from the committed ones.
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
-       "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+       "img-src data:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
        "frame-ancestors 'none'; object-src 'none'")
 
 

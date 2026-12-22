@@ -1,3 +1,39 @@
+/*! @panzoom/panzoom 4.6.0 — SPDX-License-Identifier: MIT
+Copyright 2016-2019 Timmy Willison
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+*/
+/*!
+Copyright (c) Microsoft Corporation.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+*/
 let chosenDirection = null;
 let designRequest = 0;
 let boundSystems = [];
@@ -34,18 +70,18 @@ async function loadDesignSystems() {
     })
   );
 }
-const shortId = (id) => id.slice(-8);
-function versionOf(id, versions) {
-  const known = versions.get(id);
-  return known === void 0 ? `未知版本（${shortId(id)}）` : `版本 ${known}（${shortId(id)}）`;
+const shortId = (id2) => id2.slice(-8);
+function versionOf(id2, versions) {
+  const known = versions.get(id2);
+  return known === void 0 ? `未知版本（${shortId(id2)}）` : `版本 ${known}（${shortId(id2)}）`;
 }
 function versionState(supersededBy, versions) {
   return supersededBy === null ? "当前" : `已取代 → ${versionOf(supersededBy, versions)}`;
 }
-function rowButton(label, action) {
+function rowButton(label2, action) {
   const element = document.createElement("button");
   element.type = "button";
-  element.textContent = label;
+  element.textContent = label2;
   element.onclick = () => Promise.resolve(action()).catch((error) => setStatus(errMsg(error), true));
   return element;
 }
@@ -127,9 +163,9 @@ function renderDesignLayer(data) {
   }
   if (focusRows.length) focusRows[0].focus();
 }
-function info(id) {
+function info(id2) {
   const li = document.createElement("li");
-  li.id = id;
+  li.id = id2;
   li.className = "empty";
   li.textContent = "尚未绑定设计系统。";
   return li;
@@ -287,9 +323,9 @@ function revisionHint(error) {
   if (code === "UNAUTHORIZED") return "访问令牌无效或已过期（UNAUTHORIZED）；请断开后重新连接本机服务。";
   return `${code}；本次修订未被接受，服务端未写入任何内容。`;
 }
-function splitList(raw, maxLen, label) {
+function splitList(raw, maxLen, label2) {
   const items = raw ? raw.split(",").map((value) => value.trim()).filter(Boolean) : [];
-  if (items.some((item) => item.length > maxLen)) throw new Error(`${label}每项不能超过 ${maxLen} 个字符`);
+  if (items.some((item) => item.length > maxLen)) throw new Error(`${label2}每项不能超过 ${maxLen} 个字符`);
   return items;
 }
 function loadBriefRevision(brief, focusForm = true) {
@@ -297,7 +333,7 @@ function loadBriefRevision(brief, focusForm = true) {
   const boxes = Array.from(document.querySelectorAll('input[name="reference-asset"]'));
   const known = new Set(boxes.map((box) => box.value));
   for (const box of boxes) box.checked = brief.reference_asset_ids.includes(box.value);
-  revisionBriefCarried = brief.reference_asset_ids.filter((id) => !known.has(id));
+  revisionBriefCarried = brief.reference_asset_ids.filter((id2) => !known.has(id2));
   byId("revision-brief-title").value = brief.title;
   byId("revision-brief-goals").value = brief.goals.join(", ");
   byId("revision-brief-constraints").value = brief.constraints ?? "";
@@ -467,7 +503,7 @@ function resetDesignRevision() {
   byId("direction-lineage-title").textContent = "";
   byId("design-binding-active").textContent = "";
 }
-const byId = (id) => document.getElementById(id);
+const byId = (id2) => document.getElementById(id2);
 let token = "";
 let connected = false;
 let connectGeneration = 0;
@@ -491,14 +527,14 @@ let planBusy = false;
 let patchSource = null;
 let submittedPatch = null;
 let patchBusy = false;
-const setStatus = (text, error = false) => {
+const setStatus = (text2, error = false) => {
   const el2 = byId("status");
-  el2.textContent = text;
+  el2.textContent = text2;
   el2.classList.toggle("error", error);
   const main = typeof document.querySelector === "function" ? document.querySelector("body > main") : null;
   if (main && main.hidden) {
     const live = document.querySelector(".sr-status");
-    if (live) live.textContent = text;
+    if (live) live.textContent = text2;
   }
 };
 const errMsg = (error) => error instanceof Error ? error.message : String(error);
@@ -590,18 +626,18 @@ async function api(path, body, options = {}) {
   }
   return value;
 }
-function setListNotice(listId, text) {
+function setListNotice(listId, text2) {
   const list = byId(listId);
   const li = document.createElement("li");
   li.className = "empty";
-  li.textContent = text;
+  li.textContent = text2;
   list.replaceChildren(li);
 }
-function button(list, label, action) {
+function button$2(list, label2, action) {
   const li = document.createElement("li");
   const b = document.createElement("button");
   b.type = "button";
-  b.textContent = label;
+  b.textContent = label2;
   b.onclick = () => action().catch((error) => setStatus(errMsg(error), true));
   li.append(b);
   byId(list).append(li);
@@ -616,7 +652,7 @@ function resetProject() {
   pendingImport = null;
   nativeCursor = null;
   byId("native-info").textContent = "";
-  for (const id of [
+  for (const id2 of [
     "assets",
     "tasks",
     "events",
@@ -629,10 +665,10 @@ function resetProject() {
     "direction-lineage",
     "recent-plans"
   ])
-    byId(id).replaceChildren();
+    byId(id2).replaceChildren();
   byId("recent-plans-info").textContent = "未选项目，因此这一列没有读过任何方案。";
   resetDesignRevision();
-  for (const id of ["preview", "retry-import", "more-tasks", "more-events", "more-native"]) byId(id).hidden = true;
+  for (const id2 of ["preview", "retry-import", "more-tasks", "more-events", "more-native"]) byId(id2).hidden = true;
   byId("preview").removeAttribute("src");
   byId("preview-empty").hidden = false;
   byId("asset-info").textContent = "";
@@ -702,19 +738,19 @@ async function tasks(append = false) {
   if (!data || current !== epoch || request !== taskRequest) return;
   if (!append) byId("tasks").replaceChildren();
   for (const task of data.tasks) {
-    button("tasks", `${task.kind} · ${task.state} · attempt ${task.attempt.attempt_no} · ${task.job_id.slice(-12)}`, () => loadEvents(task.job_id));
+    button$2("tasks", `${task.kind} · ${task.state} · attempt ${task.attempt.attempt_no} · ${task.job_id.slice(-12)}`, () => loadEvents(task.job_id));
     if (task.kind.endsWith("-native") && task.attempt.state === "RECEIPTED")
-      button("tasks", `导出交付包 · ${task.job_id.slice(-12)} · rights/质量待审`, () => exportBundle(task));
+      button$2("tasks", `导出交付包 · ${task.job_id.slice(-12)} · rights/质量待审`, () => exportBundle(task));
     if (["illustrator-native", "photoshop-native"].includes(task.kind) && task.attempt.state === "RECEIPTED")
-      button("tasks", `修改对象 · ${task.job_id.slice(-12)}`, async () => {
+      button$2("tasks", `修改对象 · ${task.job_id.slice(-12)}`, async () => {
         if (current !== epoch) return;
         patchSource = { owner, job: task.job_id, attempt: task.attempt.attempt_id };
         byId("patch-source").textContent = `来源 ${task.job_id} · ${task.attempt.attempt_id}。将在新副本修改，不覆盖原件。`;
       });
     if (task.kind.endsWith("-native") && ["PENDING", "RUNNING", "OUTCOME_UNKNOWN"].includes(task.attempt.state))
-      button("tasks", `请求取消 · ${task.job_id.slice(-12)}`, () => cancelTask(task));
+      button$2("tasks", `请求取消 · ${task.job_id.slice(-12)}`, () => cancelTask(task));
     if (task.kind.endsWith("-native") && task.attempt.state === "PENDING")
-      button("tasks", `启动任务 · ${task.job_id.slice(-12)}`, () => startTask(task));
+      button$2("tasks", `启动任务 · ${task.job_id.slice(-12)}`, () => startTask(task));
   }
   if (!append && !data.tasks.length) setListNotice("tasks", "尚无任务。导入图片后可查看真实记录。");
   taskCursor = data.next_cursor;
@@ -762,8 +798,8 @@ async function exportBundle(task) {
   const response = await fetch(data.download_path, { headers: { Authorization: "Bearer " + access }, cache: "no-store" });
   if (!response.ok) throw new Error("BUNDLE_DOWNLOAD_UNVERIFIED");
   const bytes = await response.arrayBuffer();
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-  if (digest !== data.bundle.sha256 || bytes.byteLength !== data.bundle.byte_size) throw new Error("BUNDLE_HASH_MISMATCH");
+  const digest2 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (digest2 !== data.bundle.sha256 || bytes.byteLength !== data.bundle.byte_size) throw new Error("BUNDLE_HASH_MISMATCH");
   if (current !== epoch) return;
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
   const link = document.createElement("a");
@@ -800,7 +836,7 @@ async function refresh() {
   const [data] = result;
   byId("assets").replaceChildren();
   for (const asset of data.assets)
-    button("assets", `${asset.width} × ${asset.height} · ${asset.media_type} · ${asset.id.slice(-10)}`, () => preview(asset.id));
+    button$2("assets", `${asset.width} × ${asset.height} · ${asset.media_type} · ${asset.id.slice(-10)}`, () => preview(asset.id));
   populateReferencePicker(data.assets.map((asset) => asset.id));
   setStatus("已读取持久化状态。参考素材权利仍需审查。");
 }
@@ -861,16 +897,16 @@ function populateReferencePicker(assetIds) {
     picker.append(li);
     return;
   }
-  for (const id of assetIds) {
+  for (const id2 of assetIds) {
     const li = document.createElement("li");
-    const label = document.createElement("label");
+    const label2 = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
     box.name = "reference-asset";
-    box.value = id;
-    box.checked = selected.has(id);
-    label.append(box, document.createTextNode(" " + id));
-    li.append(label);
+    box.value = id2;
+    box.checked = selected.has(id2);
+    label2.append(box, document.createTextNode(" " + id2));
+    li.append(label2);
     picker.append(li);
   }
 }
@@ -907,7 +943,7 @@ async function nativeAssets(append = false) {
   if (!data || current !== epoch || request !== nativeRequest) return;
   if (!append) byId("native-assets").replaceChildren();
   for (const asset of data.assets)
-    button("native-assets", `校验 ${asset.kind.toUpperCase()} · v${asset.version_no} · ${asset.version_id} · 数据库记录`, () => verifyNative(asset));
+    button$2("native-assets", `校验 ${asset.kind.toUpperCase()} · v${asset.version_no} · ${asset.version_id} · 数据库记录`, () => verifyNative(asset));
   if (!append && !data.assets.length) setListNotice("native-assets", "暂无已登记的 AI/PSD。");
   nativeCursor = data.next_cursor;
   byId("more-native").hidden = nativeCursor === null;
@@ -1146,8 +1182,8 @@ function el(tag, attrs = {}, ...children) {
   node.append(...children);
   return node;
 }
-function en(text) {
-  return el("span", { lang: "en" }, text);
+function en(text2) {
+  return el("span", { lang: "en" }, text2);
 }
 const SHAPE_MISSING = Symbol.for("design-lab/shape-missing");
 const DISCONNECTED = Symbol.for("design-lab/disconnected");
@@ -1208,6 +1244,817 @@ function emptyTd(value, noun, hint, colspan) {
   const [head, note] = emptyWording(value, noun, hint);
   return el("td", { colspan: String(colspan) }, `${head} ${note}`);
 }
+const STORAGE_KEY = "aiwork:appearance:v1";
+const SCHEMA = "aiwork.appearance";
+const MAX_THEMES = 5;
+const MAX_SOURCE = 3 * 1024 * 1024;
+const MAX_IMAGE = 220 * 1024;
+const MAX_CONFIG = (MAX_THEMES + 1) * MAX_IMAGE + 16 * 1024;
+const JPEG_URL = "data:image/jpeg;base64,";
+const HEX = /^#[0-9a-f]{6}$/i;
+const choices = {
+  preset: { pearl: "珍珠白橙（默认）", graphite: "深石墨（专业审稿）", paper: "雾白" },
+  background: { solid: "纯色", gradient: "渐变", image: "本地图片" },
+  font: { "13": "13 px", "14": "14 px", "15": "15 px", "16": "16 px" },
+  density: { compact: "紧凑", standard: "标准", comfortable: "舒展" },
+  radius: { square: "方正", soft: "适中", round: "柔和" },
+  shadow: { none: "无", subtle: "轻", medium: "中" },
+  motion: { off: "关闭", subtle: "轻", standard: "标准" },
+  review: { black: "近黑", charcoal: "深灰", gray: "中灰" }
+};
+const colors = {
+  shell: "外壳底色",
+  gradient: "渐变终点",
+  nav: "顶栏",
+  side: "侧栏",
+  panel: "面板",
+  workspace: "工作区",
+  accent: "强调色"
+};
+const palettes = {
+  // 2026-12-22 owner 视觉决策：默认改为中性珍珠白 + 活力橙；深石墨降级为可选的
+  // 专业审稿预设。色值按实际叠色实算过（见 .project-local/phase1-20261222-refine/
+  // contrast-check.mjs），语义文字在所有不透明底色上 >= 4.5:1。
+  pearl: {
+    shell: "#f7f7f8",
+    gradient: "#fdf0e6",
+    nav: "#ffffff",
+    side: "#f0f2f4",
+    panel: "#ffffff",
+    workspace: "#f1f3f5",
+    accent: "#f47c32",
+    inkTarget: "#b3490f",
+    text: "#202124",
+    muted: "#626770",
+    line: "#e1e4e8",
+    success: "#1f6b4c",
+    warning: "#8a5a00",
+    danger: "#b3261e",
+    info: "#1f5fa8"
+  },
+  graphite: {
+    shell: "#151619",
+    gradient: "#272a30",
+    nav: "#151619",
+    side: "#191b1f",
+    panel: "#202227",
+    workspace: "#101216",
+    accent: "#eaa16f",
+    inkTarget: "#f4a477",
+    text: "#f1f2f4",
+    muted: "#b6bbc5",
+    line: "#3d4149",
+    success: "#92d5b6",
+    warning: "#edc47d",
+    danger: "#ffadb4",
+    info: "#a9c7ed"
+  },
+  paper: {
+    shell: "#eeece8",
+    gradient: "#dedbd6",
+    nav: "#f7f6f4",
+    side: "#eceae6",
+    panel: "#fcfbf9",
+    workspace: "#f2f0ed",
+    accent: "#8b452a",
+    inkTarget: "#8b452a",
+    text: "#25272b",
+    muted: "#52555d",
+    line: "#cbc8c2",
+    success: "#21624b",
+    warning: "#785017",
+    danger: "#933749",
+    info: "#345981"
+  }
+};
+function preset(p = "pearl") {
+  const { shell, gradient, nav, side, panel, workspace, accent } = palettes[p];
+  return {
+    preset: p,
+    shell,
+    gradient,
+    nav,
+    side,
+    panel,
+    workspace,
+    accent,
+    background: "solid",
+    font: "14",
+    density: "standard",
+    radius: "soft",
+    shadow: "subtle",
+    motion: "standard",
+    review: "charcoal"
+  };
+}
+function config(active = preset(), themes = []) {
+  return { schema: SCHEMA, version: 1, active, themes };
+}
+function channels(hex2) {
+  return [1, 3, 5].map((offset) => parseInt(hex2.slice(offset, offset + 2), 16));
+}
+function rgbHex(rgb) {
+  return "#" + rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("");
+}
+function mix(from, to, ratio) {
+  const end = channels(to);
+  return rgbHex(channels(from).map((channel, i) => channel + (end[i] - channel) * ratio));
+}
+function luminance(hex2) {
+  const [r, g, b] = channels(hex2).map((byte) => {
+    const n = byte / 255;
+    return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function minimum(color, grounds) {
+  return Math.min(...grounds.map((ground) => contrast(color, ground)));
+}
+function repair(color, toward, grounds, target) {
+  for (let percent = 0; percent < 100; percent += 2) {
+    const adjusted = mix(color, toward, percent / 100);
+    if (minimum(adjusted, grounds) >= target) return adjusted;
+  }
+  return toward;
+}
+function semantic(t) {
+  const p = palettes[t.preset];
+  const dark = t.preset === "graphite";
+  const toward = dark ? "#ffffff" : "#000000";
+  const input = mix(t.panel, toward, dark ? 0.045 : 0.03);
+  const grounds = [t.nav, t.side, t.panel, t.workspace, input];
+  for (const role of ["text", "muted", "success", "warning", "danger", "info"]) {
+    if (minimum(p[role], grounds) < 4.5) {
+      throw new Error("顶栏、侧栏、面板或工作区底色与语义文字未达到 4.5:1，请选择同色阶且对比更高的底色。");
+    }
+  }
+  const accent = t.accent;
+  const tinted = (color) => mix(color, t.panel, 0.1);
+  const repairOnTint = (target) => {
+    for (let percent = 0; percent < 100; percent += 2) {
+      const candidate = mix(t.accent, p.inkTarget, percent / 100);
+      if (minimum(candidate, [...grounds, tinted(candidate)]) >= target) return candidate;
+    }
+    return p.inkTarget;
+  };
+  const accentInk = repairOnTint(4.5);
+  const onAccent = contrast(accent, "#000000") >= contrast(accent, "#ffffff") ? "#000000" : "#ffffff";
+  const focus = repairOnTint(3);
+  const control = repair(p.line, toward, grounds, 3);
+  const soft = mix(t.accent, t.panel, dark ? 0.82 : 0.88);
+  return {
+    ...p,
+    input,
+    accent,
+    accentInk,
+    onAccent,
+    focus,
+    control,
+    soft,
+    textRatio: Math.min(...[p.text, p.muted, p.success, p.warning, p.danger, p.info].map((c) => minimum(c, grounds))),
+    accentRatio: Math.min(minimum(accentInk, [...grounds, tinted(accentInk)]), contrast(onAccent, accent)),
+    focusRatio: minimum(focus, grounds)
+  };
+}
+function record$1(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("配置格式不正确。");
+  return raw;
+}
+function choice(key, value) {
+  if (typeof value !== "string" || !Object.hasOwn(choices[key], value)) throw new Error(`选项无效：${key}。`);
+  return value;
+}
+function hex(raw, key) {
+  if (typeof raw !== "string" || !HEX.test(raw)) throw new Error(`${colors[key]}不是有效颜色，需为 #RRGGBB。`);
+  return raw.toLowerCase();
+}
+function themeName(raw) {
+  if (typeof raw !== "string") throw new Error("请输入主题名称。");
+  const name = raw.trim();
+  if (!name || name.length > 32 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name)) {
+    throw new Error("主题名称须为 1–32 字，且不能含控制字符。");
+  }
+  return name;
+}
+function readTheme(raw, imageFallback) {
+  const value = record$1(raw);
+  const t = {
+    preset: choice("preset", value.preset),
+    background: choice("background", value.background),
+    font: choice("font", value.font),
+    density: choice("density", value.density),
+    radius: choice("radius", value.radius),
+    shadow: choice("shadow", value.shadow),
+    motion: choice("motion", value.motion),
+    review: choice("review", value.review),
+    shell: hex(value.shell, "shell"),
+    gradient: hex(value.gradient, "gradient"),
+    nav: hex(value.nav, "nav"),
+    side: hex(value.side, "side"),
+    panel: hex(value.panel, "panel"),
+    workspace: hex(value.workspace, "workspace"),
+    accent: hex(value.accent, "accent")
+  };
+  semantic(t);
+  if (value.image !== void 0 || t.background === "image") {
+    try {
+      checkStoredImage(value.image);
+      t.image = value.image;
+    } catch (error) {
+      if (!imageFallback) throw error;
+      imageFallback();
+      return withoutImage(t);
+    }
+  }
+  return t;
+}
+function parseConfig(text2, imageFallback) {
+  if (text2.length > MAX_CONFIG) throw new Error("配置文件过大。");
+  const raw = record$1(JSON.parse(text2));
+  if (raw.schema !== SCHEMA || raw.version !== 1) throw new Error("无法识别此外观配置版本（当前支持 v1）。");
+  if (!Array.isArray(raw.themes) || raw.themes.length > MAX_THEMES) throw new Error(`配置最多含 ${MAX_THEMES} 个自定义主题。`);
+  const themes = raw.themes.map((item) => {
+    const row = record$1(item);
+    return { name: themeName(row.name), theme: readTheme(row.theme, imageFallback) };
+  });
+  if (new Set(themes.map(({ name }) => name)).size !== themes.length) throw new Error("自定义主题重名。");
+  return config(readTheme(raw.active, imageFallback), themes);
+}
+function withoutImage(t) {
+  const { image: _image, ...rest } = t;
+  return t.background === "image" ? { ...rest, background: "solid", shell: palettes[t.preset].shell } : rest;
+}
+function imageHeader(bytes) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length >= 24 && data.getUint32(0) === 2303741511 && data.getUint32(4) === 218765834 && data.getUint32(8) === 13 && data.getUint32(12) === 1229472850) {
+    return { mime: "image/png", width: data.getUint32(16), height: data.getUint32(20) };
+  }
+  if (bytes[0] === 255 && bytes[1] === 216) {
+    for (let offset = 2; offset + 4 <= bytes.length; ) {
+      if (bytes[offset++] !== 255) break;
+      while (bytes[offset] === 255) offset++;
+      const marker = bytes[offset++];
+      if (offset + 2 > bytes.length || marker === 218 || marker === 217) break;
+      const size = data.getUint16(offset);
+      if (size < 2 || offset + size > bytes.length) break;
+      if ([192, 193, 194].includes(marker) && size >= 8) {
+        return { mime: "image/jpeg", width: data.getUint16(offset + 5), height: data.getUint16(offset + 3) };
+      }
+      offset += size;
+    }
+  }
+  throw new Error("图片无效，仅支持可解码的 PNG 或 JPEG，不接受 SVG、远程地址或其他格式。");
+}
+function checkStoredImage(raw) {
+  if (typeof raw !== "string" || raw.length > MAX_IMAGE || !raw.startsWith(JPEG_URL)) {
+    throw new Error("外观配置缺少本地背景图，或图片格式 / 大小不符合限制。");
+  }
+  const base64 = raw.slice(JPEG_URL.length);
+  if (!/^[a-z0-9+/]+={0,2}$/i.test(base64) || base64.length % 4 !== 0) throw new Error("本地背景图编码无效。");
+  const { mime, width, height } = imageHeader(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  if (mime !== "image/jpeg" || !width || !height || width > 1280 || height > 1280) {
+    throw new Error("本地背景图须为最长边不超过 1280 px 的 JPEG。");
+  }
+}
+function dataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("无法读取图片。"));
+    reader.onerror = reader.onabort = () => reject(new Error("无法读取图片。"));
+    reader.readAsDataURL(blob);
+  });
+}
+async function decodeImage(src) {
+  const image = new Image();
+  image.src = src;
+  try {
+    await image.decode();
+  } catch {
+    throw new Error("本地背景图解码失败。");
+  }
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error("本地背景图为空。");
+  return image;
+}
+async function readLocalImage(file, backdrop) {
+  if (!file.size || file.size > MAX_SOURCE) throw new Error("图片文件须在 3 MiB 内。");
+  const bytes = await file.arrayBuffer();
+  const { mime, width, height } = imageHeader(new Uint8Array(bytes));
+  const bounded = (w, h) => w > 0 && h > 0 && Math.max(w, h) <= 4096 && w * h <= 12e6;
+  if (!bounded(width, height)) throw new Error("图片须在 4096 px / 1200 万像素内。");
+  const image = await decodeImage(await dataUrl(new Blob([bytes], { type: mime })));
+  if (!bounded(image.naturalWidth, image.naturalHeight)) throw new Error("图片须在 4096 px / 1200 万像素内。");
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("无法生成本地背景副本。");
+  for (const [edge, quality] of [[1280, 0.8], [1024, 0.68], [768, 0.55]]) {
+    const scale = Math.min(1, edge / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    ctx.fillStyle = backdrop;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const result = canvas.toDataURL("image/jpeg", quality);
+    if (result.startsWith(JPEG_URL) && result.length <= MAX_IMAGE) return result;
+  }
+  throw new Error("背景副本仍超过大小限制，请改用较小图片。");
+}
+let committed;
+let warning = "";
+let liveRevision = 0;
+let previewOwner;
+const verifiedImages = /* @__PURE__ */ new Set();
+const decoding = /* @__PURE__ */ new Map();
+function verifyImage(src) {
+  if (verifiedImages.has(src)) return Promise.resolve();
+  const prior = decoding.get(src);
+  if (prior) return prior;
+  const pending = decodeImage(src).then(() => {
+    rememberImage(src);
+  }).finally(() => {
+    decoding.delete(src);
+  });
+  decoding.set(src, pending);
+  return pending;
+}
+function rememberImage(image) {
+  verifiedImages.add(image);
+  if (verifiedImages.size > MAX_THEMES + 1) verifiedImages.delete(verifiedImages.values().next().value);
+}
+function paint(t) {
+  const root = document.documentElement;
+  if (!root?.style?.setProperty || !root.dataset) return;
+  const s = semantic(t);
+  const dark = t.preset === "graphite";
+  const mode = t.background === "image" && !t.image ? "solid" : t.background;
+  const tone = t.shadow === "medium" ? dark ? "0 8px 24px #0006" : "0 8px 24px #20242b29" : t.shadow === "subtle" ? dark ? "0 2px 10px #0005" : "0 2px 10px #20242b17" : "none";
+  const gap = { compact: 8, standard: 12, comfortable: 16 }[t.density];
+  const radius = { square: 2, soft: 7, round: 12 }[t.radius];
+  const motion = { off: ["0ms", "0ms"], subtle: ["100ms", "130ms"], standard: ["120ms", "180ms"] }[t.motion];
+  const decoration = mode === "gradient" ? `linear-gradient(135deg, ${t.shell}, ${t.gradient})` : mode === "image" ? `linear-gradient(${t.shell}b8, ${t.shell}b8), url("${t.image}")` : "none";
+  Object.assign(root.dataset, {
+    appearance: t.preset,
+    appearanceBackground: mode,
+    appearanceDensity: t.density,
+    appearanceMotion: t.motion,
+    appearanceReview: t.review
+  });
+  const variables = {
+    shell: t.shell,
+    decoration,
+    nav: t.nav,
+    side: t.side,
+    panel: t.panel,
+    workspace: t.workspace,
+    input: s.input,
+    "color-scheme": dark ? "dark" : "light",
+    text: s.text,
+    muted: s.muted,
+    line: s.line,
+    control: s.control,
+    accent: s.accent,
+    "accent-ink": s.accentInk,
+    "accent-soft": s.soft,
+    "on-accent": s.onAccent,
+    focus: s.focus,
+    success: s.success,
+    warning: s.warning,
+    danger: s.danger,
+    info: s.info,
+    "font-size": `${t.font}px`,
+    gap: `${gap}px`,
+    radius: `${radius}px`,
+    shadow: tone,
+    "motion-fast": motion[0],
+    motion: motion[1],
+    review: { black: "#080808", charcoal: "#202020", gray: "#6b6b6b" }[t.review]
+  };
+  for (const [key, value] of Object.entries(variables)) root.style.setProperty(`--aw-${key}`, value);
+}
+function apply(t, imageFailure, imageReady) {
+  const revision = ++liveRevision;
+  if (t.background !== "image" || !t.image || verifiedImages.has(t.image)) {
+    paint(t);
+    return;
+  }
+  const src = t.image;
+  paint(withoutImage(t));
+  void verifyImage(src).then(() => {
+    if (revision === liveRevision) {
+      paint(t);
+      imageReady?.();
+    }
+  }, () => {
+    if (revision === liveRevision) imageFailure();
+  });
+}
+function savedConfig() {
+  if (committed) return committed;
+  try {
+    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
+    if (raw !== null && raw !== void 0) return committed = parseConfig(raw, () => {
+      warning = "部分本地图片缺失或无效，已改用纯色。";
+    });
+    if (!globalThis.localStorage) warning = "本地存储不可用，当前使用默认外观。";
+  } catch (error) {
+    warning = error instanceof SyntaxError || !(error instanceof DOMException) ? "本地外观配置损坏或不受支持，已回到默认外观；保存新配置才会替换旧记录。" : "无法读取本地存储，当前使用默认外观。";
+  }
+  return committed = config();
+}
+function restoreAppearance() {
+  if (typeof document === "undefined") return;
+  const current = savedConfig();
+  apply(current.active, () => {
+    committed = config(withoutImage(current.active), current.themes);
+    warning = "本地背景图无法解码，已改用中性纯色；原保存记录未被覆盖。";
+    const notice = document.getElementById("appearance-storage-notice");
+    if (notice) notice.textContent = warning;
+  });
+}
+function optionSelect(key) {
+  return el("select", { id: `appearance-${key}`, class: "input" }, ...Object.entries(choices[key]).map(
+    ([value, label2]) => el("option", { value }, label2)
+  ));
+}
+function label(text2, field2) {
+  return el("label", { class: "appearance-field" }, el("span", {}, text2), field2);
+}
+function button$1(text2, handler, primary = false) {
+  return el("button", { type: "button", class: primary ? "primary-btn" : "ghost-btn", onclick: handler }, text2);
+}
+function message(error) {
+  return error instanceof Error ? error.message : "操作未完成。";
+}
+function renderAppearancePanel() {
+  let draft = savedConfig();
+  let work = 0;
+  let pendingWork = -1;
+  let observer;
+  const notice = el("p", { class: "view-hint", id: "appearance-storage-notice", role: "status" }, warning);
+  const feedback = el("p", { class: "view-hint appearance-status", role: "status" });
+  const ratios = el("p", { class: "view-hint appearance-contrast" });
+  const status = (text2, error = false) => {
+    feedback.textContent = text2;
+    feedback.classList.toggle("error", error);
+  };
+  const panel = el("section", { class: "panel appearance-panel", id: "settings-appearance", "aria-labelledby": "appearance-title" });
+  panel.tabIndex = -1;
+  const present = Object.fromEntries(Object.keys(choices).map((key) => [key, optionSelect(key)]));
+  const presetChoice = present.preset;
+  presetChoice.prepend(el("option", { value: "" }, "选择并载入预设"));
+  const paintFields = Object.fromEntries(Object.keys(colors).map((key) => [
+    key,
+    el("input", { type: "color", id: `appearance-${key}` })
+  ]));
+  const names = el("select", { class: "input", id: "appearance-saved-themes" });
+  const name = el("input", { type: "text", class: "input", id: "appearance-theme-name", maxlength: 32, placeholder: "例如：日间审稿" });
+  const upload = el("input", { type: "file", id: "appearance-image", accept: "image/png,image/jpeg" });
+  const importFile = el("input", { type: "file", id: "appearance-import", accept: ".json,application/json" });
+  const sample = el("img", { alt: "本地外壳背景副本（可点击取色）", decoding: "async", class: "appearance-image-sample" });
+  const gradientField = label(colors.gradient, paintFields.gradient);
+  const copySample = button$1("取中心色作强调", () => sampleColor(0.5, 0.5));
+  const imageControls = el(
+    "div",
+    { class: "appearance-image-controls" },
+    label("选择本地背景图", upload),
+    el("p", { class: "view-hint" }, "PNG / JPEG · 3 MiB 内 · 最长边 4096 px · 最多 1200 万像素；保存的是缩小后的本机副本。"),
+    sample,
+    el("div", { class: "kb-actions" }, copySample, button$1("清除背景图", () => update(withoutImage(draft.active), "已移除草稿中的背景图。")))
+  );
+  function syncFields() {
+    const t = draft.active;
+    for (const key of Object.keys(present)) present[key].value = key === "preset" ? "" : t[key];
+    for (const key of Object.keys(paintFields)) paintFields[key].value = t[key];
+    gradientField.hidden = t.background !== "gradient";
+    imageControls.hidden = t.background !== "image";
+    if (t.background === "image" && t.image && verifiedImages.has(t.image)) {
+      if (sample.getAttribute("src") !== t.image) sample.src = t.image;
+      sample.hidden = false;
+      copySample.disabled = false;
+    } else {
+      sample.removeAttribute("src");
+      sample.hidden = true;
+      copySample.disabled = true;
+    }
+    const s = semantic(t);
+    ratios.textContent = `底色实算最低对比度：语义文字 ${s.textRatio.toFixed(2)}:1 · 强调 ${s.accentRatio.toFixed(2)}:1 · 焦点 ${s.focusRatio.toFixed(2)}:1。` + (s.accent !== t.accent ? ` 已将强调色从 ${t.accent.toUpperCase()} 调整为 ${s.accent.toUpperCase()}。` : "");
+  }
+  function syncNames(selected = "") {
+    names.replaceChildren(
+      el("option", { value: "" }, `已存主题（${draft.themes.length}/${MAX_THEMES}）`),
+      ...draft.themes.map((row) => el("option", { value: row.name }, row.name))
+    );
+    names.value = selected;
+  }
+  function stopWatching() {
+    observer?.disconnect();
+    observer = void 0;
+    if (previewOwner === owner) previewOwner = void 0;
+  }
+  function cancel(text2 = "已取消未保存的更改。") {
+    ++work;
+    stopWatching();
+    restoreAppearance();
+    draft = savedConfig();
+    name.value = "";
+    notice.textContent = warning;
+    syncFields();
+    syncNames();
+    status(text2);
+  }
+  const owner = { cancel: () => cancel() };
+  function watch() {
+    if (!panel.isConnected) return false;
+    if (previewOwner !== owner) {
+      previewOwner?.cancel();
+      previewOwner = owner;
+      observer = new MutationObserver(() => {
+        if (!panel.isConnected) cancel();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+    return true;
+  }
+  function preview2(text2) {
+    if (!watch()) return;
+    const current = draft.active;
+    apply(current, () => {
+      draft = config(withoutImage(current), draft.themes);
+      syncFields();
+      status("本地背景图无法解码，草稿已回到中性纯色。", true);
+    }, () => {
+      if (panel.isConnected && draft.active === current) syncFields();
+    });
+    syncFields();
+    status(text2);
+  }
+  function update(next, text2 = "正在预览；保存后才会记住。") {
+    ++work;
+    try {
+      semantic(next);
+    } catch (error) {
+      syncFields();
+      status(message(error), true);
+      return;
+    }
+    draft = config(next, draft.themes);
+    preview2(text2);
+  }
+  for (const key of Object.keys(present)) {
+    present[key].onchange = () => {
+      if (key === "preset") {
+        if (presetChoice.value) update(preset(choice(key, presetChoice.value)), "正在预览所选预设。");
+      } else update({ ...draft.active, [key]: choice(key, present[key].value) });
+    };
+  }
+  for (const key of Object.keys(paintFields)) {
+    paintFields[key].oninput = () => {
+      try {
+        update({ ...draft.active, [key]: hex(paintFields[key].value, key) });
+      } catch (error) {
+        status(message(error), true);
+      }
+    };
+  }
+  names.onchange = () => {
+    const row = draft.themes.find((item) => item.name === names.value);
+    if (!row) return;
+    name.value = "";
+    update({ ...row.theme }, `正在预览「${row.name}」；输入新名称可另存。`);
+  };
+  function sampleColor(x, y) {
+    if (!sample.naturalWidth || !sample.naturalHeight) {
+      status("背景副本尚未载入。", true);
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      status("当前无法从背景副本取色。", true);
+      return;
+    }
+    const px = Math.max(0, Math.min(sample.naturalWidth - 1, Math.floor(x * sample.naturalWidth)));
+    const py = Math.max(0, Math.min(sample.naturalHeight - 1, Math.floor(y * sample.naturalHeight)));
+    ctx.drawImage(sample, px, py, 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    update({ ...draft.active, accent: rgbHex([r, g, b]) }, "已从本机背景副本取色，仅改变强调色草稿。");
+  }
+  sample.onclick = (event) => {
+    const rect = sample.getBoundingClientRect();
+    if (rect.width && rect.height) sampleColor((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+  };
+  upload.onchange = () => {
+    const file = upload.files?.[0];
+    upload.value = "";
+    if (!file || !watch()) return;
+    const token2 = pendingWork = ++work;
+    status("正在读取并缩小本地图片…");
+    void readLocalImage(file, draft.active.shell).then((image) => {
+      if (!panel.isConnected || token2 !== work) return;
+      rememberImage(image);
+      update({ ...draft.active, background: "image", image }, "正在预览本机背景副本。");
+    }, (error) => {
+      if (panel.isConnected && token2 === work) {
+        pendingWork = -1;
+        status(message(error), true);
+      }
+    });
+  };
+  importFile.onchange = () => {
+    const file = importFile.files?.[0];
+    importFile.value = "";
+    if (!file || !watch()) return;
+    ++work;
+    if (file.size > MAX_CONFIG) {
+      status("配置文件过大。", true);
+      return;
+    }
+    const token2 = pendingWork = work;
+    status("正在校验本地外观配置…");
+    const read = async () => {
+      let imported;
+      try {
+        imported = parseConfig(await file.text());
+      } catch (error) {
+        throw error instanceof SyntaxError ? new Error("JSON 无法解析。") : error;
+      }
+      const images = new Set([imported.active, ...imported.themes.map((row) => row.theme)].map((t) => t.image));
+      for (const src of images) {
+        if (token2 !== work || !panel.isConnected) break;
+        if (src) await verifyImage(src);
+      }
+      return imported;
+    };
+    void read().then((imported) => {
+      if (!panel.isConnected || token2 !== work) return;
+      pendingWork = -1;
+      draft = imported;
+      syncNames();
+      preview2("已导入草稿；保存将替换本机外观与自定义主题清单。");
+    }, (error) => {
+      if (panel.isConnected && token2 === work) {
+        pendingWork = -1;
+        status(`导入失败：${message(error)}`, true);
+      }
+    });
+  };
+  const save = () => {
+    if (pendingWork === work) {
+      status("正在读取本地文件，请完成后再保存。", true);
+      return;
+    }
+    if (draft.active.background === "image" && (!draft.active.image || !verifiedImages.has(draft.active.image))) {
+      status("请选择可解码的本地图片，或改用纯色 / 渐变再保存。", true);
+      return;
+    }
+    try {
+      const json = JSON.stringify(draft);
+      if (json.length > MAX_CONFIG) throw new Error("外观配置超过大小限制。");
+      globalThis.localStorage.setItem(STORAGE_KEY, json);
+    } catch (error) {
+      status(error instanceof DOMException && error.name === "QuotaExceededError" ? "本地存储空间不足，未保存。可移除背景图或自定义主题后重试。" : "本地存储不可写，未保存。可以先导出当前草稿。", true);
+      return;
+    }
+    ++work;
+    committed = draft;
+    stopWatching();
+    warning = "";
+    notice.textContent = "";
+    status("外观已保存在此浏览器，不影响项目数据。");
+  };
+  const copy = () => {
+    try {
+      if (pendingWork === work) throw new Error("正在读取本地文件，请完成后再另存。");
+      const title = themeName(name.value);
+      if (draft.themes.some((row) => row.name === title)) throw new Error("主题名称已存在，请换一个名称。");
+      if (draft.themes.length >= MAX_THEMES) throw new Error(`最多 ${MAX_THEMES} 个主题，请先移除不需要的主题。`);
+      if (draft.active.background === "image" && (!draft.active.image || !verifiedImages.has(draft.active.image))) {
+        throw new Error("请先选择可解码的背景图，或改用纯色 / 渐变。");
+      }
+      ++work;
+      draft = config(draft.active, [...draft.themes, { name: title, theme: { ...draft.active } }]);
+      syncNames(title);
+      name.value = "";
+      preview2(`已复制为「${title}」；保存后保留。`);
+    } catch (error) {
+      status(message(error), true);
+    }
+  };
+  const remove = () => {
+    const selected = names.value;
+    if (!selected) {
+      status("请先选择要移除的自定义主题。", true);
+      return;
+    }
+    ++work;
+    draft = config(draft.active, draft.themes.filter((row) => row.name !== selected));
+    syncNames();
+    preview2(`已从草稿清单移除「${selected}」；保存后生效，当前预览不变。`);
+  };
+  const exportConfig = () => {
+    try {
+      if (pendingWork === work) throw new Error("正在读取本地文件，请完成后再导出。");
+      if (draft.active.background === "image" && (!draft.active.image || !verifiedImages.has(draft.active.image))) {
+        throw new Error("请先选择可解码的背景图，或改用纯色 / 渐变。");
+      }
+      const content = JSON.stringify(draft, null, 2);
+      if (content.length > MAX_CONFIG || new Blob([content]).size > MAX_CONFIG) throw new Error("配置文件过大。");
+      const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+      const link = el("a", { href: url, download: "aiwork-appearance-v1.json" });
+      panel.append(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1e3);
+      }
+      status("已请求下载 v1 外观草稿；若含背景图，副本也在 JSON 内，请妥善保管。");
+    } catch (error) {
+      status(`无法导出：${message(error)}`, true);
+    }
+  };
+  panel.append(
+    el("h3", { id: "appearance-title" }, "外观"),
+    el("p", { class: "view-hint" }, "仅调整本机界面，不修改项目、固定版本或素材像素。离开此区时，未保存的预览会还原。"),
+    notice,
+    el(
+      "fieldset",
+      { class: "appearance-group" },
+      el("legend", {}, "主题与副本"),
+      el("div", { class: "appearance-fields" }, label("载入内置预设", presetChoice), label("自定义主题", names), label("另存名称", name)),
+      el("div", { class: "kb-actions" }, button$1("复制 / 另存主题", copy), button$1("移除所选主题", remove))
+    ),
+    el(
+      "fieldset",
+      { class: "appearance-group" },
+      el("legend", {}, "外壳与审稿"),
+      el(
+        "div",
+        { class: "appearance-fields" },
+        label("外壳背景", present.background),
+        label(colors.shell, paintFields.shell),
+        gradientField,
+        label(colors.accent, paintFields.accent),
+        label("审稿中性基底", present.review)
+      ),
+      imageControls,
+      el("details", {}, el("summary", {}, "导航和面板底色"), el(
+        "div",
+        { class: "appearance-fields" },
+        ...["nav", "side", "panel", "workspace"].map((key) => label(colors[key], paintFields[key]))
+      )),
+      ratios
+    ),
+    el(
+      "fieldset",
+      { class: "appearance-group" },
+      el("legend", {}, "阅读与层次"),
+      el(
+        "div",
+        { class: "appearance-fields" },
+        label("字号", present.font),
+        label("密度", present.density),
+        label("圆角", present.radius),
+        label("阴影", present.shadow),
+        label("动效", present.motion)
+      )
+    ),
+    el(
+      "div",
+      { class: "kb-actions appearance-actions" },
+      button$1("保存外观", save, true),
+      button$1("取消预览", () => cancel()),
+      button$1("恢复默认外观", () => update(preset(), "默认外观（珍珠白橙）正在预览；保存后生效，自定义主题不删除。"))
+    ),
+    el(
+      "details",
+      { class: "appearance-portability" },
+      el("summary", {}, "导入／导出外观配置"),
+      el("p", { class: "view-hint" }, "JSON v1 包含当前草稿、所有自定义主题及其背景副本。不访问网络。导入先预览，只有保存才会覆盖。"),
+      el("div", { class: "kb-actions" }, label("从本地 JSON 导入", importFile), button$1("导出 JSON", exportConfig))
+    ),
+    feedback
+  );
+  syncFields();
+  syncNames();
+  const initial = draft.active;
+  if (initial.background === "image" && initial.image && !verifiedImages.has(initial.image)) {
+    void verifyImage(initial.image).then(() => {
+      if (draft.active === initial) syncFields();
+    }, () => {
+      if (draft.active === initial) {
+        draft = config(withoutImage(initial), draft.themes);
+        syncFields();
+        notice.textContent = "本地背景图无法解码，已改用中性纯色。";
+      }
+    });
+  }
+  return panel;
+}
 const modeLabels = {
   guided: "引导",
   copilot: "协作",
@@ -1232,20 +2079,21 @@ const stageLabels = {
 };
 const field = (name, input) => el("label", { class: "handoff-field" }, name, input);
 const textBox = (placeholder, max = 2e3) => el("textarea", { placeholder, maxlength: max, rows: 2 });
-const needed = (value, message) => {
-  if (!value.trim()) throw new Error(message);
+const needed = (value, message2) => {
+  if (!value.trim()) throw new Error(message2);
   return value.trim();
 };
-const section = (label, ...nodes) => el("section", { class: "handoff-card" }, el("h3", {}, label), ...nodes);
-const fold = (label, ...nodes) => el("details", { class: "handoff-card" }, el("summary", {}, label), ...nodes);
-const option = (value, label) => el("option", { value }, label);
+const section = (label2, ...nodes) => el("section", { class: "handoff-card" }, el("h3", {}, label2), ...nodes);
+const fold = (label2, ...nodes) => el("details", { class: "handoff-card" }, el("summary", {}, label2), ...nodes);
+const option = (value, label2) => el("option", { value }, label2);
 const pageLink = (project2, task = "", create = false) => "#/handoffs?" + new URLSearchParams({
   project: project2,
   ...task ? { task } : {},
   ...create ? { create: "1" } : {}
 }).toString();
 const resultLink = (project2, task, result) => pageLink(project2, task) + "&" + new URLSearchParams({ result }).toString();
-const recordLink = (project2, record) => "#/handoffs?" + new URLSearchParams({ project: project2, record }).toString();
+const reviewLink = (project2, task, focus) => "#/handoffs?" + new URLSearchParams({ project: project2, task, review: "1", focus }).toString();
+const recordLink = (project2, record2) => "#/handoffs?" + new URLSearchParams({ project: project2, record: record2 }).toString();
 const taskKinds = { work: "工作", repair: "维护", improvement: "改进" };
 const isWorkRecord = (task) => Object.hasOwn(taskKinds, task.kind);
 const originLabel = (project2) => project2.data_origin === "test" ? "测试项目" : project2.data_origin === "demo" ? "演示项目" : "本机项目";
@@ -1279,6 +2127,494 @@ function handoffProgress(task) {
   else if (attempt.execution_state === "WAITING_HANDOFF") nextStep = "下载任务包，交给执行者后确认交接。";
   else if (attempt.execution_state === "HANDOFF_DECLARED") nextStep = "收到原件后，导入文件并填写交付说明。";
   return { attempt, current, change, technical, finished, nextStep };
+}
+async function fixedResultImage(result) {
+  const asset = result.raw.returnedAsset;
+  if (!asset) throw new Error("此返回版本没有登记栅格原件。");
+  const read = await api("/v1/results/" + encodeURIComponent(result.result_id) + "?view=preview");
+  if (read.asset.id !== asset.id || read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
+    throw new Error("读回原件与所选返回版本不符。");
+  if (!["image/jpeg", "image/png"].includes(read.asset.media_type)) throw new Error("固定原件不是 PNG 或 JPEG。");
+  const content = Uint8Array.from(atob(read.content_base64), (b) => b.charCodeAt(0));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", content));
+  const digest2 = "sha256:" + Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+  if (digest2 !== asset.sha256) throw new Error("固定原件的字节核验不符。");
+  return "data:" + read.asset.media_type + ";base64," + read.content_base64;
+}
+let reviewReturn = null;
+function moveReviewBody(parent, body, before = null) {
+  const host = parent;
+  if (host.moveBefore) host.moveBefore(body, before);
+  else host.insertBefore(body, before);
+}
+function openReviewStage(title, body, opener, notice) {
+  if (!body.isConnected || body.closest("dialog")) return;
+  const scroll = { left: window.scrollX, top: window.scrollY };
+  const openerTop = opener.getBoundingClientRect().top;
+  const scrollHost = (() => {
+    let node = body.parentElement;
+    while (node && node !== document.body) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+      node = node.parentElement;
+    }
+    return null;
+  })();
+  const hostScroll = scrollHost ? { top: scrollHost.scrollTop, left: scrollHost.scrollLeft } : null;
+  const restoreScroll = () => {
+    const root = document.documentElement;
+    const previousAnchor = root.style.overflowAnchor;
+    root.style.overflowAnchor = "none";
+    if (opener.isConnected) {
+      const delta = opener.getBoundingClientRect().top - openerTop;
+      if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+      else window.scrollTo(scroll);
+    } else {
+      window.scrollTo(scroll);
+    }
+    if (scrollHost && hostScroll) {
+      scrollHost.scrollTop = hostScroll.top;
+      scrollHost.scrollLeft = hostScroll.left;
+    }
+    root.style.overflowAnchor = previousAnchor;
+  };
+  const anchor = el("div", { "aria-hidden": "true" });
+  anchor.style.minHeight = body.getBoundingClientRect().height + "px";
+  body.before(anchor);
+  const originalHash = window.location.hash;
+  const noticeAnchor = notice ? document.createComment("review-notice-return") : null;
+  if (noticeAnchor) notice?.before(noticeAnchor);
+  const leave = el("button", { type: "button", class: "ghost-btn" }, "退出专注评审");
+  const stage = el("div", { class: "handoff-review-stage-content" }, ...notice ? [notice] : []);
+  const dialog = el(
+    "dialog",
+    { class: "handoff-review-stage", "aria-label": title },
+    el(
+      "header",
+      { class: "handoff-review-stage-header" },
+      el("div", {}, el("small", { class: "eyebrow" }, "AIWORK / 专注评审"), el("h2", {}, title)),
+      leave
+    ),
+    stage
+  );
+  if (body.dataset.reviewResult) reviewReturn = { taskHash: originalHash, result: body.dataset.reviewResult, scroll };
+  anchor.parentElement?.append(dialog);
+  moveReviewBody(stage, body);
+  dialog.addEventListener("close", () => {
+    const anchorWasConnected = anchor.isConnected;
+    if (anchorWasConnected && anchor.parentElement) {
+      moveReviewBody(anchor.parentElement, body, anchor);
+      anchor.remove();
+    }
+    if (notice && noticeAnchor?.isConnected) noticeAnchor.replaceWith(notice);
+    if (anchorWasConnected && reviewReturn?.taskHash === originalHash && reviewReturn?.result === body.dataset.reviewResult)
+      reviewReturn = null;
+    dialog.remove();
+    if (opener.isConnected) {
+      opener.focus({ preventScroll: true });
+      restoreScroll();
+      requestAnimationFrame(() => {
+        if (opener.isConnected && !dialog.open && window.location.hash === originalHash) restoreScroll();
+      });
+    }
+  }, { once: true });
+  leave.onclick = () => dialog.close();
+  dialog.showModal();
+}
+function resultComparison(project2, task) {
+  const entries = task.results.map((row, i) => ({ row, label: "返回版本 v" + (i + 1) })).filter(({ row }) => Boolean(row.raw.returnedAsset));
+  const select = (label2, position) => {
+    const input = el("select", { "aria-label": label2 }, ...entries.map(({ row, label: label22 }) => option(row.result_id, label22 + (row.raw.filename ? " · " + row.raw.filename : ""))));
+    input.value = entries[position].row.result_id;
+    return input;
+  };
+  const left = select("左侧固定版本", entries.length - 2);
+  const right = select("右侧固定版本", entries.length - 1);
+  const output = el("div", { class: "handoff-compare-grid", "aria-label": "固定版本对照记录" });
+  const status = el("p", { role: "status" }, "选择两版并读取登记原件。");
+  const modeHint = el(
+    "p",
+    { class: "handoff-compare-hint", "aria-live": "polite" },
+    "擦拭和透明叠加需要两版原件均核验成功，且解码像素尺寸相同。"
+  );
+  const wipe = option("wipe", "擦拭");
+  const overlay = option("overlay", "透明叠加");
+  const mode = el("select", {}, option("side", "左右并排"), wipe, overlay);
+  const makeZoom = (label2) => el(
+    "select",
+    { "aria-label": label2 },
+    ...[100, 125, 150, 200].map((n) => option(String(n), n + "%"))
+  );
+  const zoom = makeZoom("同步缩放");
+  const zoomLeft = makeZoom("左版缩放");
+  const zoomRight = makeZoom("右版缩放");
+  const sync = el("input", { type: "checkbox" });
+  sync.checked = true;
+  const syncField = el("label", { class: "handoff-compare-sync" }, sync, "联动两侧的缩放");
+  const zoomField = field("同步缩放", zoom);
+  const leftZoomField = field("左版缩放", zoomLeft);
+  const rightZoomField = field("右版缩放", zoomRight);
+  const amount = el("input", { type: "range", min: "0", max: "100", step: "1", value: "50" });
+  const amountLabel = el("span");
+  const amountReadout = el("output", { class: "review-clock", "aria-hidden": "true" });
+  const amountField = el(
+    "label",
+    { class: "handoff-field handoff-compare-amount" },
+    el("span", {}, amountLabel, " · ", amountReadout),
+    amount
+  );
+  const frame = el("div", { class: "handoff-compare-frame" });
+  const canvas = el("div", { class: "handoff-compare-align" }, frame);
+  const viewport = el("div", {
+    class: "handoff-compare-viewport",
+    tabindex: "0",
+    role: "region",
+    "aria-label": "固定原件重合预览，放大后可滚动"
+  }, canvas);
+  const stack = el("div", { class: "handoff-compare-stack", hidden: "" }, viewport);
+  let panes = [];
+  let canStack = false;
+  let wipePosition = "50";
+  let overlayOpacity = "50";
+  let generation = 0;
+  const updateAmount = () => {
+    if (mode.value === "wipe") wipePosition = amount.value;
+    if (mode.value === "overlay") overlayOpacity = amount.value;
+    amountReadout.value = amount.value + "%";
+    amount.setAttribute("aria-valuetext", amountReadout.value);
+    frame.style.setProperty("--review-wipe", wipePosition + "%");
+    frame.style.setProperty("--review-opacity", String(Number(overlayOpacity) / 100));
+  };
+  amount.oninput = updateAmount;
+  const updateZoom = (resetScroll = false) => {
+    const stacked = mode.value !== "side" && canStack;
+    const linked = stacked || sync.checked;
+    zoomField.hidden = !linked;
+    leftZoomField.hidden = rightZoomField.hidden = linked;
+    syncField.hidden = stacked;
+    sync.disabled = !panes.some((pane) => pane.image);
+    zoom.disabled = !linked || sync.disabled;
+    zoomLeft.disabled = linked || !panes[0]?.image;
+    zoomRight.disabled = linked || !panes[1]?.image;
+    panes.forEach(({ preview: preview2 }, i) => {
+      const value = linked ? zoom.value : i === 0 ? zoomLeft.value : zoomRight.value;
+      preview2.style.setProperty("--review-zoom", String(Number(value) / 100));
+      if (resetScroll) preview2.scrollTo(0, 0);
+    });
+    canvas.style.setProperty("--review-zoom", String(Number(zoom.value) / 100));
+    if (resetScroll && viewport.isConnected) viewport.scrollTo(0, 0);
+  };
+  zoom.onchange = () => updateZoom(true);
+  sync.onchange = () => updateZoom(true);
+  zoomLeft.onchange = () => {
+    updateZoom();
+    panes[0]?.preview.scrollTo(0, 0);
+  };
+  zoomRight.onchange = () => {
+    updateZoom();
+    panes[1]?.preview.scrollTo(0, 0);
+  };
+  const updateMode = () => {
+    if (!canStack) mode.value = "side";
+    const stacked = mode.value !== "side";
+    stack.hidden = amountField.hidden = !stacked;
+    stack.dataset.mode = mode.value;
+    wipe.disabled = overlay.disabled = !canStack;
+    mode.disabled = !canStack;
+    for (const { preview: preview2, image } of panes) {
+      preview2.hidden = stacked;
+      if (stacked && image) frame.append(image);
+      else if (image && image.parentElement !== preview2) preview2.append(image);
+    }
+    if (stacked) {
+      amountLabel.textContent = mode.value === "wipe" ? "擦拭：左版可见比例" : "透明叠加：右版不透明度";
+      amount.value = mode.value === "wipe" ? wipePosition : overlayOpacity;
+      updateAmount();
+    }
+    updateZoom(true);
+  };
+  mode.onchange = updateMode;
+  const clear = () => {
+    canStack = false;
+    panes = [];
+    frame.replaceChildren();
+    output.replaceChildren();
+    updateMode();
+    modeHint.textContent = "擦拭和透明叠加需要两版原件均核验成功，且解码像素尺寸相同。";
+  };
+  clear();
+  left.onchange = right.onchange = () => {
+    ++generation;
+    clear();
+    status.textContent = "选择已更改。请重新读取所选两版。";
+  };
+  const compare = el("button", { type: "button", class: "handoff-action", onclick: async () => {
+    const requested = ++generation;
+    clear();
+    const a = entries.find((x) => x.row.result_id === left.value);
+    const b = entries.find((x) => x.row.result_id === right.value);
+    if (!a || !b || a.row.result_id === b.row.result_id) {
+      status.textContent = "请选择两个不同的已登记返回版本。";
+      return;
+    }
+    status.textContent = "正在读取两版原件并逐一核对内容…";
+    panes = [a, b].map(({ row, label: label2 }, index) => {
+      const preview2 = el("div", {
+        class: "handoff-compare-media",
+        tabindex: "0",
+        role: "region",
+        "aria-label": label2 + " 原件预览（放大后可滚动）"
+      }, "正在读取固定原件…");
+      const download = el("a", { download: row.raw.filename || "原件", hidden: "" }, "保存本版原件");
+      const checks = row.verifications.map((review) => review.checks?.revision_requested ? el("li", {}, "该版已退回", ...review.detail ? [" · " + review.detail] : []) : el(
+        "li",
+        {},
+        review.axis === "technical" ? "技术核验 · " : "专业验收 · ",
+        el("span", { lang: "en" }, review.outcome)
+      ));
+      const card = el(
+        "article",
+        { "aria-label": label2, dataset: { resultId: row.result_id } },
+        el("h4", {}, label2),
+        el(
+          "p",
+          { class: "handoff-compare-origin" },
+          `${index === 0 ? "左版" : "右版"} · 登记栅格原件 · ${row.raw.filename || row.raw.returnedAsset.id}`
+        ),
+        preview2,
+        el("p", {}, row.raw.summary),
+        checks.length ? el("ul", {}, ...checks) : el("p", {}, "该版尚无核验记录。"),
+        el("div", { class: "actions" }, el("a", { href: resultLink(project2.project_id, task.task_id, row.result_id) }, "查看该版记录"), download)
+      );
+      return { card, preview: preview2, download };
+    });
+    const pair = panes;
+    output.append(...pair.map((pane) => pane.card));
+    await Promise.all([a, b].map(async ({ row, label: label2 }, index) => {
+      const pane = pair[index];
+      try {
+        const src = await fixedResultImage(row);
+        if (generation !== requested || !output.isConnected) return;
+        const image = el("img", { src, alt: label2 + " · " + row.raw.summary, class: "handoff-preview" });
+        await image.decode();
+        if (generation !== requested || !output.isConnected) return;
+        if (!image.naturalWidth || !image.naturalHeight) throw new Error("无法读取本版图像的解码尺寸。");
+        pane.image = image;
+        pane.preview.replaceChildren(image);
+        pane.download.href = src;
+        pane.download.hidden = false;
+      } catch (error) {
+        if (generation !== requested || !output.isConnected) return;
+        pane.preview.textContent = "本版原件未通过读回。未替换为其他版本。" + errMsg(error);
+      }
+    }));
+    if (generation !== requested || !output.isConnected) return;
+    const first = pair[0]?.image;
+    const second = pair[1]?.image;
+    const count = pair.filter((pane) => pane.image).length;
+    const identical = count === 2 && a.row.raw.returnedAsset?.sha256 === b.row.raw.returnedAsset?.sha256;
+    canStack = Boolean(first && second && first.naturalWidth === second.naturalWidth && first.naturalHeight === second.naturalHeight);
+    if (first && second) {
+      const size = (image) => image.naturalWidth + " × " + image.naturalHeight;
+      modeHint.textContent = canStack ? `两版解码尺寸相同：${size(first)}。擦拭和叠加为目视对照，两个版本总是同倍率。` : `解码尺寸不同：左版 ${size(first)}，右版 ${size(second)}。仅可并排，不自动拉伸或配准。`;
+      if (canStack) canvas.style.setProperty("--review-stack-ratio", String(first.naturalWidth / first.naturalHeight));
+    } else {
+      modeHint.textContent = "缺少核验成功并可解码的第二份原件；擦拭和透明叠加不可用。";
+    }
+    status.textContent = "已核对 " + count + "/2 份登记原件。" + (identical ? " 两版的登记图像字节相同。" : "") + " 对比只读，不改变验收或授权。";
+    updateMode();
+  } }, "并排读取固定版本");
+  const body = el(
+    "div",
+    { class: "handoff-comparison-body" },
+    el("p", {}, "只查看同一任务中已登记的外部成果，不继承其他版本的签收或退回意见。"),
+    el("div", { class: "handoff-compare-controls" }, field("左侧版本", left), field("右侧版本", right), compare),
+    el(
+      "div",
+      { class: "handoff-compare-view-tools" },
+      field("对照方式", mode),
+      syncField,
+      zoomField,
+      leftZoomField,
+      rightZoomField,
+      amountField
+    ),
+    status,
+    modeHint,
+    stack,
+    output,
+    el("p", { class: "handoff-compare-hint" }, "像素差异：暂不可用。当前无法验证同一色彩空间和像素对齐，不生成差异图。")
+  );
+  const focus = el("button", {
+    type: "button",
+    class: "ghost-btn",
+    onclick: () => openReviewStage("固定版本并排评审", body, focus)
+  }, "进入并排专注评审");
+  return fold("对比两个返回版本", focus, body);
+}
+function videoTime(ms) {
+  const minutes = Math.floor(ms / 6e4).toString().padStart(2, "0");
+  const seconds = (ms % 6e4 / 1e3).toFixed(3).padStart(6, "0");
+  return minutes + ":" + seconds;
+}
+const videoInspectorKey = "aiwork:video-inspector:v1";
+let videoInspectorPreference;
+function videoInspectorCollapsed() {
+  if (videoInspectorPreference !== void 0) return videoInspectorPreference;
+  try {
+    return globalThis.localStorage?.getItem(videoInspectorKey) === "collapsed";
+  } catch {
+    return false;
+  }
+}
+function videoInspectorLayout(content, inspector, version) {
+  inspector.id = "handoff-video-inspector-" + content.dataset.reviewResult;
+  const toggle = el("button", { type: "button", class: "ghost-btn", "aria-controls": inspector.id });
+  const apply2 = (collapsed = videoInspectorCollapsed()) => {
+    if (collapsed && inspector.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    inspector.hidden = collapsed;
+    content.dataset.inspector = collapsed ? "collapsed" : "expanded";
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.textContent = collapsed ? "展开审片检查器" : "收起审片检查器";
+  };
+  toggle.onclick = () => {
+    const collapsed = !inspector.hidden;
+    videoInspectorPreference = collapsed;
+    try {
+      globalThis.localStorage?.setItem(videoInspectorKey, collapsed ? "collapsed" : "expanded");
+    } catch {
+    }
+    apply2(collapsed);
+  };
+  content.prepend(el(
+    "div",
+    { class: "handoff-review-toolbar" },
+    el("span", {}, "审片 · " + version),
+    toggle
+  ));
+  apply2();
+  return apply2;
+}
+function fixedVideoPlayer(result, action) {
+  const ref = result.raw.returnedVideo;
+  const player = el("video", {
+    controls: "",
+    preload: "metadata",
+    tabindex: "0",
+    class: "handoff-fixed-video",
+    "aria-label": "固定版本视频"
+  });
+  player.hidden = true;
+  const scrub = el("input", {
+    type: "range",
+    min: "0",
+    max: String(ref.duration_ms),
+    step: "1",
+    value: "0",
+    "aria-label": "本版播放位置",
+    disabled: true
+  });
+  const clock = el("span", { class: "review-clock" }, "00:00.000 / " + videoTime(ref.duration_ms));
+  const timeline = el("div", { class: "review-video-timeline", hidden: "" }, field("审片时间轴", scrub), clock);
+  const showTime = () => {
+    const ms = Math.min(ref.duration_ms, Math.max(0, Math.round(player.currentTime * 1e3)));
+    if (!Number.isFinite(ms)) return;
+    scrub.value = String(ms);
+    scrub.setAttribute("aria-valuetext", videoTime(ms));
+    clock.textContent = videoTime(ms) + " / " + videoTime(ref.duration_ms);
+  };
+  scrub.oninput = () => {
+    if (!scrub.disabled && player.readyState >= 1) player.currentTime = Number(scrub.value) / 1e3;
+  };
+  player.onloadedmetadata = () => {
+    scrub.disabled = false;
+    timeline.hidden = false;
+    showTime();
+  };
+  player.ontimeupdate = player.onseeked = showTime;
+  const status = el("p", { role: "status" }, "外部送审代理：" + ref.width + " × " + ref.height + " · " + videoTime(ref.duration_ms) + "。容器已探查，不等于专业签收。");
+  const start = el("input", { type: "number", min: 0, max: ref.duration_ms / 1e3, step: ".001" });
+  const end = el("input", { type: "number", min: 0, max: ref.duration_ms / 1e3, step: ".001" });
+  const capture = (label2, field2) => el("button", {
+    type: "button",
+    class: "ghost-btn",
+    onclick: () => {
+      if (!player.hidden && player.readyState >= 1)
+        field2.value = Math.min(player.currentTime, ref.duration_ms / 1e3).toFixed(3);
+      else status.textContent = "请先读取、播放并定位到固定版本的时间点。";
+    }
+  }, label2);
+  const rangeFields = el(
+    "div",
+    { class: "handoff-video-range" },
+    el("p", {}, "时码可选；填同一点记录单点意见。单位：秒，使用本版来源。"),
+    field("起点（秒）", start),
+    capture("取当前为起点", start),
+    field("终点（秒）", end),
+    capture("取当前为终点", end)
+  );
+  let url;
+  let observer;
+  const cleanup = () => {
+    observer?.disconnect();
+    if (url) URL.revokeObjectURL(url);
+    url = void 0;
+    player.removeAttribute("src");
+    player.hidden = true;
+    timeline.hidden = true;
+    scrub.disabled = true;
+  };
+  const readVideo = action("读取此固定视频", async () => {
+    cleanup();
+    status.textContent = "正在核验该版视频字节…";
+    try {
+      const read = await api(
+        "/v1/results/" + encodeURIComponent(result.result_id) + "?view=returned-video"
+      );
+      if (read.result_id !== result.result_id || read.video.role !== "returned_video" || read.video.media_type !== "video/mp4" || read.video.sha256 !== ref.sha256 || read.video.byte_size !== ref.byte_size || read.video.duration_ms !== ref.duration_ms || read.content_base64.length > 4 * Math.ceil(8 * 1024 * 1024 / 3))
+        throw new Error("读回与固定视频版本不符。");
+      const bytes = Uint8Array.from(atob(read.content_base64), (b) => b.charCodeAt(0));
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const digest2 = "sha256:" + Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+      if (bytes.byteLength !== ref.byte_size || digest2 !== ref.sha256) throw new Error("固定视频字节核验不符。");
+      if (!panel.isConnected) return;
+      url = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
+      player.onerror = () => {
+        if (!url) return;
+        cleanup();
+        status.textContent = "本机无法播放该版。没有改用其他视频。";
+      };
+      player.src = url;
+      player.hidden = false;
+      status.textContent = "已核对原始字节。本机播放仅作审稿，不代表交付或专业验收。";
+      requestAnimationFrame(() => {
+        if (player.isConnected && !player.hidden && document.activeElement === document.body)
+          player.focus({ preventScroll: true });
+      });
+      observer = new MutationObserver(() => {
+        if (!panel.isConnected) cleanup();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    } catch (error) {
+      status.textContent = "该版视频未读回。没有改用其他视频。";
+      throw error;
+    }
+  });
+  const panel = el(
+    "div",
+    { class: "handoff-video-panel" },
+    player,
+    timeline,
+    el("div", { class: "handoff-video-controls" }, readVideo, status)
+  );
+  return { panel, rangeFields, selectedRange: () => {
+    if (!start.value && !end.value) return;
+    const a = Math.round(start.valueAsNumber * 1e3);
+    const b = Math.round(end.valueAsNumber * 1e3);
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < a || b > ref.duration_ms)
+      throw new Error("请输入本版时长内有效的起止时间。");
+    return { start_ms: a, end_ms: b, sha256: ref.sha256 };
+  } };
 }
 function queueTask(project2, task) {
   const next = el("small", { "aria-live": "polite" });
@@ -1323,33 +2659,69 @@ function freshStart() {
   const requirement = textBox("例如：制作一张新品发布图，交回可编辑原件。");
   requirement.required = true;
   const error = el("p", { role: "alert" });
-  return el(
+  const form = el(
+    "form",
+    { onsubmit: (event) => {
+      event.preventDefault();
+      const text2 = requirement.value.trim();
+      if (!text2) {
+        error.textContent = "请填写要完成的事。";
+        requirement.focus();
+        return;
+      }
+      freshRequirement = { text: text2, project: null };
+      window.location.hash = "#/handoffs?create=1&fresh=1";
+    } },
+    field("任务需求", requirement),
+    el(
+      "div",
+      { class: "v2-fresh-actions" },
+      el("a", { href: "#/handoffs?workCreate=1", class: "ghost-btn" }, "新建维护任务"),
+      el("button", { type: "submit", class: "primary-btn" }, "整理任务")
+    ),
+    error
+  );
+  const isV3 = typeof document !== "undefined" && document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3";
+  if (!isV3) return el(
     "section",
     { class: "v2-fresh-start" },
     el("small", {}, "本地工作空间"),
     el("h3", {}, "从一条需求开始"),
     el("p", {}, "整理清楚想完成的工作，再交给合适的专业软件或协作者。"),
+    form
+  );
+  const entry = (href, title, note) => el(
+    "a",
+    { class: "v3-home-entry", href },
+    el("span", { class: "v3-home-entry-title" }, title),
+    el("small", {}, note),
+    el("span", { class: "v3-home-entry-arrow", "aria-hidden": "true" }, "↗")
+  );
+  return el(
+    "section",
+    { class: "v2-fresh-start v3-home-start" },
     el(
-      "form",
-      { onsubmit: (event) => {
-        event.preventDefault();
-        const text = requirement.value.trim();
-        if (!text) {
-          error.textContent = "请填写要完成的事。";
-          requirement.focus();
-          return;
-        }
-        freshRequirement = { text, project: null };
-        window.location.hash = "#/handoffs?create=1&fresh=1";
-      } },
-      field("任务需求", requirement),
-      el(
-        "div",
-        { class: "v2-fresh-actions" },
-        el("a", { href: "#/handoffs?workCreate=1", class: "ghost-btn" }, "新建维护任务"),
-        el("button", { type: "submit", class: "primary-btn" }, "整理任务")
-      ),
-      error
+      "header",
+      { class: "v3-home-head" },
+      el("small", { class: "v3-home-kicker" }, "AIWORK · 本机工作台"),
+      el("h3", {}, "从这里开始"),
+      el("p", {}, "本机还没有项目与任务，所以这里不展示示例作品。下面每个入口都通向真实页面；需求成形以后再整理任务，表单按需展开。")
+    ),
+    el(
+      "div",
+      { class: "v3-home-entries" },
+      entry("#/intake", "灵感", "登记想法与线索"),
+      entry("#/knowledge", "资料与提示词", "检索本机资料、提示词与专家规则"),
+      entry("#/prompts", "提示词资产", "模板、专家与品牌规则"),
+      entry("#/brand-systems", "品牌与系统", "已登记的品牌系统与设计规范"),
+      entry("#/projects", "项目", "本机项目与素材"),
+      entry("#/result-canvas", "成果画布", "按项目索引外部产物与固定版本")
+    ),
+    el(
+      "details",
+      { class: "v3-home-demand" },
+      el("summary", {}, "已有明确需求？整理任务"),
+      form
     )
   );
 }
@@ -1372,6 +2744,12 @@ function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse) {
   const regular = el(
     "div",
     { class: "v2-queue" },
+    el(
+      "div",
+      { class: "actions v3-inspiration-shortcuts" },
+      el("a", { class: "ghost-btn", href: "#/knowledge" }, "浏览灵感与提示词"),
+      el("a", { class: "ghost-btn", href: "#/result-canvas" }, "查找项目成果")
+    ),
     focus,
     el("div", { class: "v2-queue-filters" }, field("项目", projectFilter), field("状态", statusFilter), load),
     el("section", { class: "panel" }, el("h3", {}, "设计交接待办"), queue),
@@ -1396,7 +2774,12 @@ function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse) {
       { class: "v2-current-task" },
       el("small", {}, "最近更新的未结束任务 · " + project2.display_name),
       el("h3", {}, latest.title),
-      el("a", { class: "primary-btn", href: latest.kind === "design" ? pageLink(project2.project_id, latest.task_id) : recordLink(project2.project_id, latest.task_id) }, "继续任务")
+      el(
+        "div",
+        { class: "actions" },
+        el("a", { class: "primary-btn", href: latest.kind === "design" ? pageLink(project2.project_id, latest.task_id) : recordLink(project2.project_id, latest.task_id) }, "继续任务"),
+        ...project2.source === "design" ? [el("a", { class: "ghost-btn", href: "#/result-canvas?" + new URLSearchParams({ project: project2.project_id }) }, "浏览本项目成果")] : []
+      )
     )] : []);
     const designProjects = registry.unified.filter((project22) => project22.source === "design");
     const projectById = new Map(registry.unified.map((project22) => [project22.project_id, project22]));
@@ -1485,24 +2868,134 @@ const observedAttemptStates = {
 };
 function unifiedObservation(ongoingOnly) {
   const projects2 = el("select", { "aria-label": "观察项目", disabled: true }, option("", "全部项目"));
-  const content = el("div", { "aria-live": "polite" });
+  const content = el("div", { class: "observation-queue", "aria-live": "polite" });
+  const inspectorTitle = el("h4", { tabindex: "-1" }, "任务核对");
+  const inspectorStatus = el("div", { role: "status" });
+  const inspectorBody = el("div", {});
+  const close = el("button", { type: "button", class: "ghost-btn", onclick: () => clearSelection(true) }, "清除选择");
+  const inspector = el(
+    "aside",
+    { class: "observation-inspector", "aria-label": "任务核对" },
+    inspectorTitle,
+    inspectorStatus,
+    inspectorBody,
+    close
+  );
   const reload = el("button", { type: "button", class: "ghost-btn", onclick: refresh2 }, "重新读取统一任务账本");
   const panel = el(
     "section",
-    { class: "panel", "aria-label": "统一任务观察" },
+    { class: "panel observation-panel", "aria-label": "统一任务观察" },
     el("h3", {}, ongoingOnly ? "统一任务 · 未结束" : "统一任务 · 全部记录"),
-    el("p", {}, "仅观察本机账本，每条可按需核对当前尝试。不启动工具，不代替 Agent 状态或验收。"),
+    el("p", {}, "按项目查看任务。选中任务后，分别核对执行、授权与返回版本。此页不派发、不审批。"),
     el("div", { class: "actions" }, field("观察项目", projects2), reload),
-    content
+    el("div", { class: "observation-workspace" }, content, inspector),
+    el(
+      "details",
+      { class: "v3-governance-summary" },
+      el("summary", {}, "费用与策略候选"),
+      el("p", {}, "当前任务账本不提供实际费用或策略候选读回；未读回不等于零费用或没有候选，也不会改变权限。")
+    )
   );
-  const id = (value) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+  const id2 = (value) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+  const decisionLabels = {
+    PASS: "通过",
+    FAIL: "未通过",
+    BLOCKED: "阻塞",
+    NOT_RUN: "未运行",
+    PENDING: "待处理",
+    RUNNING: "处理中"
+  };
+  const permission = {
+    PENDING: "等待执行授权",
+    ACTIVE: "当前授权有效",
+    UNAVAILABLE: "当前授权不可用（可能已撤销、过期或不覆盖此包）",
+    NOT_APPLICABLE: "当前任务包状态不适用"
+  };
   let request = 0;
+  let selection = 0;
+  let active;
   projects2.onchange = () => {
     void refresh2();
   };
+  function clearSelection(restore = false) {
+    selection++;
+    const trigger = active;
+    active?.setAttribute("aria-pressed", "false");
+    active = void 0;
+    inspectorTitle.textContent = "任务核对";
+    inspectorStatus.textContent = "选择一条任务，核对当前尝试和已收回的固定版本。";
+    inspectorBody.replaceChildren();
+    close.hidden = true;
+    if (restore) trigger?.focus();
+  }
+  const fact = (label2, value) => el("div", {}, el("dt", {}, label2), el("dd", {}, value));
+  const reviewStatus = (review, missing) => review ? review.checks?.revision_requested ? "已退回修改" : (decisionLabels[review.outcome] ?? "未识别判定") + ` · ${review.outcome}` : missing;
+  async function inspect(row, project2, trigger) {
+    clearSelection();
+    const selected = ++selection;
+    active = trigger;
+    trigger.setAttribute("aria-pressed", "true");
+    inspectorTitle.textContent = row.title;
+    inspectorTitle.focus({ preventScroll: true });
+    inspectorStatus.textContent = "正在核对所选任务…";
+    close.hidden = false;
+    try {
+      const current = await api(`/v1/tasks/${encodeURIComponent(row.task_id)}`);
+      if (selected !== selection) return;
+      if (current.task_id !== row.task_id || current.project_id !== row.project_id || current.kind !== row.kind || current.lifecycle !== row.lifecycle || current.current_attempt_id !== row.current_attempt_id) {
+        inspectorStatus.textContent = "任务或当前尝试已变化，请重新读取统一任务账本。";
+        return;
+      }
+      if (!Array.isArray(current.attempts) || !Array.isArray(current.results))
+        throw new Error("服务未返回完整的尝试或结果记录。");
+      const matching = current.attempts.filter((attempt) => attempt.attempt_id === row.current_attempt_id);
+      const exact = matching.at(0);
+      if (row.current_attempt_id && (matching.length !== 1 || typeof exact?.execution_state !== "string"))
+        throw new Error("缺少同一尝试的有效状态。");
+      const exactResults = exact ? current.results.filter((result) => result.attempt_id === exact.attempt_id) : [];
+      const fixed = exactResults.at(-1);
+      if (fixed && (!id2(fixed.result_id) || !Array.isArray(fixed.verifications)))
+        throw new Error("固定结果编号或核验记录不完整。");
+      const technical = fixed?.verifications.filter((review) => review.axis === "technical").at(-1);
+      const professional = fixed?.verifications.filter((review) => review.axis === "professional").at(-1);
+      const auth = el("span", {}, exact?.pack_plan_id && isWorkRecord(row) ? "正在读回维护授权…" : "此处没有可核对的维护授权读回；不能推定获准执行。");
+      const taskUrl = row.kind === "design" ? pageLink(row.project_id, row.task_id) : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : void 0;
+      inspectorStatus.textContent = `${project2.display_name} · ${taskKinds[row.kind] ?? row.kind}`;
+      inspectorBody.replaceChildren(
+        el(
+          "dl",
+          { class: "observation-facts" },
+          fact("任务账本", lifecycleLabels[row.lifecycle] ?? row.lifecycle),
+          fact("当前尝试", exact ? `${observedAttemptStates[exact.execution_state] ?? "未识别的尝试状态"} · ${exact.execution_state}` : "账本未记录当前尝试"),
+          fact("执行授权", auth),
+          fact("固定回件", fixed ? "已读回固定结果，不代表通过验收" : "当前尝试未登记回件；不影响追踪任务"),
+          fact("技术核验", reviewStatus(technical, fixed ? "此版本尚无技术判定" : "无当前回件可核对")),
+          fact("专业验收", reviewStatus(professional, fixed ? "此版本尚无专业裁决" : "无当前回件可核对"))
+        ),
+        el(
+          "div",
+          { class: "actions" },
+          ...taskUrl ? [el("a", { href: taskUrl, class: "ghost-btn" }, "打开此任务")] : [],
+          ...fixed && row.kind === "design" ? [el("a", { href: resultLink(row.project_id, row.task_id, fixed.result_id), class: "ghost-btn" }, "打开当前固定结果")] : []
+        )
+      );
+      if (exact?.pack_plan_id && isWorkRecord(row)) {
+        try {
+          const pack = await api(`/v1/attempts/${encodeURIComponent(exact.attempt_id)}?view=manual-pack`);
+          if (pack.pack_id !== exact.pack_plan_id) throw new Error("任务包编号不匹配。");
+          if (selected === selection) auth.textContent = (pack.authorization_state && permission[pack.authorization_state] || "当前授权状态未读回") + ` · 任务包 ${pack.status}`;
+        } catch (error) {
+          if (selected === selection) auth.textContent = "授权未读回；不能据此确认可执行。" + errMsg(error);
+        }
+      }
+    } catch (error) {
+      if (selected === selection) inspectorStatus.textContent = "任务未读回。" + errMsg(error);
+    }
+  }
   async function refresh2() {
     const generation = ++request;
     const selected = projects2.value;
+    clearSelection();
     reload.disabled = true;
     content.replaceChildren(el("p", {}, "正在读回统一任务账本…"));
     try {
@@ -1511,11 +3004,12 @@ function unifiedObservation(ongoingOnly) {
         api("/v1/tasks" + (selected ? "?" + new URLSearchParams({ project_id: selected }).toString() : ""))
       ]);
       if (generation !== request) return;
-      if (!Array.isArray(registry.unified) || !Array.isArray(ledger.tasks) || registry.unified.some((row) => !id(row?.project_id) || typeof row.display_name !== "string"))
+      if (!Array.isArray(registry.unified) || !Array.isArray(ledger.tasks) || registry.unified.some((row) => !id2(row?.project_id) || typeof row.display_name !== "string"))
         throw new Error("项目或任务账本回复不完整。");
       const byId2 = new Map(registry.unified.map((row) => [row.project_id, row]));
-      if (selected && !byId2.has(selected)) throw new Error("已选项目未读回。");
-      if (ledger.tasks.some((row) => !id(row?.task_id) || !id(row.project_id) || typeof row.title !== "string" || typeof row.kind !== "string" || typeof row.lifecycle !== "string" || row.current_attempt_id !== null && !id(row.current_attempt_id) || !byId2.has(row.project_id) || Boolean(selected && row.project_id !== selected)))
+      if (byId2.size !== registry.unified.length || selected && !byId2.has(selected))
+        throw new Error("项目重复或已选项目未读回。");
+      if (new Set(ledger.tasks.map((row) => row?.task_id)).size !== ledger.tasks.length || ledger.tasks.some((row) => !id2(row?.task_id) || !id2(row.project_id) || typeof row.title !== "string" || typeof row.kind !== "string" || typeof row.lifecycle !== "string" || row.current_attempt_id !== null && !id2(row.current_attempt_id) || !byId2.has(row.project_id) || Boolean(selected && row.project_id !== selected)))
         throw new Error("任务与项目读回不匹配，请重新读取。");
       projects2.replaceChildren(option("", "全部项目"), ...registry.unified.map((row) => option(row.project_id, row.display_name)));
       projects2.value = selected;
@@ -1523,48 +3017,19 @@ function unifiedObservation(ongoingOnly) {
       const displayed = ledger.tasks.filter((row) => !ongoingOnly || !taskIsClosed(row)).slice().reverse();
       content.replaceChildren(displayed.length ? el("ul", { class: "list" }, ...displayed.map((row) => {
         const project2 = byId2.get(row.project_id);
-        const detail = el(
-          "small",
-          { "aria-live": "polite" },
-          row.current_attempt_id ? "当前尝试状态未读回" : "账本未记录当前尝试"
-        );
-        const inspect = el("button", {
-          type: "button",
-          class: "ghost-btn",
-          "aria-label": `读取当前尝试 · ${row.title}`,
-          onclick: async () => {
-            inspect.disabled = true;
-            detail.replaceChildren("正在核对当前尝试…");
-            try {
-              const current = await api(`/v1/tasks/${encodeURIComponent(row.task_id)}`);
-              if (current.task_id !== row.task_id || current.project_id !== row.project_id || current.lifecycle !== row.lifecycle || current.current_attempt_id !== row.current_attempt_id) {
-                detail.replaceChildren("任务或当前尝试已变化，请重新读取统一任务账本。");
-                return;
-              }
-              const exact = current.attempts.find((attempt) => attempt.attempt_id === row.current_attempt_id);
-              if (!exact || typeof exact.execution_state !== "string")
-                throw new Error("缺少同一尝试的有效状态。");
-              detail.replaceChildren(`${observedAttemptStates[exact.execution_state] ?? "未识别的尝试状态"} · ${exact.execution_state} · ${exact.attempt_id}`);
-            } catch (error) {
-              detail.replaceChildren("当前尝试未读回。" + errMsg(error));
-            } finally {
-              inspect.disabled = false;
-            }
-          }
-        }, "读取当前尝试");
-        const title = row.kind === "design" ? pageLink(row.project_id, row.task_id) : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : void 0;
-        return el("li", { class: "list-item" }, el(
-          "div",
-          {},
+        const trigger = el(
+          "button",
+          {
+            type: "button",
+            class: "ghost-btn observation-task",
+            "aria-pressed": "false",
+            onclick: () => void inspect(row, project2, trigger)
+          },
           el("strong", {}, row.title),
           el("small", {}, `${project2.display_name} · ${taskKinds[row.kind] ?? row.kind} · ${lifecycleLabels[row.lifecycle] ?? row.lifecycle}`),
-          detail
-        ), el(
-          "div",
-          { class: "actions" },
-          ...row.current_attempt_id ? [inspect] : [],
-          ...title ? [el("a", { href: title, class: "ghost-btn" }, "打开此任务")] : []
-        ));
+          el("small", {}, row.current_attempt_id ? "可核对当前尝试" : "尚无当前尝试")
+        );
+        return el("li", {}, trigger);
       })) : el("p", {}, ongoingOnly ? "已读回：此范围没有未结束任务。" : "已读回：此范围没有任务记录。"));
     } catch (error) {
       if (generation === request) content.replaceChildren(el(
@@ -1594,6 +3059,9 @@ async function downloadDesignTaskPack(task, attempt, pack) {
   );
   if (pinned.content_sha256 !== pack.plan_content_sha256) throw new Error("方案修订与交接包记录不符。");
   const lastReview = task.results.flatMap((r) => r.verifications).find((v) => v.verification_id === attempt.base_fingerprint);
+  if (attempt.base_fingerprint && (!lastReview?.checks?.revision_requested || !lastReview.detail?.trim())) {
+    throw new Error("未能从任务历史核对本轮退回意见，未导出任务包。请刷新后重试。");
+  }
   const body = {
     title: task.title,
     plan_document: pinned.document,
@@ -1610,9 +3078,10 @@ async function downloadDesignTaskPack(task, attempt, pack) {
 }
 function workTaskForm(projects2, requested) {
   const available = projects2.filter((project2) => project2.source === "work");
+  const prereq = el("p", { role: "status" }, available.length ? "" : "先登记一个已有的本机工作项目，再填写维护要求。设计项目不能代替工作项目。");
   const projectPick = el(
     "select",
-    { "aria-label": "工作项目" },
+    { "aria-label": "工作项目", required: true },
     option("", "请选择本机工作项目"),
     ...available.map((project2) => option(project2.project_id, project2.display_name))
   );
@@ -1630,8 +3099,8 @@ function workTaskForm(projects2, requested) {
     field("工作项目", projectPick),
     field("任务类型", typePick),
     field("维护任务名称", title),
-    field("复现与材料", materials),
     field("维护验收要求", delivery),
+    fold("补充复现与材料（可选）", field("复现与材料", materials)),
     el("button", { type: "submit", class: "handoff-action" }, "创建维护任务")
   );
   const form = el("form", { onsubmit: async (event) => {
@@ -1660,7 +3129,8 @@ function workTaskForm(projects2, requested) {
     } finally {
       controls.disabled = false;
     }
-  } }, controls, status);
+  } }, controls);
+  form.hidden = !available.length;
   const projectName = el("input", { maxlength: 120 });
   const projectRoot = el("input", { placeholder: "本机已存在的项目目录" });
   const register = el("button", { type: "button", class: "handoff-action", onclick: async () => {
@@ -1674,11 +3144,17 @@ function workTaskForm(projects2, requested) {
         name: needed(projectName.value, "请填写项目名称。"),
         root_path: needed(projectRoot.value, "请填写本机项目目录。")
       });
+      if (project2.source !== "work" || !/^[0-9a-f]{32}$/.test(project2.project_id))
+        throw new Error("未确认工作项目身份，请回到列表重新读回。");
       available.push(project2);
       projectPick.append(option(project2.project_id, project2.display_name));
       projectPick.value = project2.project_id;
       status.textContent = "工作项目已登记。";
+      prereq.textContent = "";
+      form.hidden = false;
+      controls.disabled = false;
       newProject.open = false;
+      projectPick.focus();
     } catch (error) {
       status.textContent = errMsg(error);
     } finally {
@@ -1693,7 +3169,7 @@ function workTaskForm(projects2, requested) {
     { class: "page-head" },
     el("h2", {}, "新建维护任务"),
     el("a", { href: "#/dashboard" }, "返回总览")
-  ), newProject, form);
+  ), prereq, newProject, form, status);
 }
 async function workHandoffControls(task) {
   if (task.kind !== "work" && task.kind !== "repair") return null;
@@ -1706,7 +3182,7 @@ async function workHandoffControls(task) {
     el("legend", {}, "维护人工交接"),
     status
   );
-  const action = (label, run, refresh2 = true) => el("button", {
+  const action = (label2, run, refresh2 = true) => el("button", {
     type: "button",
     class: "handoff-action",
     onclick: async () => {
@@ -1723,7 +3199,7 @@ async function workHandoffControls(task) {
         controls.disabled = false;
       }
     }
-  }, label);
+  }, label2);
   if (!finished && (!attempt || attempt.execution_state === "PREPARED")) {
     controls.append(action("生成维护任务包", async () => {
       const prepared = attempt ?? await api(
@@ -1824,7 +3300,7 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
       if (!confirm.checked) throw new Error("请先确认只登记到这轮。");
       const bytes = new Uint8Array(await selected.arrayBuffer());
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-      const digest = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+      const digest2 = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
       let binary = "";
       for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
       const current = encodeURIComponent(attempt.attempt_id);
@@ -1835,13 +3311,13 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
           confirmed: true,
           file_format: "xcf",
           binding_sha256: pack.binding_sha256,
-          expected_sha256: "sha256:" + digest,
+          expected_sha256: "sha256:" + digest2,
           content_base64: btoa(binary),
           ...amendment ? { amend_result_id: amendment.base.result_id } : {}
         }
       );
       const asset = reply.artifact;
-      if (reply.state !== "REGISTERED_ARTIFACT_ONLY" || asset.attempt_id !== attempt.attempt_id || asset.sha256 !== "sha256:" + digest || asset.byte_size !== bytes.length)
+      if (reply.state !== "REGISTERED_ARTIFACT_ONLY" || asset.attempt_id !== attempt.attempt_id || asset.sha256 !== "sha256:" + digest2 || asset.byte_size !== bytes.length)
         throw new Error("返回的登记回执与本轮原件不符。先核对，不要重新导入。");
       registration = { id: asset.id, sha256: asset.sha256 };
       link.disabled = false;
@@ -1924,6 +3400,19 @@ async function importImage(project2, file) {
 async function renderHandoffs(target) {
   const params = new URLSearchParams(window.location.hash.split("?")[1]);
   const exactResult = params.get("result");
+  const focusedResult = params.get("focus");
+  const reviewing = params.get("review") === "1";
+  if (params.has("review") || params.has("focus")) {
+    const keys = ["project", "task", "review", "focus"];
+    if (!reviewing || keys.some((key) => params.getAll(key).length !== 1) || [...params.keys()].some((key) => !keys.includes(key)) || ["project", "task", "focus"].some((key) => !/^[0-9a-f]{32}$/.test(params.get(key) ?? ""))) {
+      target.append(section(
+        "无法打开专注评审",
+        el("p", {}, "未收到唯一且完整的项目、任务与成果编号。没有切换到其他版本。"),
+        el("a", { href: "#/handoffs" }, "打开任务交接")
+      ));
+      return;
+    }
+  }
   const { unified } = await api("/v1/projects");
   if (!Array.isArray(unified)) {
     target.append(el("h2", {}, "任务交接"), ...shapeNoticeRows({ [SHAPE_MISSING]: ["unified"] }));
@@ -2027,14 +3516,20 @@ ${delivery || "未填写"}
   const left = el("div", { class: "handoff-index" });
   const right = el("div", { class: "handoff-detail" });
   panel.append(left, right);
-  target.append(el("div", { class: "handoff-page" }, el("h2", {}, "任务交接"), notice, panel));
+  target.append(el(
+    "div",
+    { class: reviewing ? "handoff-page handoff-focused-page" : "handoff-page" },
+    el("h2", {}, reviewing ? "专注评审" : "任务交接"),
+    notice,
+    panel
+  ));
   function refresh2(projectId2 = project2?.project_id ?? "", taskId = params.get("task") ?? "", create = false) {
     if (!panel.isConnected) return;
     const next = pageLink(projectId2, taskId, create) + (create && fresh ? "&fresh=1" : "");
     if (window.location.hash === next) window.dispatchEvent(new Event("hashchange"));
     else window.location.hash = next;
   }
-  const action = (label, run) => el("button", {
+  const action = (label2, run) => el("button", {
     type: "button",
     class: "handoff-action",
     onclick: async () => {
@@ -2051,7 +3546,47 @@ ${delivery || "未填写"}
         panel.disabled = false;
       }
     }
-  }, label);
+  }, label2);
+  if (reviewing && focusedResult) {
+    left.hidden = true;
+    panel.classList.add("handoff-exact");
+    const taskId = params.get("task");
+    const taskHash = project2 ? pageLink(project2.project_id, taskId) : "#/handoffs";
+    const returnHash = reviewReturn?.result === focusedResult && reviewReturn.taskHash.startsWith("#/handoffs?") && new URLSearchParams(reviewReturn.taskHash.split("?")[1]).get("project") === project2?.project_id && new URLSearchParams(reviewReturn.taskHash.split("?")[1]).get("task") === taskId ? reviewReturn.taskHash : taskHash;
+    const back = el("a", { class: "ghost-btn", href: returnHash }, "返回任务交接");
+    if (!project2) {
+      right.append(section("未找到固定成果", el("p", {}, "链接中的项目不存在或不可访问。未切换到其他项目。"), back));
+      return;
+    }
+    try {
+      const task2 = await api("/v1/tasks/" + encodeURIComponent(taskId));
+      const version = Array.isArray(task2.results) ? task2.results.find((row) => row.result_id === focusedResult) : void 0;
+      if (task2.task_id !== taskId || task2.project_id !== project2.project_id || task2.kind !== "design" || !version) {
+        right.append(section("未找到固定成果", el("p", {}, "该成果不属于链接中的任务，未改用最新版本。"), back));
+        return;
+      }
+      right.append(el(
+        "header",
+        { class: "handoff-review-page-header" },
+        el(
+          "div",
+          {},
+          el("small", { class: "eyebrow" }, version.raw.returnedVideo ? "固定视频 / 审片" : "固定成果 / 评审"),
+          el("h3", { tabindex: "-1", "data-route-focus": "true" }, task2.title),
+          el("p", {}, "这个页面只显示指定成果。历史版本可读，但不能沿用其他版本的签收。")
+        ),
+        back
+      ));
+      if (task2.results.filter((row) => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project2, task2));
+      renderResultHistory(project2, task2, null, () => {
+        if (window.location.hash === reviewLink(project2.project_id, taskId, focusedResult))
+          window.dispatchEvent(new Event("hashchange"));
+      }, focusedResult);
+    } catch (error) {
+      right.append(section("固定成果未读回", el("p", {}, "没有切换到其他版本。" + errMsg(error)), back));
+    }
+    return;
+  }
   if (exactResult !== null) {
     left.hidden = true;
     panel.classList.add("handoff-exact");
@@ -2209,12 +3744,36 @@ ${delivery || "未填写"}
   const unfinished = tasks2.filter((row) => !taskIsClosed(row));
   const completed = tasks2.filter((row) => taskIsClosed(row));
   const selected = tasks2.find((row) => row.task_id === params.get("task")) ?? (creating || params.has("task") ? void 0 : unfinished.at(-1) ?? completed.at(-1));
-  const list = el("nav", { "aria-label": "项目任务", class: "handoff-tasks" }, ...[...unfinished].reverse().concat([...completed].reverse()).map((task2) => el(
-    "a",
-    { href: pageLink(project2.project_id, task2.task_id), "aria-current": selected === task2 ? "page" : null },
-    task2.title,
-    el("small", {}, taskIsClosed(task2) ? terminalLabels[task2.lifecycle] : "进行中")
-  )));
+  const list = el("nav", { "aria-label": "项目任务", class: "handoff-tasks" }, ...[...unfinished].reverse().concat([...completed].reverse()).map((task2) => {
+    const title2 = el("span", { class: "handoff-task-title", id: "handoff-task-title-" + task2.task_id }, task2.title);
+    const link = el(
+      "a",
+      {
+        class: "handoff-task-link",
+        href: pageLink(project2.project_id, task2.task_id),
+        "aria-current": selected === task2 ? "page" : null
+      },
+      title2,
+      el("small", { class: "handoff-task-state" }, taskIsClosed(task2) ? terminalLabels[task2.lifecycle] : "进行中")
+    );
+    const row = el("div", { class: "handoff-task-row" }, link);
+    if (Array.from(task2.title).length > 16) {
+      const expand = el("button", {
+        class: "ghost-btn handoff-task-expand",
+        type: "button",
+        "aria-expanded": "false",
+        "aria-controls": title2.id,
+        "aria-describedby": title2.id,
+        onclick: () => {
+          const expanded = expand.getAttribute("aria-expanded") === "true";
+          expand.setAttribute("aria-expanded", String(!expanded));
+          expand.textContent = expanded ? "展开全名" : "收起全名";
+        }
+      }, "展开全名");
+      row.append(expand);
+    }
+    return row;
+  }));
   left.append(section("项目待办与历史", tasks2.length ? list : el("p", {}, "这个项目还没有交接任务。")));
   const plans = el(
     "select",
@@ -2282,13 +3841,13 @@ ${delivery || "未填写"}
   const approval = el("input", { type: "checkbox" });
   let preview2;
   const reviewPrompt = action("查看版本与许可", async () => {
-    const id = needed(promptList.value, "请先选择一条提示词。");
+    const id2 = needed(promptList.value, "请先选择一条提示词。");
     preview2 = void 0;
     approval.checked = false;
     selectedPrompt.replaceChildren();
-    const data = await api(`/knowledge-entries/${encodeURIComponent(id)}`);
+    const data = await api(`/knowledge-entries/${encodeURIComponent(id2)}`);
     const entry = data.current;
-    if (data.status !== "ACTIVE" || data.source_state?.value === "INVALID" || !entry || entry.entry_type !== "PROMPT" || entry.knowledge_entry_id !== id)
+    if (data.status !== "ACTIVE" || data.source_state?.value === "INVALID" || !entry || entry.entry_type !== "PROMPT" || entry.knowledge_entry_id !== id2)
       throw new Error("该条目已失效、被替代或无法读回，未带入正文。");
     const source = entry.source;
     selectedPrompt.append(
@@ -2405,7 +3964,7 @@ ${delivery || "未填写"}
     ),
     fold("评分政策（可选）", field("评分政策 JSON", scoringPolicy)),
     action("创建任务", async () => {
-      const id = needed(plans.value, "请先创建或选择方案。");
+      const id2 = needed(plans.value, "请先创建或选择方案。");
       let policy;
       if (scoringPolicy.value.trim()) {
         try {
@@ -2434,14 +3993,14 @@ ${delivery || "未填写"}
         project_id: project2.project_id,
         kind: "design",
         title: needed(title.value, "请填写任务名称。"),
-        input_refs: [{ kind: "design_plan_ref", design_project_id: project2.root_path, plan_id: id }],
+        input_refs: [{ kind: "design_plan_ref", design_project_id: project2.root_path, plan_id: id2 }],
         acceptance: {
           professional_required: true,
           returned_asset_required: true,
           materials: materials.value.trim(),
           ...commands ? { design_commands: commands } : {},
           ...policy !== void 0 ? { quality_scoring_policy: policy } : {},
-          ...pin?.plan === id ? { revision_policy: "IMMUTABLE_PIN", plan_revision: pin.revision } : {},
+          ...pin?.plan === id2 ? { revision_policy: "IMMUTABLE_PIN", plan_revision: pin.revision } : {},
           delivery: needed(criteria.value, "请填写验收要求。"),
           data_origin: project2.data_origin
         }
@@ -2509,20 +4068,47 @@ ${delivery || "未填写"}
         reload();
       })));
     } else {
-      const file = el("input", { type: "file", accept: "image/png,image/jpeg" });
+      const file = el("input", { type: "file", accept: "image/png,image/jpeg,video/mp4,.mp4" });
       const summary = textBox("这次交回了什么");
       const native = nativeReturnForm(prefix, attempt, pack, action);
       right.append(native.panel);
       right.append(section(
         "等待外部结果",
         exportPack,
-        field("返回原件（PNG / JPEG）", file),
+        field("返回原件（PNG / JPEG，或不超过 8 MiB 的 MP4）", file),
         field("交付说明", summary),
         action("导入这一版", async () => {
           const selectedFile = file.files?.[0];
           if (!selectedFile) throw new Error("请选择返回的原件。");
           const description = needed(summary.value, "请填写交付说明。");
           const attachment = native.selected();
+          if (selectedFile.type === "video/mp4" || /[.]mp4$/i.test(selectedFile.name)) {
+            if (attachment) throw new Error("本轮视频不能同时登记 XCF。");
+            if (!selectedFile.size || selectedFile.size > 8 * 1024 * 1024)
+              throw new Error("请选择不超过 8 MiB 的本机 MP4 代理。母版保留在外部软件。");
+            const content = new Uint8Array(await selectedFile.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < content.length; i += 8192) binary += String.fromCharCode(...content.subarray(i, i + 8192));
+            await api(prefix + "/video-result", {
+              data_origin: attempt.data_origin,
+              video: { media_type: "video/mp4", content_base64: btoa(binary) },
+              result: {
+                schemaVersion: "ai-work-lab/design-result/v1",
+                resultId: "video-" + attempt.attempt_id,
+                taskId: task.task_id,
+                attemptId: attempt.attempt_id,
+                designProjectId: pack.design_project_id,
+                planId: pack.plan_id,
+                planRevision: revision,
+                targetVersion: version,
+                filename: selectedFile.name,
+                summary: description,
+                evidenceRefs: []
+              }
+            });
+            reload();
+            return;
+          }
           const asset = await importImage(project2, selectedFile);
           await api(prefix + "/results", {
             data_origin: attempt.data_origin,
@@ -2547,25 +4133,64 @@ ${delivery || "未填写"}
       ));
     }
   }
+  if (task.results.filter((row) => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project2, task));
   renderResultHistory(project2, task, null, reload);
-  function renderResultHistory(fixedProject, task2, fixedResult, reload2) {
+  if (reviewReturn?.taskHash === window.location.hash) {
+    const saved = reviewReturn;
+    reviewReturn = null;
+    requestAnimationFrame(() => {
+      if (!panel.isConnected || saved.taskHash !== window.location.hash) return;
+      Array.from(panel.querySelectorAll("button[data-review-open]")).find((button2) => button2.dataset.reviewOpen === saved.result)?.focus({ preventScroll: true });
+      window.scrollTo(saved.scroll);
+    });
+  }
+  function renderResultHistory(fixedProject, task2, fixedResult, reload2, focusedId = null) {
     const { attempt: reviewAttempt, current: current2, change: change2, technical: technical2, finished: finished2 } = handoffProgress(task2);
     const reviewPack = reviewAttempt?.pack_ref;
     for (const [index, result] of task2.results.entries()) {
-      if (fixedResult !== null && result.result_id !== fixedResult) continue;
+      if (fixedResult !== null && result.result_id !== fixedResult || focusedId !== null && result.result_id !== focusedId) continue;
       const asset = result.raw.returnedAsset;
-      const history = section("返回版本 v" + (index + 1), el("p", {}, result.raw.summary));
-      if (fixedResult === null) history.append(el(
-        "a",
-        { href: resultLink(fixedProject.project_id, task2.task_id, result.result_id) },
-        "打开此固定版本"
-      ));
-      right.append(history);
+      const video = result.raw.returnedVideo ? fixedVideoPlayer(result, action) : null;
+      const version = "返回版本 v" + (index + 1);
+      const heading = el("h3", {}, version);
+      const content = el("div", {
+        class: video ? "handoff-review-result handoff-video-review" : "handoff-review-result",
+        dataset: { reviewResult: result.result_id }
+      });
+      const media = el("div", { class: "handoff-review-source" });
+      const history = el("div", { class: "handoff-review-inspector" }, el("p", {}, result.raw.summary));
+      const box = el("section", { class: "handoff-card" }, heading);
+      if (asset || video) content.append(media);
+      content.append(history);
+      const syncVideoLayout = video ? videoInspectorLayout(content, history, version) : null;
+      if (fixedResult === null && focusedId === null) {
+        const focus = el(
+          "button",
+          {
+            type: "button",
+            class: "ghost-btn",
+            dataset: { reviewOpen: result.result_id },
+            onclick: () => {
+              syncVideoLayout?.();
+              openReviewStage((video ? "审片" : "成果评审") + " · " + version, content, focus, notice);
+            }
+          },
+          video ? "进入专注审片" : "进入专注评审"
+        );
+        box.append(el(
+          "div",
+          { class: "handoff-review-entry" },
+          el("a", { href: resultLink(fixedProject.project_id, task2.task_id, result.result_id) }, "打开此固定版本"),
+          ...asset || video ? [focus] : []
+        ));
+      }
+      box.append(content);
+      right.append(box);
       if (result.binding?.amends_result_id) {
         const oldIndex = task2.results.findIndex((row) => row.result_id === result.binding?.amends_result_id);
         history.append(el("p", {}, oldIndex >= 0 ? `同轮补件 · 基于返回版本 v${oldIndex + 1} · 旧版不变` : "同轮补件 · 未读回旧版"));
       }
-      if (fixedResult === null && result === current2 && !finished2 && !change2 && reviewAttempt?.execution_state === "RESULT_RECEIVED" && reviewPack && !result.raw.returnedEditableOriginal) {
+      if (fixedResult === null && result === current2 && !finished2 && !change2 && reviewAttempt?.execution_state === "RESULT_RECEIVED" && reviewPack && !result.raw.returnedEditableOriginal && !result.raw.returnedVideo) {
         history.append(nativeReturnForm(
           "/v1/attempts/" + encodeURIComponent(reviewAttempt.attempt_id),
           reviewAttempt,
@@ -2609,7 +4234,8 @@ ${delivery || "未填写"}
               {},
               el("li", {}, "栅格预览：" + stateText(files.roles.preview)),
               el("li", {}, "可编辑原件：" + stateText(files.roles.editable_original, true)),
-              el("li", {}, "交换件：" + exchange)
+              el("li", {}, "交换件：" + exchange),
+              ...result.raw.returnedVideo ? [el("li", {}, "视频原件：" + (files.roles.returned_video?.state === "AVAILABLE" ? "固定字节可读" : "该版当前不可读"))] : []
             ),
             el("p", {}, "这里只核对本版本的登记文件，不判定交付要求是否齐全，不代表技术验收或专业签收。")
           );
@@ -2624,11 +4250,11 @@ ${delivery || "未填写"}
           `/v1/results/${result.result_id}?view=editable-original`
         );
         if (read.role !== "editable_original" || read.asset.id !== linked.id || read.asset.sha256 !== linked.sha256 || read.asset.attempt_id !== result.attempt_id) throw new Error("读回的工程不是该轮绑定原件。");
-        const content = Uint8Array.from(atob(read.content_base64), (b) => b.charCodeAt(0));
-        const val = new Uint8Array(await crypto.subtle.digest("SHA-256", content));
+        const content2 = Uint8Array.from(atob(read.content_base64), (b) => b.charCodeAt(0));
+        const val = new Uint8Array(await crypto.subtle.digest("SHA-256", content2));
         const sha = "sha256:" + Array.from(val, (b) => b.toString(16).padStart(2, "0")).join("");
         if (sha !== linked.sha256) throw new Error("固定工程的字节核验不符。");
-        const url = URL.createObjectURL(new Blob([content], { type: "application/octet-stream" }));
+        const url = URL.createObjectURL(new Blob([content2], { type: "application/octet-stream" }));
         const a = el("a", { href: url, download: "historical-" + linked.id + ".xcf" });
         document.body.append(a);
         a.click();
@@ -2638,42 +4264,53 @@ ${delivery || "未填写"}
       }));
       if (asset) {
         const preview22 = el("div");
-        history.append(action("查看原件 · " + (result.raw.filename || asset.id), async () => {
-          const read = await api(`/v1/results/${result.result_id}?view=preview`);
-          if (read.asset.id !== asset.id || read.asset.sha256 !== asset.sha256 || read.asset.version_id !== asset.version_id)
-            throw new Error("当前原件与收到的版本不符。");
-          const src = "data:" + read.asset.media_type + ";base64," + read.content_base64;
+        media.append(action("查看原件 · " + (result.raw.filename || asset.id), async () => {
+          preview22.replaceChildren();
+          const src = await fixedResultImage(result);
           preview22.replaceChildren(
             el("img", { src, alt: result.raw.summary, class: "handoff-preview" }),
             el("a", { href: src, download: result.raw.filename || "原件" }, "保存原件")
           );
         }), preview22);
       }
+      if (video) media.append(video.panel);
       for (const review of result.verifications) {
-        const label = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? review.checks?.automatic_technical ? "自动技术核验" : "技术核验" : "专业验收") + " · " + review.outcome;
+        const label2 = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? review.checks?.automatic_technical ? "自动技术核验" : "技术核验" : "专业验收") + " · " + review.outcome;
         history.append(el(
           "p",
           { class: "handoff-review" },
-          el("strong", {}, label),
+          el("strong", {}, label2),
           review.checks?.quality_scoring ? ` · 评分 ${review.checks.quality_scoring.score} 分` : "",
-          "　" + (review.detail || "")
+          "　" + (review.detail || ""),
+          ...review.checks?.video_range ? [el("small", {}, " · " + videoTime(review.checks.video_range.start_ms) + " – " + videoTime(review.checks.video_range.end_ms))] : []
         ));
       }
       if (fixedResult !== null || result !== current2 || finished2 || change2) continue;
       const path = "/v1/results/" + result.result_id + "/verifications";
+      const reloadReview = () => {
+        if (content.closest("dialog[open]")) window.location.hash = reviewLink(fixedProject.project_id, task2.task_id, result.result_id);
+        else reload2();
+      };
       history.append(action("运行技术核验", async () => {
         await api(path, { axis: "technical" });
-        reload2();
+        reloadReview();
       }));
       const reason = textBox("需要改哪里，下一版怎样才算合格");
-      history.append(fold("退回此版本", field("修改意见", reason), action("保存退回意见", async () => {
-        await api(path, {
-          axis: "professional",
-          professional_verdict: "REQUEST_CHANGES",
-          statement: needed(reason.value, "请填写修改意见。")
-        });
-        reload2();
-      })));
+      history.append(fold(
+        "退回此版本",
+        field("修改意见", reason),
+        ...video ? [video.rangeFields] : [],
+        action("保存退回意见", async () => {
+          const range = video?.selectedRange();
+          await api(path, {
+            axis: "professional",
+            professional_verdict: "REQUEST_CHANGES",
+            statement: needed(reason.value, "请填写修改意见。"),
+            ...range ? { video_range: range } : {}
+          });
+          reloadReview();
+        })
+      ));
       if (task2.acceptance.professional_required && technical2?.outcome === "PASS") {
         const approval2 = el("input", { placeholder: "本机签字回执编号" });
         const policy = task2.acceptance.quality_scoring_policy;
@@ -2720,11 +4357,1297 @@ ${delivery || "未填写"}
           field("签字回执编号", approval2),
           action("登记通过", async () => {
             await api(path, { axis: "professional", professional_verdict: "PASS", approval_ref: needed(approval2.value, "请填写回执编号。") });
-            reload2();
+            reloadReview();
           })
         ));
       }
     }
+  }
+}
+var __assign = function() {
+  __assign = Object.assign || function __assign2(t) {
+    for (var s, i = 1, n = arguments.length; i < n; i++) {
+      s = arguments[i];
+      for (var p in s) if (Object.prototype.hasOwnProperty.call(s, p)) t[p] = s[p];
+    }
+    return t;
+  };
+  return __assign.apply(this, arguments);
+};
+typeof SuppressedError === "function" ? SuppressedError : function(error, suppressed, message2) {
+  var e = new Error(message2);
+  return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+};
+if (typeof window !== "undefined") {
+  if (window.NodeList && !NodeList.prototype.forEach) {
+    NodeList.prototype.forEach = Array.prototype.forEach;
+  }
+  if (typeof window.CustomEvent !== "function") {
+    window.CustomEvent = function CustomEvent2(event, params) {
+      params = params || { bubbles: false, cancelable: false, detail: null };
+      var evt = document.createEvent("CustomEvent");
+      evt.initCustomEvent(event, params.bubbles, params.cancelable, params.detail);
+      return evt;
+    };
+  }
+}
+var isIE = typeof document !== "undefined" && !!document.documentMode;
+var divStyle;
+function createStyle() {
+  if (divStyle) {
+    return divStyle;
+  }
+  return divStyle = document.createElement("div").style;
+}
+var prefixes = ["webkit", "moz", "ms"];
+var prefixCache = {};
+function getPrefixedName(name) {
+  if (prefixCache[name]) {
+    return prefixCache[name];
+  }
+  var divStyle2 = createStyle();
+  if (name in divStyle2) {
+    return prefixCache[name] = name;
+  }
+  var capName = name[0].toUpperCase() + name.slice(1);
+  var i = prefixes.length;
+  while (i--) {
+    var prefixedName = "".concat(prefixes[i]).concat(capName);
+    if (prefixedName in divStyle2) {
+      return prefixCache[name] = prefixedName;
+    }
+  }
+}
+function getCSSNum(name, style) {
+  return parseFloat(style[getPrefixedName(name)]) || 0;
+}
+function getBoxStyle(elem, name, style) {
+  if (style === void 0) {
+    style = window.getComputedStyle(elem);
+  }
+  var suffix = name === "border" ? "Width" : "";
+  return {
+    left: getCSSNum("".concat(name, "Left").concat(suffix), style),
+    right: getCSSNum("".concat(name, "Right").concat(suffix), style),
+    top: getCSSNum("".concat(name, "Top").concat(suffix), style),
+    bottom: getCSSNum("".concat(name, "Bottom").concat(suffix), style)
+  };
+}
+function setStyle(elem, name, value) {
+  elem.style[getPrefixedName(name)] = value;
+}
+function setTransition(elem, options) {
+  var transform = getPrefixedName("transform");
+  setStyle(elem, "transition", "".concat(transform, " ").concat(options.duration, "ms ").concat(options.easing));
+}
+function setTransform(elem, _a, _options) {
+  var x = _a.x, y = _a.y, scale = _a.scale, isSVG = _a.isSVG;
+  setStyle(elem, "transform", "scale(".concat(scale, ") translate(").concat(x, "px, ").concat(y, "px)"));
+  if (isSVG && isIE) {
+    var matrixValue = window.getComputedStyle(elem).getPropertyValue("transform");
+    elem.setAttribute("transform", matrixValue);
+  }
+}
+function getDimensions(elem) {
+  var parent = elem.parentNode;
+  var style = window.getComputedStyle(elem);
+  var parentStyle = window.getComputedStyle(parent);
+  var rectElem = elem.getBoundingClientRect();
+  var rectParent = parent.getBoundingClientRect();
+  return {
+    elem: {
+      style,
+      width: rectElem.width,
+      height: rectElem.height,
+      top: rectElem.top,
+      bottom: rectElem.bottom,
+      left: rectElem.left,
+      right: rectElem.right,
+      margin: getBoxStyle(elem, "margin", style),
+      border: getBoxStyle(elem, "border", style)
+    },
+    parent: {
+      style: parentStyle,
+      width: rectParent.width,
+      height: rectParent.height,
+      top: rectParent.top,
+      bottom: rectParent.bottom,
+      left: rectParent.left,
+      right: rectParent.right,
+      padding: getBoxStyle(parent, "padding", parentStyle),
+      border: getBoxStyle(parent, "border", parentStyle)
+    }
+  };
+}
+var events = {
+  down: "mousedown",
+  move: "mousemove",
+  up: "mouseup mouseleave"
+};
+if (typeof window !== "undefined") {
+  if (typeof window.PointerEvent === "function") {
+    events = {
+      down: "pointerdown",
+      move: "pointermove",
+      up: "pointerup pointerleave pointercancel"
+    };
+  } else if (typeof window.TouchEvent === "function") {
+    events = {
+      down: "touchstart",
+      move: "touchmove",
+      up: "touchend touchcancel"
+    };
+  }
+}
+function onPointer(event, elem, handler, eventOpts) {
+  events[event].split(" ").forEach(function(name) {
+    elem.addEventListener(name, handler, eventOpts);
+  });
+}
+function destroyPointer(event, elem, handler) {
+  events[event].split(" ").forEach(function(name) {
+    elem.removeEventListener(name, handler);
+  });
+}
+function findEventIndex(pointers, event) {
+  var i = pointers.length;
+  while (i--) {
+    if (pointers[i].pointerId === event.pointerId) {
+      return i;
+    }
+  }
+  return -1;
+}
+function addPointer(pointers, event) {
+  var i;
+  if (event.touches) {
+    i = 0;
+    for (var _i = 0, _a = event.touches; _i < _a.length; _i++) {
+      var touch = _a[_i];
+      touch.pointerId = i++;
+      addPointer(pointers, touch);
+    }
+    return;
+  }
+  i = findEventIndex(pointers, event);
+  if (i > -1) {
+    pointers.splice(i, 1);
+  }
+  pointers.push(event);
+}
+function removePointer(pointers, event) {
+  if (event.touches) {
+    while (pointers.length) {
+      pointers.pop();
+    }
+    return;
+  }
+  var i = findEventIndex(pointers, event);
+  if (i > -1) {
+    pointers.splice(i, 1);
+  }
+}
+function getMiddle(pointers) {
+  pointers = pointers.slice(0);
+  var event1 = pointers.pop();
+  var event2;
+  while (event2 = pointers.pop()) {
+    event1 = {
+      clientX: (event2.clientX - event1.clientX) / 2 + event1.clientX,
+      clientY: (event2.clientY - event1.clientY) / 2 + event1.clientY
+    };
+  }
+  return event1;
+}
+function getDistance(pointers) {
+  if (pointers.length < 2) {
+    return 0;
+  }
+  var event1 = pointers[0];
+  var event2 = pointers[1];
+  return Math.sqrt(Math.pow(Math.abs(event2.clientX - event1.clientX), 2) + Math.pow(Math.abs(event2.clientY - event1.clientY), 2));
+}
+function isAttached(node) {
+  var currentNode = node;
+  while (currentNode && currentNode.parentNode) {
+    if (currentNode.parentNode === document)
+      return true;
+    currentNode = currentNode.parentNode instanceof ShadowRoot ? currentNode.parentNode.host : currentNode.parentNode;
+  }
+  return false;
+}
+function getClass(elem) {
+  return (elem.getAttribute("class") || "").trim();
+}
+function hasClass(elem, className) {
+  return elem.nodeType === 1 && " ".concat(getClass(elem), " ").indexOf(" ".concat(className, " ")) > -1;
+}
+function isExcluded(elem, options) {
+  for (var cur = elem; cur != null; cur = cur.parentNode) {
+    if (hasClass(cur, options.excludeClass) || options.exclude.indexOf(cur) > -1) {
+      return true;
+    }
+  }
+  return false;
+}
+var rsvg = /^http:[\w\.\/]+svg$/;
+function isSVGElement(elem) {
+  return rsvg.test(elem.namespaceURI) && elem.nodeName.toLowerCase() !== "svg";
+}
+function shallowClone(obj) {
+  var clone = {};
+  for (var key in obj) {
+    if (obj.hasOwnProperty(key)) {
+      clone[key] = obj[key];
+    }
+  }
+  return clone;
+}
+var defaultOptions = {
+  animate: false,
+  canvas: false,
+  cursor: "move",
+  disablePan: false,
+  disableZoom: false,
+  disableXAxis: false,
+  disableYAxis: false,
+  duration: 200,
+  easing: "ease-in-out",
+  exclude: [],
+  excludeClass: "panzoom-exclude",
+  handleStartEvent: function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  maxScale: 4,
+  minScale: 0.125,
+  overflow: "hidden",
+  panOnlyWhenZoomed: false,
+  pinchAndPan: false,
+  relative: false,
+  setTransform,
+  startX: 0,
+  startY: 0,
+  startScale: 1,
+  step: 0.3,
+  touchAction: "none"
+};
+function Panzoom(elem, options) {
+  if (!elem) {
+    throw new Error("Panzoom requires an element as an argument");
+  }
+  if (elem.nodeType !== 1) {
+    throw new Error("Panzoom requires an element with a nodeType of 1");
+  }
+  if (!isAttached(elem)) {
+    throw new Error("Panzoom should be called on elements that have been attached to the DOM");
+  }
+  options = __assign(__assign({}, defaultOptions), options);
+  var isSVG = isSVGElement(elem);
+  var parent = elem.parentNode;
+  parent.style.overflow = options.overflow;
+  parent.style.userSelect = "none";
+  parent.style.touchAction = options.touchAction;
+  (options.canvas ? parent : elem).style.cursor = options.cursor;
+  elem.style.userSelect = "none";
+  elem.style.touchAction = options.touchAction;
+  setStyle(elem, "transformOrigin", typeof options.origin === "string" ? options.origin : isSVG ? "0 0" : "50% 50%");
+  function resetStyle() {
+    parent.style.overflow = "";
+    parent.style.userSelect = "";
+    parent.style.touchAction = "";
+    parent.style.cursor = "";
+    elem.style.cursor = "";
+    elem.style.userSelect = "";
+    elem.style.touchAction = "";
+    setStyle(elem, "transformOrigin", "");
+  }
+  function setOptions(opts) {
+    if (opts === void 0) {
+      opts = {};
+    }
+    for (var key in opts) {
+      if (opts.hasOwnProperty(key)) {
+        options[key] = opts[key];
+      }
+    }
+    if (opts.hasOwnProperty("cursor") || opts.hasOwnProperty("canvas")) {
+      parent.style.cursor = elem.style.cursor = "";
+      (options.canvas ? parent : elem).style.cursor = options.cursor;
+    }
+    if (opts.hasOwnProperty("overflow")) {
+      parent.style.overflow = opts.overflow;
+    }
+    if (opts.hasOwnProperty("touchAction")) {
+      parent.style.touchAction = opts.touchAction;
+      elem.style.touchAction = opts.touchAction;
+    }
+  }
+  var x = 0;
+  var y = 0;
+  var scale = 1;
+  var isPanning = false;
+  zoom(options.startScale, { animate: false, force: true });
+  setTimeout(function() {
+    pan(options.startX, options.startY, { animate: false, force: true });
+  });
+  function trigger(eventName, detail, opts) {
+    if (opts.silent) {
+      return;
+    }
+    var event = new CustomEvent(eventName, { detail });
+    elem.dispatchEvent(event);
+  }
+  function setTransformWithEvent(eventName, opts, originalEvent) {
+    var value = { x, y, scale, isSVG, originalEvent };
+    requestAnimationFrame(function() {
+      if (typeof opts.animate === "boolean") {
+        if (opts.animate) {
+          setTransition(elem, opts);
+        } else {
+          setStyle(elem, "transition", "none");
+        }
+      }
+      opts.setTransform(elem, value, opts);
+      trigger(eventName, value, opts);
+      trigger("panzoomchange", value, opts);
+    });
+    return value;
+  }
+  function constrainXY(toX, toY, toScale, panOptions) {
+    var opts = __assign(__assign({}, options), panOptions);
+    var result = { x, y, opts };
+    if (!opts.force && (opts.disablePan || opts.panOnlyWhenZoomed && scale === opts.startScale)) {
+      return result;
+    }
+    toX = parseFloat(toX);
+    toY = parseFloat(toY);
+    if (!opts.disableXAxis) {
+      result.x = (opts.relative ? x : 0) + toX;
+    }
+    if (!opts.disableYAxis) {
+      result.y = (opts.relative ? y : 0) + toY;
+    }
+    if (opts.contain) {
+      var dims = getDimensions(elem);
+      var realWidth = dims.elem.width / scale;
+      var realHeight = dims.elem.height / scale;
+      var scaledWidth = realWidth * toScale;
+      var scaledHeight = realHeight * toScale;
+      var diffHorizontal = (scaledWidth - realWidth) / 2;
+      var diffVertical = (scaledHeight - realHeight) / 2;
+      if (opts.contain === "inside") {
+        var minX = (-dims.elem.margin.left - dims.parent.padding.left + diffHorizontal) / toScale;
+        var maxX = (dims.parent.width - scaledWidth - dims.parent.padding.left - dims.elem.margin.left - dims.parent.border.left - dims.parent.border.right + diffHorizontal) / toScale;
+        result.x = Math.max(Math.min(result.x, maxX), minX);
+        var minY = (-dims.elem.margin.top - dims.parent.padding.top + diffVertical) / toScale;
+        var maxY = (dims.parent.height - scaledHeight - dims.parent.padding.top - dims.elem.margin.top - dims.parent.border.top - dims.parent.border.bottom + diffVertical) / toScale;
+        result.y = Math.max(Math.min(result.y, maxY), minY);
+      } else if (opts.contain === "outside") {
+        var minX = (-(scaledWidth - dims.parent.width) - dims.parent.padding.left - dims.parent.border.left - dims.parent.border.right + diffHorizontal) / toScale;
+        var maxX = (diffHorizontal - dims.parent.padding.left) / toScale;
+        result.x = Math.max(Math.min(result.x, maxX), minX);
+        var minY = (-(scaledHeight - dims.parent.height) - dims.parent.padding.top - dims.parent.border.top - dims.parent.border.bottom + diffVertical) / toScale;
+        var maxY = (diffVertical - dims.parent.padding.top) / toScale;
+        result.y = Math.max(Math.min(result.y, maxY), minY);
+      }
+    }
+    if (opts.roundPixels) {
+      result.x = Math.round(result.x);
+      result.y = Math.round(result.y);
+    }
+    return result;
+  }
+  function constrainScale(toScale, zoomOptions) {
+    var opts = __assign(__assign({}, options), zoomOptions);
+    var result = { scale, opts };
+    if (!opts.force && opts.disableZoom) {
+      return result;
+    }
+    var minScale = options.minScale;
+    var maxScale = options.maxScale;
+    if (opts.contain) {
+      var dims = getDimensions(elem);
+      var elemWidth = dims.elem.width / scale;
+      var elemHeight = dims.elem.height / scale;
+      if (elemWidth > 1 && elemHeight > 1) {
+        var parentWidth = dims.parent.width - dims.parent.border.left - dims.parent.border.right;
+        var parentHeight = dims.parent.height - dims.parent.border.top - dims.parent.border.bottom;
+        var elemScaledWidth = parentWidth / elemWidth;
+        var elemScaledHeight = parentHeight / elemHeight;
+        if (options.contain === "inside") {
+          maxScale = Math.min(maxScale, elemScaledWidth, elemScaledHeight);
+        } else if (options.contain === "outside") {
+          minScale = Math.max(minScale, elemScaledWidth, elemScaledHeight);
+        }
+      }
+    }
+    result.scale = Math.min(Math.max(toScale, minScale), maxScale);
+    return result;
+  }
+  function pan(toX, toY, panOptions, originalEvent) {
+    var result = constrainXY(toX, toY, scale, panOptions);
+    if (x !== result.x || y !== result.y) {
+      x = result.x;
+      y = result.y;
+      return setTransformWithEvent("panzoompan", result.opts, originalEvent);
+    }
+    return { x, y, scale, isSVG, originalEvent };
+  }
+  function zoom(toScale, zoomOptions, originalEvent) {
+    var result = constrainScale(toScale, zoomOptions);
+    var opts = result.opts;
+    if (!opts.force && opts.disableZoom) {
+      return;
+    }
+    toScale = result.scale;
+    var toX = x;
+    var toY = y;
+    if (opts.focal) {
+      var focal = opts.focal;
+      toX = (focal.x / toScale - focal.x / scale + x * toScale) / toScale;
+      toY = (focal.y / toScale - focal.y / scale + y * toScale) / toScale;
+    }
+    var panResult = constrainXY(toX, toY, toScale, { relative: false, force: true });
+    x = panResult.x;
+    y = panResult.y;
+    scale = toScale;
+    return setTransformWithEvent("panzoomzoom", opts, originalEvent);
+  }
+  function zoomInOut(isIn, zoomOptions) {
+    var opts = __assign(__assign(__assign({}, options), { animate: true }), zoomOptions);
+    return zoom(scale * Math.exp((isIn ? 1 : -1) * opts.step), opts);
+  }
+  function zoomIn(zoomOptions) {
+    return zoomInOut(true, zoomOptions);
+  }
+  function zoomOut(zoomOptions) {
+    return zoomInOut(false, zoomOptions);
+  }
+  function zoomToPoint(toScale, point, zoomOptions, originalEvent) {
+    var dims = getDimensions(elem);
+    var effectiveArea = {
+      width: dims.parent.width - dims.parent.padding.left - dims.parent.padding.right - dims.parent.border.left - dims.parent.border.right,
+      height: dims.parent.height - dims.parent.padding.top - dims.parent.padding.bottom - dims.parent.border.top - dims.parent.border.bottom
+    };
+    var clientX = point.clientX - dims.parent.left - dims.parent.padding.left - dims.parent.border.left - dims.elem.margin.left;
+    var clientY = point.clientY - dims.parent.top - dims.parent.padding.top - dims.parent.border.top - dims.elem.margin.top;
+    if (!isSVG) {
+      clientX -= dims.elem.width / scale / 2;
+      clientY -= dims.elem.height / scale / 2;
+    }
+    var focal = {
+      x: clientX / effectiveArea.width * (effectiveArea.width * toScale),
+      y: clientY / effectiveArea.height * (effectiveArea.height * toScale)
+    };
+    return zoom(toScale, __assign(__assign({}, zoomOptions), { animate: false, focal }), originalEvent);
+  }
+  function zoomWithWheel(event, zoomOptions) {
+    event.preventDefault();
+    var opts = __assign(__assign(__assign({}, options), zoomOptions), { animate: false });
+    var delta = event.deltaY === 0 && event.deltaX ? event.deltaX : event.deltaY;
+    var wheel = delta < 0 ? 1 : -1;
+    var toScale = constrainScale(scale * Math.exp(wheel * opts.step / 3), opts).scale;
+    return zoomToPoint(toScale, event, opts, event);
+  }
+  function reset(resetOptions) {
+    var opts = __assign(__assign(__assign({}, options), { animate: true, force: true }), resetOptions);
+    scale = constrainScale(opts.startScale, opts).scale;
+    var panResult = constrainXY(opts.startX, opts.startY, scale, opts);
+    x = panResult.x;
+    y = panResult.y;
+    return setTransformWithEvent("panzoomreset", opts);
+  }
+  var origX;
+  var origY;
+  var startClientX;
+  var startClientY;
+  var startScale;
+  var startDistance;
+  var pointers = [];
+  function handleDown(event) {
+    if (isExcluded(event.target, options)) {
+      return;
+    }
+    addPointer(pointers, event);
+    isPanning = true;
+    options.handleStartEvent(event);
+    origX = x;
+    origY = y;
+    trigger("panzoomstart", { x, y, scale, isSVG, originalEvent: event }, options);
+    var point = getMiddle(pointers);
+    startClientX = point.clientX;
+    startClientY = point.clientY;
+    startScale = scale;
+    startDistance = getDistance(pointers);
+  }
+  function handleMove(event) {
+    if (!isPanning || origX === void 0 || origY === void 0 || startClientX === void 0 || startClientY === void 0) {
+      return;
+    }
+    addPointer(pointers, event);
+    var current = getMiddle(pointers);
+    var hasMultiple = pointers.length > 1;
+    var toScale = scale;
+    if (hasMultiple) {
+      if (startDistance === 0) {
+        startDistance = getDistance(pointers);
+      }
+      var diff = getDistance(pointers) - startDistance;
+      toScale = constrainScale(diff * options.step / 80 + startScale).scale;
+      zoomToPoint(toScale, current, { animate: false }, event);
+    }
+    if (!hasMultiple || options.pinchAndPan) {
+      pan(origX + (current.clientX - startClientX) / toScale, origY + (current.clientY - startClientY) / toScale, {
+        animate: false
+      }, event);
+    }
+  }
+  function handleUp(event) {
+    if (pointers.length === 1) {
+      trigger("panzoomend", { x, y, scale, isSVG, originalEvent: event }, options);
+    }
+    removePointer(pointers, event);
+    if (!isPanning) {
+      return;
+    }
+    isPanning = false;
+    origX = origY = startClientX = startClientY = void 0;
+  }
+  var bound = false;
+  function bind() {
+    if (bound) {
+      return;
+    }
+    bound = true;
+    onPointer("down", options.canvas ? parent : elem, handleDown);
+    onPointer("move", document, handleMove, { passive: true });
+    onPointer("up", document, handleUp, { passive: true });
+  }
+  function destroy() {
+    bound = false;
+    destroyPointer("down", options.canvas ? parent : elem, handleDown);
+    destroyPointer("move", document, handleMove);
+    destroyPointer("up", document, handleUp);
+  }
+  if (!options.noBind) {
+    bind();
+  }
+  return {
+    bind,
+    destroy,
+    eventNames: events,
+    getPan: function() {
+      return { x, y };
+    },
+    getScale: function() {
+      return scale;
+    },
+    getOptions: function() {
+      return shallowClone(options);
+    },
+    handleDown,
+    handleMove,
+    handleUp,
+    pan,
+    reset,
+    resetStyle,
+    setOptions,
+    setStyle: function(name, value) {
+      return setStyle(elem, name, value);
+    },
+    zoom,
+    zoomIn,
+    zoomOut,
+    zoomToPoint,
+    zoomWithWheel
+  };
+}
+Panzoom.defaultOptions = defaultOptions;
+const route = "#/result-canvas";
+const id = (value) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value) && value.length === 32;
+const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const text = (value) => typeof value === "string" ? value.trim() : "";
+const digest = (value) => typeof value === "string" && value.length === 71 && /^sha256:[0-9a-f]{64}$/.test(value);
+class CanvasReadError extends Error {
+  constructor(state, message2) {
+    super(message2);
+    this.state = state;
+  }
+}
+function resultCanvasHash(project2) {
+  return route + "?project=" + encodeURIComponent(project2);
+}
+const handoffHash = (project2, result) => "#/handoffs?" + new URLSearchParams({
+  project: project2,
+  ...result ? { task: result.task, result: result.id } : {}
+});
+const button = (label2, run, attrs = {}) => el("button", { type: "button", class: "ghost-btn", onclick: run, ...attrs }, label2);
+function validProject(value) {
+  return record(value) && id(value.project_id) && typeof value.display_name === "string" && (value.source === "design" || value.source === "work");
+}
+async function readProjects() {
+  const value = await api("/v1/projects");
+  if (!record(value) || !Array.isArray(value.unified) || !value.unified.every(validProject))
+    throw new CanvasReadError("failed", "项目列表响应不完整。");
+  if (new Set(value.unified.map((project2) => project2.project_id)).size !== value.unified.length)
+    throw new CanvasReadError("refused", "项目编号不唯一，无法确认项目身份。");
+  return value.unified;
+}
+function imageRef(value) {
+  if (!record(value) || typeof value.id !== "string" || !/^img-[0-9a-f]{64}$/.test(value.id) || value.id.length !== 68 || typeof value.version_id !== "string" || !value.version_id.startsWith("v-") || !id(value.version_id.slice(2)) || !digest(value.sha256)) return null;
+  return { id: value.id, version_id: value.version_id, sha256: value.sha256 };
+}
+async function readResults(project2) {
+  const listing = await api("/v1/tasks?" + new URLSearchParams({ project_id: project2 }));
+  if (!record(listing) || !Array.isArray(listing.tasks)) throw new CanvasReadError("failed", "项目任务列表响应不完整。");
+  const taskIds = /* @__PURE__ */ new Set();
+  const designTasks = [];
+  for (const value of listing.tasks) {
+    if (!record(value) || !id(value.task_id) || !id(value.project_id) || typeof value.kind !== "string")
+      throw new CanvasReadError("failed", "任务列表缺少有效的项目或任务编号。");
+    if (value.project_id !== project2 || taskIds.has(value.task_id))
+      throw new CanvasReadError("refused", "任务列表包含跨项目或重复的记录。");
+    taskIds.add(value.task_id);
+    if (value.kind === "design") designTasks.push(value.task_id);
+  }
+  const results = [];
+  const seen = /* @__PURE__ */ new Set();
+  designTasks.reverse();
+  for (let start = 0; start < designTasks.length; start += 4) {
+    const batch = designTasks.slice(start, start + 4);
+    const details = await Promise.all(batch.map((task) => api("/v1/tasks/" + task)));
+    for (const [index, task] of details.entries()) {
+      const taskId = batch[index];
+      if (!record(task) || !id(task.task_id) || !id(task.project_id) || typeof task.title !== "string" || !Array.isArray(task.attempts) || !Array.isArray(task.results))
+        throw new CanvasReadError("failed", "任务详情响应不完整。");
+      if (task.task_id !== taskId || task.project_id !== project2 || task.kind !== "design")
+        throw new CanvasReadError("refused", "任务详情与请求的项目或任务不符。");
+      const attempts = /* @__PURE__ */ new Set();
+      for (const attempt of task.attempts) {
+        if (!record(attempt) || !id(attempt.attempt_id) || attempt.task_id !== taskId || attempts.has(attempt.attempt_id))
+          throw new CanvasReadError("refused", "执行尝试与所属任务不符。");
+        attempts.add(attempt.attempt_id);
+      }
+      for (let i = task.results.length - 1; i >= 0; i--) {
+        const row = task.results[i];
+        if (!record(row) || !id(row.result_id) || !id(row.attempt_id) || !record(row.raw))
+          throw new CanvasReadError("failed", "任务成果记录响应不完整。");
+        if (row.task_id !== taskId || !attempts.has(row.attempt_id) || seen.has(row.result_id))
+          throw new CanvasReadError("refused", "成果的任务、执行尝试或固定编号不符。");
+        seen.add(row.result_id);
+        const image = imageRef(row.raw.returnedAsset);
+        const videoRef = row.raw.returnedVideo;
+        const video = record(videoRef) && videoRef.role === "returned_video" && digest(videoRef.sha256);
+        const title = task.title;
+        results.push({
+          id: row.result_id,
+          task: taskId,
+          title,
+          version: i + 1,
+          label: text(row.raw.filename) || title,
+          summary: text(row.raw.summary),
+          image,
+          video,
+          missing: "returnedAsset" in row.raw || "returnedVideo" in row.raw ? "登记的媒体引用不完整。" : row.raw.returnedEditableOriginal ? "此版只登记了工程原件，未登记图片或视频预览。" : "此版未登记图片或视频原件。"
+        });
+      }
+    }
+  }
+  return results;
+}
+async function readImage(result, expected, alt, signal) {
+  const value = await api("/v1/results/" + result + "?view=preview", void 0, { signal });
+  if (!record(value) || !record(value.asset) || typeof value.content_base64 !== "string")
+    throw new Error("原件响应不完整。");
+  const { asset } = value;
+  if (asset.id !== expected.id || asset.version_id !== expected.version_id || asset.sha256 !== expected.sha256)
+    throw new Error("原件身份与固定版本不符。");
+  const mime = asset.media_type;
+  if (mime !== "image/png" && mime !== "image/jpeg") throw new Error("原件类型不是 PNG 或 JPEG。");
+  const bytes = Uint8Array.from(atob(value.content_base64), (byte) => byte.charCodeAt(0));
+  if (!bytes.length || bytes.length !== asset.byte_size) throw new Error("原件字节数不符。");
+  const header = mime === "image/png" ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255];
+  if (!header.every((byte, index) => bytes[index] === byte)) throw new Error("原件字节与登记类型不符。");
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  if ("sha256:" + Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("") !== expected.sha256)
+    throw new Error("原件字节摘要不符。");
+  const image = el("img", { src: `data:${mime};base64,${value.content_base64}`, alt, draggable: "false" });
+  await image.decode();
+  return image;
+}
+const missingPreview = /* @__PURE__ */ new Set(["RESULT_NOT_FOUND", "RESULT_PREVIEW_ABSENT", "RETURNED_ASSET_UNREADABLE"]);
+function resultCard(project2, result, select, enqueue, signal) {
+  const name = `${result.title} · 返回版本 v${result.version}`;
+  const label2 = `${result.label} · v${result.version}`;
+  const toggle = button(label2, select, {
+    class: "result-canvas-select",
+    "aria-pressed": "false",
+    "aria-label": result.label === result.title ? `选择 ${label2}` : `选择 ${label2} · ${result.title}`
+  });
+  const kind = result.image ? "图片" : result.video ? "视频" : "缺少可预览原件";
+  const media = el("div", { class: "result-canvas-media", dataset: { state: result.image ? "unread" : result.video ? "video" : "missing" } });
+  const status = el("p", { role: "status" }, result.image ? "尚未读取此版图片。" : result.video ? "已登记视频；在固定版本页核验与播放。" : result.missing);
+  const link = el(
+    "a",
+    { href: handoffHash(project2, result), "aria-label": `${result.video ? "审片" : "固定成果记录"} · ${name}` },
+    result.video ? "进入固定版本审片" : "查看固定成果记录"
+  );
+  const card = el(
+    "article",
+    { class: "result-canvas-card", "aria-label": name, dataset: { resultId: result.id } },
+    toggle,
+    el("small", {}, `${result.title} · ${kind}`),
+    media,
+    ...result.summary ? [el("p", {}, result.summary)] : [],
+    link
+  );
+  media.append(status);
+  let visible = true;
+  let release = () => {
+  };
+  if (result.image) {
+    const expected = result.image;
+    const preview2 = button("读取本版图片", () => {
+      if (preview2.getAttribute("aria-disabled") === "true") return;
+      preview2.setAttribute("aria-disabled", "true");
+      media.dataset.state = "loading";
+      status.textContent = "正在读取并核对此版原件…";
+      enqueue(async () => {
+        try {
+          const image = await readImage(result.id, expected, `${name}的固定图片`, signal);
+          if (!media.isConnected || signal.aborted) return;
+          media.dataset.previewSlot = "";
+          media.prepend(image);
+          media.dataset.state = "ready";
+          status.textContent = "已核对图片原件。";
+          setPreviewLabel("本版图片已读取");
+          release();
+        } catch (error) {
+          if (!media.isConnected || signal.aborted) return;
+          const missing = missingPreview.has(errMsg(error));
+          media.dataset.state = missing ? "missing" : "failed";
+          status.textContent = (missing ? "此版登记的图片原件缺失或不可读。" : "此版图片读取或核验失败。") + " 未显示替代文件。";
+          setPreviewLabel("重试读取本版图片");
+          preview2.removeAttribute("aria-disabled");
+        }
+      });
+    }, { "data-canvas-action": "read-image" });
+    const setPreviewLabel = (value) => {
+      preview2.textContent = value;
+      preview2.setAttribute("aria-label", `${value} · ${name}`);
+    };
+    release = () => {
+      if (visible || media.dataset.state !== "ready" || card.contains(document.activeElement)) return;
+      const image = media.querySelector("img");
+      image?.removeAttribute("src");
+      image?.remove();
+      media.dataset.state = "released";
+      status.textContent = "已释放视野外的图片；可重新读取并核对。";
+      setPreviewLabel("重新读取本版图片");
+      preview2.removeAttribute("aria-disabled");
+    };
+    card.addEventListener("focusout", () => queueMicrotask(release));
+    setPreviewLabel("读取本版图片");
+    media.append(preview2);
+  }
+  return { card, toggle, setVisible: (value) => {
+    visible = value;
+    release();
+  } };
+}
+function resultBoard(project2, rows) {
+  const selected = /* @__PURE__ */ new Set();
+  const lifecycle = new AbortController();
+  const { signal } = lifecycle;
+  const pending = [];
+  let reading = 0;
+  const readNext = () => {
+    while (!signal.aborted && reading < 2 && pending.length) {
+      reading++;
+      void pending.shift()().finally(() => {
+        reading--;
+        readNext();
+      });
+    }
+  };
+  const enqueue = (read) => {
+    pending.push(read);
+    readNext();
+  };
+  const selection = el("span", { role: "status" }, "未选择成果");
+  const scale = el("output", { "aria-label": "画布缩放比例", "aria-live": "off" }, "100%");
+  const actionState = el("p", { class: "result-canvas-action-state", role: "status" });
+  const aligned = el("div", { class: "result-canvas-grid" });
+  const alignment = el(
+    "section",
+    { class: "result-canvas-alignment", hidden: "", "aria-label": "本次临时对齐区" },
+    el("h3", {}, "本次临时对齐"),
+    aligned
+  );
+  const grid = el("div", { class: "result-canvas-grid", "aria-label": "已读回的固定成果" });
+  const scene = el("div", { class: "result-canvas-scene" }, alignment, grid);
+  const box = el("div", { class: "result-canvas-box", hidden: "", "aria-hidden": "true" });
+  const viewport = el("div", {
+    class: "result-canvas-view",
+    tabindex: 0,
+    role: "region",
+    "aria-label": "项目成果画布视口",
+    "aria-describedby": "result-canvas-help",
+    dataset: { mode: "pan" }
+  }, scene, box);
+  const refreshTools = () => {
+    selection.textContent = selected.size ? `已选择 ${selected.size} 件` : "未选择成果";
+    align.disabled = selected.size < 2;
+  };
+  const tiles = rows.map((row) => resultCard(project2, row, () => {
+    if (!selected.delete(row.id)) selected.add(row.id);
+    byId2.get(row.id)?.toggle.setAttribute("aria-pressed", String(selected.has(row.id)));
+    refreshTools();
+  }, enqueue, signal));
+  const byId2 = new Map(rows.map((row, i) => [row.id, tiles[i]]));
+  const byCard = new Map(tiles.map((tile) => [tile.card, tile]));
+  const arrange = (alignSelection) => {
+    const active = document.activeElement;
+    rows.forEach((row, index) => {
+      (alignSelection && selected.has(row.id) ? aligned : grid).append(tiles[index].card);
+    });
+    alignment.hidden = !alignSelection;
+    if (active instanceof HTMLElement && scene.contains(active)) active.focus({ preventScroll: true });
+    mapDirty = true;
+    scheduleMap();
+  };
+  const minScale = 0.02, maxScale = 2;
+  let camera;
+  let painted = { x: 0, y: 0, scale: 1 };
+  let mapDirty = true, mapFrame = 0;
+  let extent = { width: 1, height: 1 };
+  const svg = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+  const mapArt = svg("svg"), mapItems = svg("path"), mapWindow = svg("rect");
+  mapArt.setAttribute("preserveAspectRatio", "none");
+  mapArt.setAttribute("aria-hidden", "true");
+  mapItems.setAttribute("class", "result-canvas-map-items");
+  mapWindow.setAttribute("class", "result-canvas-map-window");
+  mapArt.append(mapItems, mapWindow);
+  const map = button("缩略导航", () => {
+  }, {
+    class: "ghost-btn result-canvas-map",
+    "data-canvas-action": "minimap",
+    "aria-label": "缩略导航",
+    "aria-describedby": "result-canvas-help"
+  });
+  map.append(mapArt);
+  function scheduleMap() {
+    if (!camera || signal.aborted || mapFrame) return;
+    mapFrame = requestAnimationFrame(() => {
+      mapFrame = 0;
+      if (!viewport.isConnected) return;
+      const { x, y, scale: z } = painted;
+      if (mapDirty) {
+        extent = { width: Math.max(1, scene.offsetWidth), height: Math.max(1, scene.offsetHeight) };
+        mapArt.setAttribute("viewBox", `0 0 ${extent.width} ${extent.height}`);
+        const origin = scene.getBoundingClientRect();
+        mapItems.setAttribute("d", tiles.map(({ card }) => {
+          const r = card.getBoundingClientRect();
+          return `M${(r.left - origin.left) / z},${(r.top - origin.top) / z}h${r.width / z}v${r.height / z}h${-r.width / z}Z`;
+        }).join(""));
+        mapDirty = false;
+      }
+      mapWindow.setAttribute("x", String(-x));
+      mapWindow.setAttribute("y", String(-y));
+      mapWindow.setAttribute("width", String(viewport.clientWidth / z));
+      mapWindow.setAttribute("height", String(viewport.clientHeight / z));
+    });
+  }
+  const panTo = (x, y, z = camera?.getScale() ?? 1) => {
+    if (!camera) return;
+    const pad = Math.min(48, scene.offsetWidth * z / 2, scene.offsetHeight * z / 2);
+    const bound = (p, size, space) => Math.max((pad - size * z) / z, Math.min((space - pad) / z, p));
+    camera.pan(bound(x, scene.offsetWidth, viewport.clientWidth), bound(y, scene.offsetHeight, viewport.clientHeight));
+  };
+  const zoomAt = (value, px = viewport.clientWidth / 2, py = viewport.clientHeight / 2) => {
+    if (!camera) return;
+    const z = Math.max(minScale, Math.min(maxScale, value));
+    const previous = camera.getScale();
+    const { x, y } = camera.getPan();
+    if (z === previous) return;
+    camera.zoom(z);
+    panTo(x + px / z - px / previous, y + py / z - py / previous, z);
+    updateScale();
+  };
+  const zoomStep = (step) => zoomAt(Math.round((camera?.getScale() ?? 1) * 100 + step) / 100);
+  const updateScale = () => {
+    const current = camera?.getScale() ?? 1;
+    scale.value = `${Math.round(current * 100)}%`;
+    smaller.setAttribute("aria-disabled", String(current <= minScale));
+    larger.setAttribute("aria-disabled", String(current >= maxScale));
+  };
+  const homeView = () => {
+    camera?.reset({ animate: false });
+    updateScale();
+  };
+  const fitView = () => {
+    if (!camera || !viewport.clientWidth || !viewport.clientHeight) return;
+    const w = scene.offsetWidth, h = scene.offsetHeight;
+    const best = Math.min(1, (viewport.clientWidth - 16) / w, (viewport.clientHeight - 16) / h);
+    const z = Math.max(minScale, best);
+    camera.zoom(z);
+    panTo((viewport.clientWidth / z - w) / 2, (viewport.clientHeight / z - h) / 2, z);
+    updateScale();
+    actionState.textContent = best < minScale ? "已缩至最小比例；其余成果可用缩略导航定位。" : "已缩放至适合视口。";
+  };
+  const align = button("临时对齐所选", () => {
+    arrange(true);
+    homeView();
+    actionState.textContent = `已将 ${selected.size} 件成果移到顶部对齐区，仅本次页面有效。`;
+  }, { "data-canvas-action": "align" });
+  const smaller = button("缩小", () => zoomStep(-10), { "data-canvas-action": "zoom-out" });
+  const larger = button("放大", () => zoomStep(10), { "data-canvas-action": "zoom-in" });
+  const home = button("回到原点", () => {
+    homeView();
+    actionState.textContent = "已回到原点（100%），保留选择和排列。";
+  }, { "data-canvas-action": "home" });
+  const fit = button("适合视口", fitView, { "data-canvas-action": "fit" });
+  const setBoxMode = (enabled) => {
+    viewport.dataset.mode = enabled ? "box" : "pan";
+    boxMode.setAttribute("aria-pressed", String(enabled));
+  };
+  const boxMode = button(
+    "框选",
+    () => setBoxMode(viewport.dataset.mode !== "box"),
+    { "aria-pressed": "false", "data-canvas-action": "box-select" }
+  );
+  const reset = button("复位画布", () => {
+    selected.clear();
+    for (const tile of tiles) tile.toggle.setAttribute("aria-pressed", "false");
+    arrange(false);
+    homeView();
+    refreshTools();
+    setBoxMode(false);
+    actionState.textContent = "已恢复初始排列与 100% 缩放，并清除选择。";
+  }, { "data-canvas-action": "reset" });
+  arrange(false);
+  refreshTools();
+  updateScale();
+  const nudge = (dx, dy) => {
+    if (!camera) return;
+    const z = camera.getScale(), { x, y } = camera.getPan();
+    panTo(x + dx / z, y + dy / z, z);
+  };
+  const localPoint = (event) => {
+    const r = viewport.getBoundingClientRect();
+    return { x: event.clientX - r.left - viewport.clientLeft, y: event.clientY - r.top - viewport.clientTop };
+  };
+  let drag;
+  let dragFrame = 0;
+  const clamp = (n, max) => Math.min(max, Math.max(0, n));
+  const boxBounds = (gesture) => {
+    const endX = clamp(gesture.currentX, viewport.clientWidth), endY = clamp(gesture.currentY, viewport.clientHeight);
+    return {
+      left: Math.min(gesture.x, endX),
+      right: Math.max(gesture.x, endX),
+      top: Math.min(gesture.y, endY),
+      bottom: Math.max(gesture.y, endY)
+    };
+  };
+  const paintDrag = () => {
+    dragFrame = 0;
+    if (!drag?.moved || !camera) return;
+    const { x, y, currentX, currentY } = drag;
+    if (drag.box) {
+      const r = boxBounds(drag);
+      box.hidden = false;
+      box.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px`;
+    } else {
+      const z = camera.getScale();
+      panTo(drag.viewX + (currentX - x) / z, drag.viewY + (currentY - y) / z, z);
+    }
+  };
+  const stopDrag = (selectBox) => {
+    const gesture = drag;
+    if (!gesture) return;
+    cancelAnimationFrame(dragFrame);
+    if (selectBox && !gesture.box) paintDrag();
+    dragFrame = 0;
+    drag = void 0;
+    if (viewport.hasPointerCapture(gesture.id)) viewport.releasePointerCapture(gesture.id);
+    delete viewport.dataset.dragging;
+    box.hidden = true;
+    if (!selectBox || !gesture.box || !gesture.moved) return;
+    const r = boxBounds(gesture), origin = viewport.getBoundingClientRect();
+    const left = origin.left + viewport.clientLeft, top = origin.top + viewport.clientTop;
+    selected.clear();
+    rows.forEach(({ id: id2 }, i) => {
+      const tile = tiles[i], b = tile.card.getBoundingClientRect();
+      const intersects = b.right > left + r.left && b.left < left + r.right && b.bottom > top + r.top && b.top < top + r.bottom;
+      if (intersects) selected.add(id2);
+      tile.toggle.setAttribute("aria-pressed", String(intersects));
+    });
+    refreshTools();
+  };
+  viewport.addEventListener("pointerdown", (event) => {
+    if (!camera || drag || event.pointerType !== "mouse" || event.button !== 0 || !(event.target instanceof Element) || event.target.closest("button,a,input,select,textarea,[contenteditable]")) return;
+    const { x, y } = localPoint(event);
+    const view = camera.getPan();
+    drag = {
+      id: event.pointerId,
+      x,
+      y,
+      currentX: x,
+      currentY: y,
+      viewX: view.x,
+      viewY: view.y,
+      box: event.shiftKey || viewport.dataset.mode === "box",
+      moved: false
+    };
+    viewport.focus({ preventScroll: true });
+    viewport.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }, { signal });
+  viewport.addEventListener("pointermove", (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const { x, y } = localPoint(event);
+    drag.currentX = x;
+    drag.currentY = y;
+    if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return;
+    drag.moved = true;
+    viewport.dataset.dragging = "true";
+    if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
+  }, { signal });
+  viewport.addEventListener("pointerup", (event) => {
+    if (drag?.id !== event.pointerId) return;
+    const p = localPoint(event);
+    drag.currentX = p.x;
+    drag.currentY = p.y;
+    stopDrag(true);
+  }, { signal });
+  for (const type of ["pointercancel", "lostpointercapture"]) viewport.addEventListener(type, () => stopDrag(false), { signal });
+  viewport.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey || !camera) return;
+    event.preventDefault();
+    if (drag) return;
+    const { x, y } = localPoint(event);
+    const dy = event.deltaY || event.deltaX;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 200 : 1;
+    zoomAt(camera.getScale() * Math.exp(-Math.max(-160, Math.min(160, dy * unit)) / 580), x, y);
+  }, { passive: false, signal });
+  const keyPan = (event, step) => {
+    switch (event.key) {
+      case "ArrowLeft":
+        nudge(step, 0);
+        break;
+      case "ArrowRight":
+        nudge(-step, 0);
+        break;
+      case "ArrowUp":
+        nudge(0, step);
+        break;
+      case "ArrowDown":
+        nudge(0, -step);
+        break;
+      default:
+        return false;
+    }
+    return true;
+  };
+  viewport.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && (drag || viewport.dataset.mode === "box")) {
+      stopDrag(false);
+      setBoxMode(false);
+      event.preventDefault();
+      return;
+    }
+    if (event.target !== viewport || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!keyPan(event, event.shiftKey ? 192 : 56)) {
+      switch (event.key) {
+        case "+":
+        case "=":
+          zoomStep(10);
+          break;
+        case "-":
+          zoomStep(-10);
+          break;
+        case "0":
+        case "Home":
+          homeView();
+          break;
+        default:
+          return;
+      }
+    }
+    event.preventDefault();
+  }, { signal });
+  viewport.addEventListener("focusin", (event) => {
+    if (!camera || !(event.target instanceof HTMLElement) || !scene.contains(event.target)) return;
+    const control = event.target.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
+    const margin = 10;
+    const shift = (start, end, lo, hi) => {
+      if (start < lo || end - start > hi - lo) return lo - start;
+      return end > hi ? hi - end : 0;
+    };
+    const dx = shift(control.left, control.right, bounds.left + margin, bounds.right - margin);
+    const dy = shift(control.top, control.bottom, bounds.top + margin, bounds.bottom - margin);
+    if (dx || dy) {
+      const { x, y, scale: z } = painted;
+      camera.pan(x + dx / z, y + dy / z);
+    }
+  }, { signal });
+  map.onclick = (event) => {
+    if (!camera) return;
+    if (event.detail === 0) {
+      fitView();
+      return;
+    }
+    const r = mapArt.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    const z = camera.getScale();
+    const x = clamp((event.clientX - r.left) / r.width, 1) * extent.width;
+    const y = clamp((event.clientY - r.top) / r.height, 1) * extent.height;
+    panTo(viewport.clientWidth / (2 * z) - x, viewport.clientHeight / (2 * z) - y);
+  };
+  map.addEventListener("keydown", (event) => {
+    if (keyPan(event, 160)) event.preventDefault();
+  }, { signal });
+  const workspace = el(
+    "div",
+    { class: "result-canvas-workspace" },
+    el("div", {
+      class: "result-canvas-tools",
+      role: "group",
+      "aria-label": "画布视图操作"
+    }, selection, smaller, scale, larger, home, fit, boxMode, align, reset),
+    actionState,
+    viewport,
+    el("div", { class: "result-canvas-foot" }, el(
+      "p",
+      { id: "result-canvas-help", class: "result-canvas-help" },
+      "拖动浏览 · Ctrl + 滚轮缩放 · Shift + 拖动框选。视口聚焦后可用方向键移动、+/− 缩放、Home 回原点；缩略图可点按或用方向键定位。"
+    ), map)
+  );
+  requestAnimationFrame(() => {
+    if (!workspace.isConnected) return;
+    camera = Panzoom(scene, {
+      origin: "0 0",
+      noBind: true,
+      overflow: "clip",
+      cursor: "inherit",
+      touchAction: "pan-y",
+      minScale,
+      maxScale,
+      animate: false,
+      silent: true,
+      setTransform: (node, frame) => {
+        if (signal.aborted || !workspace.isConnected || !camera) return;
+        const { x, y, scale: z } = frame;
+        node.style.transform = `scale(${z}) translate(${x}px, ${y}px)`;
+        painted = { x, y, scale: z };
+        const step = 24 * Math.max(z, 0.5);
+        viewport.style.setProperty("--rc-grid-step", `${step}px`);
+        viewport.style.setProperty("--rc-grid-x", `${x * z % step}px`);
+        viewport.style.setProperty("--rc-grid-y", `${y * z % step}px`);
+        scheduleMap();
+      }
+    });
+    const sizes = new ResizeObserver(() => {
+      mapDirty = true;
+      scheduleMap();
+    });
+    sizes.observe(scene);
+    sizes.observe(viewport);
+    for (const tile of tiles) sizes.observe(tile.card);
+    const visibility = new IntersectionObserver((entries) => {
+      for (const entry of entries) byCard.get(entry.target)?.setVisible(entry.isIntersecting);
+    }, { root: viewport, rootMargin: "160px" });
+    for (const [i, tile] of tiles.entries()) if (rows[i].image) visibility.observe(tile.card);
+    const removed = new MutationObserver(() => {
+      if (workspace.isConnected) return;
+      stopDrag(false);
+      lifecycle.abort();
+      pending.length = 0;
+      cancelAnimationFrame(mapFrame);
+      sizes.disconnect();
+      visibility.disconnect();
+      removed.disconnect();
+      camera?.destroy();
+      camera?.resetStyle();
+      camera = void 0;
+    });
+    for (let parent = workspace.parentElement; parent; parent = parent.parentElement)
+      removed.observe(parent, { childList: true });
+    scheduleMap();
+  });
+  return workspace;
+}
+async function renderResultCanvas(target, hash) {
+  const heading = el("h2", { tabindex: "-1", "data-route-focus": "true" }, "项目成果画布");
+  const status = el("p", { role: "status", class: "view-hint" });
+  const page = el(
+    "section",
+    { class: "result-canvas" },
+    el("div", { class: "page-head" }, el(
+      "div",
+      {},
+      heading,
+      el("p", {}, "只读 · 选择、缩放和对齐仅在本次页面生效，刷新后归位；不修改原件或验收状态。")
+    )),
+    status
+  );
+  target.append(page);
+  const state = (key, message2) => {
+    page.dataset.state = key;
+    status.textContent = message2;
+  };
+  const choose = () => el("a", { href: route }, "返回设计项目列表");
+  const projectId = hash.slice(route.length + "?project=".length);
+  if (hash !== route && (!id(projectId) || hash !== resultCanvasHash(projectId))) {
+    state("invalid", "项目画布地址无效，未打开任何项目。");
+    page.append(choose());
+    return;
+  }
+  state("loading", "正在读取已登记项目…");
+  try {
+    const projects2 = await readProjects();
+    if (hash === route) {
+      const design = projects2.filter((project22) => project22.source === "design");
+      state(design.length ? "choose-project" : "no-project", design.length ? "请选择一个设计项目。" : "尚无已登记的设计项目。");
+      if (design.length) {
+        const list = el("ul", { class: "list" });
+        for (const project22 of design) list.append(el("li", {}, el(
+          "a",
+          { href: resultCanvasHash(project22.project_id) },
+          project22.display_name || project22.project_id
+        )));
+        page.append(list);
+      }
+      page.append(el("a", { href: "#/handoffs" }, "打开任务交接"));
+      return;
+    }
+    const project2 = projects2.find((row) => row.project_id === projectId);
+    if (!project2) {
+      state("no-project", "链接中的项目不存在或不可访问，未切换到其他项目。");
+      page.append(choose());
+      return;
+    }
+    if (project2.source !== "design") throw new CanvasReadError("refused", "链接指向非设计项目。");
+    heading.textContent += ` · ${project2.display_name || projectId}`;
+    state("loading", "正在读取本项目的任务与固定成果…");
+    page.append(el(
+      "nav",
+      { class: "result-canvas-tools", "aria-label": "成果画布导航" },
+      choose(),
+      el("a", { href: handoffHash(projectId) }, "返回本项目交接")
+    ));
+    const rows = await readResults(projectId);
+    const source = project2.data_origin === "test" ? "测试项目 · " : project2.data_origin === "demo" ? "演示项目 · " : "";
+    state(rows.length ? "ready" : "empty", source + (rows.length ? `已读回 ${rows.length} 件固定成果。` : "本项目尚无已返回的设计成果。"));
+    if (rows.length) page.append(resultBoard(projectId, rows));
+  } catch (error) {
+    if (error instanceof PageReadCancelledError) return;
+    const message2 = errMsg(error);
+    const refusal = error instanceof CanvasReadError && error.state === "refused";
+    if (message2 === "PROJECT_NOT_FOUND") state("no-project", "本项目已不可访问，未切换到其他项目。");
+    else state(refusal ? "refused" : "failed", (refusal ? "已拒绝载入：" : "成果画布读取失败：") + message2);
+    if (!page.querySelector("nav")) page.append(choose());
   }
 }
 const PROJECT_DETAIL_RE = /^#\/projects\/([^/?#]+)$/;
@@ -2740,8 +5663,8 @@ function projectDetailId(hash) {
   }
   return PROJECT_ID_RE.test(decoded) ? decoded : null;
 }
-function projectDetailHash(id) {
-  return "#/projects/" + encodeURIComponent(id);
+function projectDetailHash(id2) {
+  return "#/projects/" + encodeURIComponent(id2);
 }
 const MATERIAL_DETAIL_RE = /^#\/projects\/([0-9a-f]{32})\/materials\/(img-[0-9a-f]{64})\/(v-[0-9a-f]{32})\/([0-9a-f]{64})$/;
 function isProjectMaterialPath(hash) {
@@ -2768,8 +5691,8 @@ function capabilityDetailId(hash) {
   }
   return DETAIL_ID_RE.test(decoded) ? decoded : null;
 }
-function capabilityDetailHash(id) {
-  return "#/capabilities/" + encodeURIComponent(id);
+function capabilityDetailHash(id2) {
+  return "#/capabilities/" + encodeURIComponent(id2);
 }
 const DOMAIN_DETAIL_RE = /^#\/domains\/([^/?#]+)$/;
 function domainDetailId(hash) {
@@ -3141,11 +6064,14 @@ const ROUTE_VIEWS = [
 ];
 const NAV_DAILY_VIEWS = ["dashboard", "projects", "handoffs", "assistant", "knowledge", "settings"];
 function viewLabel(view) {
-  return ROUTE_VIEWS.find((route) => route.view === view)?.label ?? view;
+  if (view === "unknown-route") return "找不到此页";
+  if (view === "result-canvas") return "项目成果画布";
+  return ROUTE_VIEWS.find((route2) => route2.view === view)?.label ?? view;
 }
 const DETAIL_NAV_OWNER = {
   "project-detail": "projects",
   "project-material": "projects",
+  "result-canvas": "projects",
   "capability-detail": "capabilities",
   "domain-detail": "design-domains"
 };
@@ -3332,13 +6258,13 @@ function sharedInputRows(response, limit = 4) {
     }, en(input.status))
   ));
 }
-function kpiCard(value, label, note, trend) {
+function kpiCard(value, label2, note, trend) {
   const unread = !token && value === "0";
   const shown = unread ? "—" : value;
   const isText = !/^\d[\d,]*(?:\.\d+)?$/.test(shown);
   const children = [
     el("strong", { dataset: { count: shown }, class: isText ? "is-text" : null }, shown),
-    el("small", {}, label)
+    el("small", {}, label2)
   ];
   const trendText = unread ? "未读回" : note;
   if (trendText) children.push(el("div", { class: "trend" }, trendText));
@@ -3392,10 +6318,10 @@ function recentProjectIds() {
     return [];
   }
 }
-function rememberProject(id) {
-  if (!id) return;
+function rememberProject(id2) {
+  if (!id2) return;
   try {
-    const next = [id, ...recentProjectIds().filter((v) => v !== id)].slice(0, RECENT_MAX);
+    const next = [id2, ...recentProjectIds().filter((v) => v !== id2)].slice(0, RECENT_MAX);
     globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(next));
   } catch {
   }
@@ -3499,8 +6425,8 @@ async function renderDashboard(target) {
     kpiCard(health.version, "服务版本", "服务自检读回")
   );
   for (const v of grid.querySelectorAll("strong[data-count]")) {
-    const text = v.textContent;
-    if (text !== null && /^\d+$/.test(text)) v.dataset.count = text;
+    const text2 = v.textContent;
+    if (text2 !== null && /^\d+$/.test(text2)) v.dataset.count = text2;
   }
   const systemsList = el(
     "ul",
@@ -3701,74 +6627,7 @@ async function renderDashboard(target) {
     loadActivity,
     activityView
   );
-  const pricingView = el("div", { "aria-live": "polite" });
-  const priceLabels = {
-    UNKNOWN: "无报价",
-    INVALID: "报价无效",
-    STALE: "报价已过期",
-    NOT_METERED: "订阅计费",
-    USAGE_COVERAGE_INCOMPLETE: "用量覆盖不完整",
-    CACHE_TARIFF_UNSUPPORTED: "有缓存用量，缺少适用计价规则"
-  };
-  const tokenLabels = {
-    input_tokens: "输入",
-    output_tokens: "输出",
-    cache_read_tokens: "缓存读取",
-    cache_write_tokens: "缓存写入"
-  };
-  const loadPricing = el("button", { type: "button", class: "ghost-btn", onclick: async () => {
-    loadPricing.disabled = true;
-    pricingView.replaceChildren(el("p", {}, "正在读取用量估价…"));
-    try {
-      const data = await api("/work/observer/projection");
-      const pricing = data.usage_pricing;
-      if (pricing?.scope !== "canonical_usage_samples" || !Array.isArray(pricing.models))
-        throw new Error("估价证据不可用。");
-      pricingView.replaceChildren(pricing.models.length ? el(
-        "ul",
-        { class: "list" },
-        ...pricing.models.map((row) => {
-          const amount = row.price_status === "ESTIMATED" && typeof row.estimated_cost === "string" && row.currency ? `${row.estimated_cost} ${row.currency}` : priceLabels[row.price_status] ?? "无可用估价";
-          return el(
-            "li",
-            { class: "list-item" },
-            el(
-              "div",
-              {},
-              el("strong", {}, `${row.provider} / ${row.model}`),
-              el("small", {}, row.project_id),
-              ...Object.entries(tokenLabels).map(([key, label]) => {
-                const reading = row.measured_tokens?.[key];
-                const value = reading?.total != null && Number.isFinite(reading.total) ? `${reading.total.toLocaleString("zh-CN")} token（${reading.measured_samples} / ${row.sample_count} 条样本）` : "无实测数据";
-                return el("small", {}, `${label} · ${value}`);
-              }),
-              el("small", {}, row.latency_ms?.total == null ? "延迟 · 无实测数据" : `累计延迟 · ${row.latency_ms.total} ms（${row.latency_ms.measured_samples} / ${row.sample_count} 条样本）`)
-            ),
-            el(
-              "div",
-              {},
-              el("strong", {}, amount),
-              el("small", {}, `${row.priced_sample_count} / ${row.sample_count} 条样本有估价依据`),
-              row.price_source ? el("small", {}, `报价来源 ${row.price_source}`) : "",
-              row.price_valid_until ? el("small", {}, `有效至 ${row.price_valid_until}`) : ""
-            )
-          );
-        })
-      ) : el("p", {}, "当前没有用量样本。"));
-    } catch (error) {
-      pricingView.replaceChildren(el("p", {}, "用量估价未读回。" + errMsg(error)));
-    } finally {
-      loadPricing.disabled = false;
-    }
-  } }, "读取用量估价");
-  const observerPricing = el(
-    "section",
-    { class: "panel" },
-    el("h3", {}, "用量估价"),
-    el("p", {}, "仅按本机报价估算输入／输出用量；缓存计价未覆盖。估算不是实际费用，实际费用以账单为准。"),
-    loadPricing,
-    pricingView
-  );
+  const observerPricing = usagePricingPanel();
   const dashboardReference = el(
     "details",
     { class: "v2-dashboard-reference" },
@@ -3778,7 +6637,33 @@ async function renderDashboard(target) {
   const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
     pageHead.hidden = firstUse;
     dashboardReference.hidden = firstUse;
+    homeNow.hidden = firstUse;
   });
+  const needsHuman = triageRows.filter((row) => row.bucket === "needs_human");
+  const digestItem = (label2, value, href) => el(
+    "li",
+    { class: "v3-home-summary-item" },
+    el("div", {}, el("strong", {}, label2), el("small", {}, value)),
+    el("a", { href, class: "ghost-btn" }, "查看")
+  );
+  const homeNow = el(
+    "section",
+    { class: "v3-home-now", "aria-label": "工作台近况" },
+    el(
+      "div",
+      { class: "v3-home-now-head" },
+      el("h3", {}, "最近在做什么"),
+      el("p", { class: "view-hint" }, "这里只写本机服务真实读回的数量与入口；逐条明细在下方折叠区里。")
+    ),
+    el(
+      "ul",
+      { class: "v3-home-summary" },
+      digestItem("待审（需人工处理）", readable === 0 ? "未读回" : `${needsHuman.length} 项`, "#/current-work"),
+      digestItem("进行中作业", readable === 0 ? "未读回" : `${activeProductionRows.length} 项`, "#/current-work"),
+      digestItem("最近交付成果", readable === 0 ? "未读回" : allBundles.length ? `${allBundles.length} 个交付包` : "尚无交付包", "#/deliverables"),
+      digestItem("可继续的项目", continueProj ? continueProj.name : "尚无可继续的项目", "#/projects")
+    )
+  );
   dashboardReference.append(
     observerActivity,
     observerPricing,
@@ -3797,11 +6682,7 @@ async function renderDashboard(target) {
       triagePanel("failed", "失败", "无失败任务")
     ),
     ...shapeNoticeRows(environment, health, projects2, systems)
-  ), // 2026-09-30 — 活跃生产 + 最近交付 + Host/Capability 状态 + Quick Launch。
-  // 全部来自真实读回：活跃生产 = in_flight triage；最近交付 = /bundles 读回；
-  // Host 状态 = /environment shared_inputs + 能力登记表（诚实 UNKNOWN 占位，
-  // 不做假探测）；Quick Launch = 跳转各视图的一行直达。
-  el(
+  ), el(
     "div",
     { class: "two-col spaced-top" },
     el(
@@ -4005,7 +6886,40 @@ async function renderDashboard(target) {
     blueprintCards,
     stateMachineStepper()
   );
-  target.replaceChildren(pageHead, taskHome, dashboardReference);
+  const entryProjects = document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3" && !disconnectedNotice(projects2) && !shapeFieldMissing(projects2, "projects") && recent.length ? el(
+    "section",
+    {
+      class: "v3-project-overview",
+      "aria-labelledby": "v3-overview-projects"
+    },
+    el(
+      "div",
+      { class: "v3-overview-heading" },
+      el(
+        "div",
+        {},
+        el("p", { class: "eyebrow" }, "创意制作 / 项目工作台"),
+        el("h3", { id: "v3-overview-projects" }, "选一个项目开始"),
+        el("p", { class: "view-hint" }, recentIds.length ? "优先展示本机最近打开的项目。" : "按本机服务返回顺序展示。")
+      ),
+      el("a", { href: "#/projects", class: "ghost-btn" }, "全部项目")
+    ),
+    el("ul", { class: "v3-overview-projects" }, ...recent.slice(0, 4).map((project2) => el("li", {}, el(
+      "a",
+      { href: projectDetailHash(project2.id), class: "v3-project-entry" },
+      el("span", { class: "v3-project-symbol", "aria-hidden": "true" }, "▤"),
+      el("strong", {}, project2.name),
+      el("small", {}, recentIds.includes(project2.id) ? "最近打开" : "已登记"),
+      el("span", { class: "v3-project-arrow", "aria-hidden": "true" }, "↗")
+    )))),
+    el(
+      "div",
+      { class: "v3-project-followups" },
+      el("a", { href: "#/result-canvas" }, "浏览固定成果"),
+      el("a", { href: "#/knowledge" }, "查看参考与提示词")
+    )
+  ) : null;
+  target.replaceChildren(pageHead, ...entryProjects ? [entryProjects] : [], homeNow, taskHome, dashboardReference);
   target.querySelectorAll("strong[data-count]").forEach((k) => animateKpiCount(k));
 }
 const EMPTY_PROJECTION = {
@@ -4051,7 +6965,8 @@ async function renderCurrentWork(target) {
         "div",
         {},
         el("h2", {}, "当前工作"),
-        el("p", {}, "统一内核的只读投影：项目、进行中的执行、观察与用量。页面不写任何状态。")
+        el("p", {}, "项目、执行状态、观察与用量均来自只读记录。"),
+        el("p", { class: "view-hint" }, "可在维护任务内查看并登记已有执行授权；暂无统一审批中心。执行授权不代表稿件通过。")
       ),
       el(
         "div",
@@ -4060,27 +6975,32 @@ async function renderCurrentWork(target) {
         el("a", { href: "#/handoffs?workCreate=1", class: "ghost-btn" }, "新建维护任务")
       )
     ),
+    unifiedObservation(true),
     el(
-      "div",
-      { class: "kpi-grid" },
-      kpiCard(String(projects2.projects.length), "传统设计项目", "服务端传统设计项目台账读回"),
-      kpiCard(
-        tasksMissing ? "未读回" : String(openRows.length),
-        "传统设计进行中",
-        tasksMissing ? "有项目任务未读回，不给数字" : "仅传统设计任务，按 attempt 状态归类"
-      ),
-      kpiCard(
-        clientsMissing ? "未读回" : `${liveClients} / ${clients.length}`,
-        "客户端活动",
-        clientsMissing ? "投影缺少 client_activity" : "LIVE / 全部观察记录"
-      ),
-      kpiCard(
-        pricingMissing ? "未读回" : String(pricedModels.length),
-        "有估价依据的模型",
-        pricingMissing ? "投影缺少 usage_pricing" : "price_status=ESTIMATED 且带币种的条目"
+      "details",
+      { class: "v3-governance-summary" },
+      el("summary", {}, "读取项目与运行摘要"),
+      el(
+        "div",
+        { class: "kpi-grid" },
+        kpiCard(String(projects2.projects.length), "传统设计项目", "服务端传统设计项目台账读回"),
+        kpiCard(
+          tasksMissing ? "未读回" : String(openRows.length),
+          "传统设计进行中",
+          tasksMissing ? "有项目任务未读回，不给数字" : "仅传统设计任务，按 attempt 状态归类"
+        ),
+        kpiCard(
+          clientsMissing ? "未读回" : `${liveClients} / ${clients.length}`,
+          "客户端活动",
+          clientsMissing ? "投影缺少 client_activity" : "LIVE / 全部观察记录"
+        ),
+        kpiCard(
+          pricingMissing ? "未读回" : String(pricedModels.length),
+          "有估价依据的模型",
+          pricingMissing ? "投影缺少 usage_pricing" : "price_status=ESTIMATED 且带币种的条目"
+        )
       )
     ),
-    unifiedObservation(true),
     el(
       "section",
       { class: "panel" },
@@ -4116,6 +7036,76 @@ async function renderCurrentWork(target) {
     )
   );
 }
+function usagePricingPanel() {
+  const pricingView = el("div", { "aria-live": "polite" });
+  const priceLabels = {
+    UNKNOWN: "无报价",
+    INVALID: "报价无效",
+    STALE: "报价已过期",
+    NOT_METERED: "订阅计费",
+    USAGE_COVERAGE_INCOMPLETE: "用量覆盖不完整",
+    CACHE_TARIFF_UNSUPPORTED: "有缓存用量，缺少适用计价规则"
+  };
+  const tokenLabels = {
+    input_tokens: "输入",
+    output_tokens: "输出",
+    cache_read_tokens: "缓存读取",
+    cache_write_tokens: "缓存写入"
+  };
+  const loadPricing = el("button", { type: "button", class: "ghost-btn", onclick: async () => {
+    loadPricing.disabled = true;
+    pricingView.replaceChildren(el("p", {}, "正在读取用量估价…"));
+    try {
+      const data = await api("/work/observer/projection");
+      const pricing = data.usage_pricing;
+      if (pricing?.scope !== "canonical_usage_samples" || !Array.isArray(pricing.models))
+        throw new Error("估价证据不可用。");
+      pricingView.replaceChildren(pricing.models.length ? el(
+        "ul",
+        { class: "list" },
+        ...pricing.models.map((row) => {
+          const amount = row.price_status === "ESTIMATED" && typeof row.estimated_cost === "string" && row.currency ? `${row.estimated_cost} ${row.currency}` : priceLabels[row.price_status] ?? "无可用估价";
+          return el(
+            "li",
+            { class: "list-item" },
+            el(
+              "div",
+              {},
+              el("strong", {}, `${row.provider} / ${row.model}`),
+              el("small", {}, row.project_id),
+              ...Object.entries(tokenLabels).map(([key, label2]) => {
+                const reading = row.measured_tokens?.[key];
+                const value = reading?.total != null && Number.isFinite(reading.total) ? `${reading.total.toLocaleString("zh-CN")} token（${reading.measured_samples} / ${row.sample_count} 条样本）` : "无实测数据";
+                return el("small", {}, `${label2} · ${value}`);
+              }),
+              el("small", {}, row.latency_ms?.total == null ? "延迟 · 无实测数据" : `累计延迟 · ${row.latency_ms.total} ms（${row.latency_ms.measured_samples} / ${row.sample_count} 条样本）`)
+            ),
+            el(
+              "div",
+              {},
+              el("strong", {}, amount),
+              el("small", {}, `${row.priced_sample_count} / ${row.sample_count} 条样本有估价依据`),
+              row.price_source ? el("small", {}, `报价来源 ${row.price_source}`) : "",
+              row.price_valid_until ? el("small", {}, `有效至 ${row.price_valid_until}`) : ""
+            )
+          );
+        })
+      ) : el("p", {}, "当前没有用量样本。"));
+    } catch (error) {
+      pricingView.replaceChildren(el("p", {}, "用量估价未读回。" + errMsg(error)));
+    } finally {
+      loadPricing.disabled = false;
+    }
+  } }, "读取用量估价");
+  return el(
+    "section",
+    { class: "panel" },
+    el("h3", {}, "用量估价"),
+    el("p", {}, "实测用量和本机报价估算分开；无可用估价不是零费用。本页不读取实际账单。"),
+    loadPricing,
+    pricingView
+  );
+}
 async function renderExecutions(target) {
   target.replaceChildren(el("p", { class: "view-loading" }, "正在读回执行记录…"));
   const projects2 = await apiOrEmpty("/projects", OFFLINE.projects);
@@ -4135,10 +7125,12 @@ async function renderExecutions(target) {
         "div",
         {},
         el("h2", {}, "执行记录"),
-        el("p", {}, "每个项目下的任务按 attempt 逐条列出；状态词来自服务，页面不改写。")
+        el("p", {}, "按项目查看执行尝试与服务回执；证据、用量估价和维护各有入口。")
       )
     ),
+    relatedViews("执行记录相关入口", [["#/records", "制作记录与失败原因"], ["#/evidence", "项目证据"], ["#/handoffs?workCreate=1", "新建维护任务"]]),
     unifiedObservation(false),
+    usagePricingPanel(),
     el(
       "section",
       { class: "panel" },
@@ -4176,72 +7168,70 @@ async function renderExecutions(target) {
     )
   );
 }
+function relatedViews(label2, entries) {
+  return el(
+    "nav",
+    { class: "page-actions", "aria-label": label2 },
+    ...entries.map(([href, title]) => el("a", { href, class: "ghost-btn" }, title))
+  );
+}
 const BRAND_MODULES = ["Logo", "Color", "Typography", "Icon", "Graphic Language", "Templates", "Applications", "Assets"];
 async function renderBrandSystems(target) {
   target.replaceChildren(el("p", { class: "view-loading" }, "正在读回设计系统…"));
   const systems = await apiOrEmpty("/design-systems", OFFLINE.designSystems);
-  const sysCount = systems.design_systems.length;
-  const pageHead = el(
-    "div",
-    { class: "page-head" },
-    el(
-      "div",
-      {},
-      el("h2", {}, "品牌系统"),
-      // 「模块为视觉占位」这件事说一次就够：改前 8 个模块卡各写一遍
-      // 「视觉占位 · 资产与版本由服务端目录读回」，同一屏出现 8 次（2026-12-05 量测）。
-      el("p", {}, "下方模块为视觉占位；资产与版本由服务端目录读回。")
-    ),
-    el("div", { class: "page-actions" })
-  );
-  const kpis = el(
-    "div",
-    { class: "kpi-grid" },
-    kpiCard(String(sysCount), "设计系统", "资源登记总数 · 服务端目录读回"),
-    // A frontend constant counted into a KPI is a number the service never read
-    // back, however honest the caption. It reads as unmeasured until there is a
-    // brand-module store behind it.
-    kpiCard("—", "VI 模块", "无服务端读回 · 下方为设计参考模块名,非资产统计"),
-    kpiCard("—", "活跃绑定", "绑定在工作台 DESIGN LAYER 执行")
-  );
-  const moduleGrid = el(
-    "div",
-    { class: "three-col" },
-    ...BRAND_MODULES.map((name) => el(
-      "div",
-      { class: "panel", dataset: { module: name } },
-      el("h3", {}, name),
-      el("span", { class: "tag info" }, "VI 模块")
-    ))
-  );
-  const systemsList = el(
-    "div",
-    { class: "panel" },
-    el("h3", {}, `设计系统登记（${sysCount}）`),
-    el(
-      "ul",
-      { class: "list" },
-      ...systems.design_systems.length ? systems.design_systems.map((system) => el(
-        "li",
-        { class: "list-item" },
-        el(
-          "div",
-          {},
-          el("strong", {}, `${system.name} · ${system.title}`),
-          el("small", {}, `v${system.version} · 证据 ${system.evidence_level}`)
-        ),
-        el("span", { class: "tag info" }, system.version)
-      )) : [
-        emptyLi(systems, "尚无登记设计系统", "在工作台 DESIGN LAYER 绑定后读回此处")
-      ]
-    )
-  );
+  const filter = el("input", {
+    type: "search",
+    class: "input",
+    id: "brand-system-filter",
+    placeholder: "按名称或版本筛选"
+  });
+  const status = el("p", { role: "status", class: "muted" });
+  const list = el("ul", { class: "list" });
+  const unread = shapeNotice(systems) || disconnectedNotice(systems);
+  function updateList() {
+    const term = filter.value.trim().toLowerCase();
+    const matches = systems.design_systems.filter((system) => `${system.name} ${system.title} ${system.version} v${system.version}`.toLowerCase().includes(term));
+    status.textContent = unread ? "设计系统登记未读回" : `显示 ${matches.length} / ${systems.design_systems.length} 条`;
+    list.replaceChildren(...matches.length ? matches.map((system) => el(
+      "li",
+      { class: "list-item" },
+      el(
+        "div",
+        {},
+        el("strong", {}, `${system.name} · ${system.title}`),
+        el("small", {}, `证据级 ${system.evidence_level}`)
+      ),
+      el("span", { class: "tag info" }, `版本 ${system.version}`)
+    )) : [unread || !term ? emptyLi(systems, "尚无登记设计系统", "通过项目中的设计层查看和绑定可用版本。") : el("li", { class: "list-item" }, "没有符合筛选条件的版本。")]);
+  }
+  filter.oninput = updateList;
+  updateList();
   target.replaceChildren(
-    pageHead,
-    kpis,
-    moduleGrid,
-    systemsList,
-    el("p", { class: "view-hint" }, "绑定到方向的操作在工作台「05 / DESIGN LAYER」页执行；本页只读回，不修改。"),
+    el(
+      "div",
+      { class: "page-head" },
+      el("div", {}, el("h2", {}, "品牌系统"), el("p", {}, "浏览登记版本；绑定在具体项目的设计层完成。")),
+      relatedViews("品牌资源相关入口", [["#/projects", "打开项目与设计层"], ["#/knowledge?scope=prompt", "提示词库"]])
+    ),
+    el(
+      "section",
+      { class: "panel" },
+      el("h3", {}, "设计系统登记"),
+      el("label", {}, "筛选版本", filter),
+      status,
+      list
+    ),
+    el(
+      "details",
+      { class: "advanced" },
+      el("summary", {}, "VI 模块与专家资源的接入范围"),
+      el(
+        "div",
+        { class: "advanced-body" },
+        el("p", {}, el("span", { class: "tag neutral" }, "仅分类参考"), " ", BRAND_MODULES.join(" · ")),
+        el("p", {}, "目前没有独立的 VI 模块资产版本或跨项目专家档案接口；设计系统登记不表示相关资产获授权。")
+      )
+    ),
     ...shapeNoticeRows(systems)
   );
 }
@@ -4298,10 +7288,10 @@ async function renderJuryReview(host) {
   const picker = el("select", { class: "input", id: "jury-project" });
   for (const p of projects2.projects) picker.append(new Option(p.name, p.id));
   const load = async () => {
-    const id = picker.value || projects2.projects[0].id;
-    const data = await apiOrEmpty(`/projects/${id}/jury`, JURY_UNREADABLE);
+    const id2 = picker.value || projects2.projects[0].id;
+    const data = await apiOrEmpty(`/projects/${id2}/jury`, JURY_UNREADABLE);
     const shape = shapeNotice(data);
-    body.replaceChildren(juryReadbackPanel(id, data, load, shape));
+    body.replaceChildren(juryReadbackPanel(id2, data, load, shape));
   };
   const body = el("div", { class: "jury-body" });
   picker.onchange = () => {
@@ -4326,15 +7316,15 @@ function juryReadbackPanel(projectId, data, reload, unread) {
     );
   }
   const verdicts = Object.entries(data.current_verdicts ?? {});
-  const list = el("ul", { class: "list" }, ...verdicts.length ? verdicts.map(([subject, record]) => el(
+  const list = el("ul", { class: "list" }, ...verdicts.length ? verdicts.map(([subject, record2]) => el(
     "li",
     { class: "list-item" },
     el(
       "div",
       {},
-      el("strong", {}, String(record["verdict"] ?? "未记录判定")),
+      el("strong", {}, String(record2["verdict"] ?? "未记录判定")),
       el("div", { class: "value-mono" }, subject),
-      el("div", { class: "muted" }, String((record["juror"] ?? {}).attestation ?? "无评审依据"))
+      el("div", { class: "muted" }, String((record2["juror"] ?? {}).attestation ?? "无评审依据"))
     )
   )) : [emptyLi(
     data,
@@ -4371,19 +7361,19 @@ function evidenceJuryColumn(data) {
     );
   }
   const verdicts = Object.entries(data.current_verdicts ?? {});
-  const list = el("ul", { class: "list" }, ...verdicts.length ? verdicts.map(([subject, record]) => el(
+  const list = el("ul", { class: "list" }, ...verdicts.length ? verdicts.map(([subject, record2]) => el(
     "li",
     { class: "list-item" },
     el(
       "div",
       {},
-      el("strong", {}, String(record["verdict"] ?? "未记录判定")),
+      el("strong", {}, String(record2["verdict"] ?? "未记录判定")),
       // subject_ref and the artifact digest are long identifiers: their own row in
       // .value-mono, never inside the nowrap .tag pill.
       el("div", { class: "value-mono" }, subject),
-      el("div", { class: "muted" }, String((record["juror"] ?? {}).attestation ?? "无评审依据"))
+      el("div", { class: "muted" }, String((record2["juror"] ?? {}).attestation ?? "无评审依据"))
     ),
-    record["kind"] ? el("span", { class: "tag info" }, en(String(record["kind"]))) : ""
+    record2["kind"] ? el("span", { class: "tag info" }, en(String(record2["kind"]))) : ""
   )) : [emptyLi(
     data,
     "尚无人签署的裁决",
@@ -4485,9 +7475,9 @@ function juryVerdictForm(projectId, versions, reload) {
   submit.onclick = () => {
     void (async () => {
       const chosen = versionSelect.value;
-      const digest = versions.find((v) => v.subject_ref === chosen)?.artifact_sha256 ?? "";
+      const digest2 = versions.find((v) => v.subject_ref === chosen)?.artifact_sha256 ?? "";
       const verdict = approve.checked ? "APPROVE" : reject.checked ? "REJECT" : "";
-      if (!chosen || !digest) {
+      if (!chosen || !digest2) {
         outcome.textContent = "未签署：必须先选择被评审的版本，裁决不能指向凭记忆写出的摘要。";
         return;
       }
@@ -4512,7 +7502,7 @@ function juryVerdictForm(projectId, versions, reload) {
           kind: "JURY_VERDICT",
           jury_record_id: "jury-" + Math.random().toString(16).slice(2, 34),
           subject_ref: chosen,
-          artifact_sha256: digest,
+          artifact_sha256: digest2,
           juror: {
             juror_id: juror.value.trim(),
             kind: "HUMAN",
@@ -4599,10 +7589,10 @@ function clearanceFraction(data) {
 function unapprovedScopeSet(data) {
   return Array.isArray(data.unapproved_scopes) ? new Set(data.unapproved_scopes.map((row) => String(row?.use_scope ?? ""))) : null;
 }
-function rightsDecisionTagClass(scope, record, unapproved) {
+function rightsDecisionTagClass(scope, record2, unapproved) {
   if (unapproved === null) return "neutral";
   if (!unapproved.has(scope)) return "ok";
-  return RIGHTS_DECISION_TAGS[String(record?.decision ?? "")] ?? "warn";
+  return RIGHTS_DECISION_TAGS[String(record2?.decision ?? "")] ?? "warn";
 }
 function clearanceExplanation(data, clearance) {
   if (!clearance) return " · 服务端没有给出清算词，本页不替它补一个；未读回不等于未清算。";
@@ -4619,7 +7609,7 @@ function clearanceExplanation(data, clearance) {
 function rightsScopeRows(data, emptyHint) {
   const scopes = Object.entries(data.current_decisions ?? {});
   const unapproved = unapprovedScopeSet(data);
-  return el("ul", { class: "list" }, ...scopes.length ? scopes.map(([scope, record]) => el(
+  return el("ul", { class: "list" }, ...scopes.length ? scopes.map(([scope, record2]) => el(
     "li",
     { class: "list-item" },
     el(
@@ -4631,18 +7621,18 @@ function rightsScopeRows(data, emptyHint) {
       el(
         "div",
         { class: "value-mono" },
-        `决定 ${String(record?.decision_id ?? "未读回")}` + (record?.license_ref ? ` · 许可 ${String(record.license_ref)}` : "")
+        `决定 ${String(record2?.decision_id ?? "未读回")}` + (record2?.license_ref ? ` · 许可 ${String(record2.license_ref)}` : "")
       ),
       el(
         "div",
         { class: "muted" },
-        `决定人 ${String(record?.decided_by ?? "未读回")}` + (record?.decided_at ? ` · ${String(record.decided_at)}` : " · 决定时间未读回") + (record?.territory ? ` · 地域 ${String(record.territory)}` : "")
+        `决定人 ${String(record2?.decided_by ?? "未读回")}` + (record2?.decided_at ? ` · ${String(record2.decided_at)}` : " · 决定时间未读回") + (record2?.territory ? ` · 地域 ${String(record2.territory)}` : "")
       ),
-      record?.note ? el("div", { class: "view-hint" }, String(record.note)) : ""
+      record2?.note ? el("div", { class: "view-hint" }, String(record2.note)) : ""
     ),
     el("span", {
-      class: "tag " + rightsDecisionTagClass(scope, record, unapproved)
-    }, record?.decision ? en(String(record.decision)) : "决定词未读回")
+      class: "tag " + rightsDecisionTagClass(scope, record2, unapproved)
+    }, record2?.decision ? en(String(record2.decision)) : "决定词未读回")
   )) : [emptyLi(data, "尚无人签署的权利决定", emptyHint)]);
 }
 function rightsFacts(data) {
@@ -4727,13 +7717,13 @@ async function runQualificationEvidence(host) {
     const shown = records.slice(-QUALIFICATION_EVIDENCE_LIMIT).reverse();
     host.replaceChildren(
       el("p", {}, `共 ${records.length} 条记录 · 当前候选 ${data.candidate_version.slice(0, 12)}`),
-      ...shown.map((record) => el(
+      ...shown.map((record2) => el(
         "p",
         {},
-        `${record.capability_id} · ${record.operation} · `,
-        el("span", { lang: "en" }, String(record.outcome)),
-        ` · ${record.data_origin} · ${record.observed_at} · `,
-        record.matches_running_candidate === true ? "对应当前候选" : "候选版本不匹配"
+        `${record2.capability_id} · ${record2.operation} · `,
+        el("span", { lang: "en" }, String(record2.outcome)),
+        ` · ${record2.data_origin} · ${record2.observed_at} · `,
+        record2.matches_running_candidate === true ? "对应当前候选" : "候选版本不匹配"
       )),
       ...records.length > shown.length ? [el(
         "p",
@@ -4875,8 +7865,8 @@ function rightsDecisionForm(projectId, data, reload, outcome) {
   const supersedes = el("select", { class: "input", id: "rights-supersedes" });
   const supersedeScopes = /* @__PURE__ */ new Map();
   supersedes.append(new Option("不替代：这是一条新的决定", ""));
-  for (const [useScope, record] of Object.entries(data.current_decisions ?? {})) {
-    const previous = typeof record?.decision_id === "string" ? record.decision_id : "";
+  for (const [useScope, record2] of Object.entries(data.current_decisions ?? {})) {
+    const previous = typeof record2?.decision_id === "string" ? record2.decision_id : "";
     if (!previous) continue;
     supersedeScopes.set(previous, useScope);
     supersedes.append(new Option(`${useScope} · ${previous}`, previous));
@@ -5007,10 +7997,10 @@ async function renderRightsReview(host) {
   const outcome = el("p", { class: "view-hint", id: "rights-review-outcome" }, "");
   const body = el("div", { class: "rights-body" });
   const load = async () => {
-    const id = picker.value || projects2.projects[0].id;
-    const data = await apiOrEmpty(`/projects/${id}/rights`, RIGHTS_UNREADABLE);
+    const id2 = picker.value || projects2.projects[0].id;
+    const data = await apiOrEmpty(`/projects/${id2}/rights`, RIGHTS_UNREADABLE);
     const shape = shapeNotice(data);
-    body.replaceChildren(rightsReadbackPanel(id, data, load, shape, outcome));
+    body.replaceChildren(rightsReadbackPanel(id2, data, load, shape, outcome));
   };
   picker.onchange = () => {
     void load().catch((error) => setStatus(errMsg(error), true));
@@ -5106,15 +8096,15 @@ function researchFindingRows(data) {
   return el(
     "ul",
     { class: "list" },
-    ...findings.map((record) => {
-      const id = typeof record.finding_id === "string" ? record.finding_id : "未读回";
-      const superseded = !Object.prototype.hasOwnProperty.call(current, id);
-      const sources = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
+    ...findings.map((record2) => {
+      const id2 = typeof record2.finding_id === "string" ? record2.finding_id : "未读回";
+      const superseded = !Object.prototype.hasOwnProperty.call(current, id2);
+      const sources = Array.isArray(record2.sourceRefs) ? record2.sourceRefs : [];
       return el(
         "li",
         { class: "list-item" },
-        el("span", {}, record.claim ?? "结论正文未读回"),
-        el("span", { class: "value-mono" }, id),
+        el("span", {}, record2.claim ?? "结论正文未读回"),
+        el("span", { class: "value-mono" }, id2),
         el(
           "span",
           { class: "tag " + (superseded ? "neutral" : "info") },
@@ -5122,8 +8112,8 @@ function researchFindingRows(data) {
         ),
         el(
           "span",
-          { class: "tag " + (record.confidence ? "info" : "warn") },
-          record.confidence ? en(record.confidence) : "未标注置信度"
+          { class: "tag " + (record2.confidence ? "info" : "warn") },
+          record2.confidence ? en(record2.confidence) : "未标注置信度"
         ),
         el(
           "span",
@@ -5155,8 +8145,8 @@ function researchDecisionForm(projectId, data, reload, outcome) {
   const notRule = el("input", { type: "checkbox", id: "research-not-design-rule" });
   const supersedes = el("select", { class: "input", id: "research-supersedes" });
   supersedes.append(new Option("不替代：这是一条新的结论", ""));
-  for (const id of Object.keys(data.current_findings ?? {})) {
-    supersedes.append(new Option(id, id));
+  for (const id2 of Object.keys(data.current_findings ?? {})) {
+    supersedes.append(new Option(id2, id2));
   }
   const submit = el(
     "button",
@@ -5167,9 +8157,9 @@ function researchDecisionForm(projectId, data, reload, outcome) {
   let lastFingerprint = "";
   submit.onclick = () => {
     void (async () => {
-      const text = claim.value.trim();
+      const text2 = claim.value.trim();
       const refs = sources.value.split(/[,\n\s]+/).map((part) => part.trim()).filter(Boolean);
-      if (!text) {
+      if (!text2) {
         outcome.textContent = "未提交：结论正文为空。页面不发送一条没有主张的记录。";
         return;
       }
@@ -5178,7 +8168,7 @@ function researchDecisionForm(projectId, data, reload, outcome) {
         return;
       }
       const body = {
-        claim: text,
+        claim: text2,
         sourceRefs: refs
       };
       if (confidence.value) body.confidence = confidence.value;
@@ -5253,16 +8243,16 @@ async function renderResearch(host) {
   const outcome = el("p", { class: "view-hint", id: "research-review-outcome" }, "");
   const body = el("div", { class: "research-body" });
   const load = async () => {
-    const id = picker.value || projects2.projects[0].id;
+    const id2 = picker.value || projects2.projects[0].id;
     const data = await apiOrEmpty(
-      `/projects/${id}/research`,
+      `/projects/${id2}/research`,
       RESEARCH_UNREADABLE
     );
     const shape = shapeNotice(data);
     body.replaceChildren(
       shape ? el("p", { class: "error" }, `研究读回形状异常：${shape}`) : researchFacts(data),
       researchFindingRows(data),
-      researchDecisionForm(id, data, load, outcome)
+      researchDecisionForm(id2, data, load, outcome)
     );
   };
   picker.onchange = () => {
@@ -5434,16 +8424,16 @@ async function renderPreflight(target) {
   await renderJuryReview(juryHost);
   await renderRightsReview(rightsHost);
 }
-function valueRow(label, value, long, tagClass = "info") {
+function valueRow(label2, value, long, tagClass = "info") {
   return long ? el(
     "li",
     { class: "list-item value-row" },
-    el("span", {}, label),
+    el("span", {}, label2),
     el("span", { class: "value-mono" }, value)
   ) : el(
     "li",
     { class: "list-item" },
-    el("span", {}, label),
+    el("span", {}, label2),
     el("span", { class: "tag " + tagClass }, value)
   );
 }
@@ -5610,15 +8600,15 @@ async function renderCapabilityLibrary(target, opts = {}) {
     id: "capability-active",
     "aria-label": "已选检索条件"
   });
-  const chip = (label, value, remove) => el(
+  const chip = (label2, value, remove) => el(
     "span",
     { class: "capability-chip" },
-    el("span", { class: "capability-chip-text" }, `${label}：${value}`),
+    el("span", { class: "capability-chip-text" }, `${label2}：${value}`),
     el("button", {
       type: "button",
       class: "capability-chip-x",
-      "aria-label": `移除条件 ${label} ${value}`,
-      title: `移除 ${label}：${value}`,
+      "aria-label": `移除条件 ${label2} ${value}`,
+      title: `移除 ${label2}：${value}`,
       onclick: () => {
         remove();
         render();
@@ -5852,6 +8842,7 @@ async function renderCapabilityLibrary(target, opts = {}) {
       ),
       el("div", { class: "page-actions" }, shown)
     ),
+    relatedViews("能力地图相关入口", [["#/domains", "按领域浏览"], ["#/tools", "工具与连接状态"], ["#/settings", "设置与本机诊断"]]),
     el(
       "div",
       { class: "panel" },
@@ -5959,10 +8950,10 @@ function capabilityDrawer(rows, openId) {
       )
     );
   }
-  const row = (label, value) => el(
+  const row = (label2, value) => el(
     "div",
     { class: "cap-drawer-row" },
-    el("span", { class: "muted" }, label),
+    el("span", { class: "muted" }, label2),
     typeof value === "string" ? el("span", {}, value) : value
   );
   const panel = el(
@@ -6149,10 +9140,10 @@ function domainJoinRow(found, join) {
 function domainDrawer(packs, openId, join = null) {
   if (!openId) return el("div", { class: "cap-drawer-slot", hidden: "" });
   const found = packs.find((pack) => pack.packId === openId) ?? null;
-  const row = (label, value) => el(
+  const row = (label2, value) => el(
     "div",
     { class: "cap-drawer-row" },
-    el("span", { class: "muted" }, label),
+    el("span", { class: "muted" }, label2),
     typeof value === "string" ? el("span", {}, value) : value
   );
   if (!found) {
@@ -6556,8 +9547,9 @@ async function renderSettings(target) {
       OFFLINE.knowledgeLibrary
     )
   ]);
-  const catalogOffline = disconnectedNotice(catalog);
-  const knowledgeOffline = disconnectedNotice(knowledge);
+  const catalogOffline = disconnectedNotice(catalog) || shapeNotice(catalog);
+  const knowledgeOffline = disconnectedNotice(knowledge) || shapeNotice(knowledge);
+  const environmentUnread = disconnectedNotice(env) || shapeNotice(env);
   const rows = [
     { label: "环境状态", value: env.status, long: false },
     { label: "诊断契约", value: env.schemaVersion, long: true },
@@ -6578,9 +9570,9 @@ async function renderSettings(target) {
       "div",
       {},
       el("h2", {}, "系统设置"),
-      el("p", {}, "这一页只收四件事：模型服务、目标工具档案、导入更新、备份与诊断。设置只读回服务端诊断，不修改任何配置；没有读回的项不用默认值代替。")
+      el("p", {}, "调整本机外观；模型、目标工具、导入和诊断信息保持只读。")
     ),
-    el("div", { class: "page-actions" })
+    relatedViews("设置相关入口", [["#/capabilities", "能力目录"], ["#/automation", "连接器登记"]])
   );
   const modelsPanel = el(
     "section",
@@ -6699,25 +9691,38 @@ async function renderSettings(target) {
     // 面板标题与首行不能再同名（此前两处都叫"环境状态"，读起来像重复）；标题说明这是
     // 哪一类信息，行内才是值。
     el("h3", {}, "备份与诊断"),
-    el(
-      "ul",
-      { class: "list" },
-      ...rows.map((r) => valueRow(
-        r.label,
-        r.value,
-        r.long,
-        r.label === "代理配置" ? "warn" : "info"
-      ))
-    ),
+    environmentUnread ? el("p", { class: "error" }, "运行环境未完整读回，不能判定本机状态。") : el("ul", { class: "list" }, ...rows.map((r) => valueRow(
+      r.label,
+      r.value,
+      r.long,
+      r.label === "代理配置" ? "warn" : "info"
+    ))),
     indexLine,
-    el(
-      "p",
-      { class: "view-hint" },
-      '本服务没有备份路由：备份是文件系统操作，这一页不伪造"备份"按钮。写入以追加方式保存，诊断读数来自本次实时读回。'
-    )
+    el("p", {}, el("span", { class: "tag neutral" }, "备份未接入"), " 备份是文件系统操作，工作台不执行。")
+  );
+  const appearancePanel = document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3" ? renderAppearancePanel() : null;
+  const sections = [...appearancePanel ? [appearancePanel] : [], modelsPanel, targetProfilesPanel, importPanel, backupPanel];
+  const jump = el(
+    "nav",
+    { class: "kb-actions", "aria-label": "设置分区" },
+    ...[...appearancePanel ? ["外观"] : [], "模型服务", "目标工具档案", "导入更新", "备份与诊断"].map((label2, i) => {
+      const section2 = sections[i];
+      section2.tabIndex = -1;
+      return el("button", {
+        type: "button",
+        class: "ghost-btn",
+        "aria-controls": section2.id,
+        onclick: () => {
+          section2.focus({ preventScroll: true });
+          section2.scrollIntoView({ block: "start" });
+        }
+      }, label2);
+    })
   );
   target.replaceChildren(
     pageHead,
+    jump,
+    ...appearancePanel ? [appearancePanel] : [],
     el("div", { class: "two-col" }, modelsPanel, targetProfilesPanel),
     el("div", { class: "two-col" }, importPanel, backupPanel),
     el(
@@ -6781,13 +9786,13 @@ const KB_FIELD_LABELS = {
   task_tags: "任务标签",
   target_tools: "目标工具"
 };
-function showCopyFallback(text, note) {
+function showCopyFallback(text2, note) {
   const area = el("textarea", {
     class: "input as-copy-fallback",
     rows: "6",
     readonly: "readonly"
   });
-  area.value = text;
+  area.value = text2;
   note.replaceChildren(el(
     "span",
     {},
@@ -7143,14 +10148,14 @@ function kbDetailPanel(detail, vocabulary, actions) {
       "复制正文"
     );
     copyButton.onclick = () => {
-      const text = current.body;
+      const text2 = current.body;
       if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-          copyNote.textContent = `已复制正文 ${text.length} 个字符：这只是复制到剪贴板，没有发送任何东西，也没有改动条目。`;
-        }, () => showCopyFallback(text, copyNote));
+        navigator.clipboard.writeText(text2).then(() => {
+          copyNote.textContent = `已复制正文 ${text2.length} 个字符：这只是复制到剪贴板，没有发送任何东西，也没有改动条目。`;
+        }, () => showCopyFallback(text2, copyNote));
         return;
       }
-      showCopyFallback(text, copyNote);
+      showCopyFallback(text2, copyNote);
     };
     children.push(el(
       "div",
@@ -7713,7 +10718,7 @@ async function renderKnowledgeLibrary(target) {
   let selectedId = "";
   let visibleIds = /* @__PURE__ */ new Set();
   let pendingNotice = "";
-  let committed = false;
+  let committed2 = false;
   if (promptOnly) type.hidden = true;
   const tagFilters = el(
     "details",
@@ -7748,7 +10753,7 @@ async function renderKnowledgeLibrary(target) {
         throw new Error("服务没有返回有效的提示词筛选结果。没有改用其它类别。");
       return answer;
     } catch (error) {
-      if (!committed) throw error;
+      if (!committed2) throw error;
       results.replaceChildren();
       moreHost.replaceChildren();
       notes.replaceChildren();
@@ -7769,8 +10774,8 @@ async function renderKnowledgeLibrary(target) {
   }
   function renderDetail(detail) {
     detailContent.replaceChildren(kbDetailPanel(detail, vocabulary, {
-      open: (id) => {
-        void openDetail(id);
+      open: (id2) => {
+        void openDetail(id2);
       },
       revise: (doc) => openForm("revise", doc, null),
       importReplace: (doc) => openForm("import", doc, doc.knowledge_entry_id),
@@ -7787,15 +10792,15 @@ async function renderKnowledgeLibrary(target) {
       }
     }));
   }
-  async function openDetail(id) {
+  async function openDetail(id2) {
     detailContent.replaceChildren(el("p", { class: "view-loading" }, "正在读回条目…"));
     try {
-      const detail = await api(`/knowledge-entries/${id}`);
+      const detail = await api(`/knowledge-entries/${id2}`);
       if (promptOnly && detail.current?.entry_type !== "PROMPT")
         throw new Error("没有读回此提示词。不会用其它类别或旧内容替代。");
-      selectedId = id;
+      selectedId = id2;
       renderDetail(detail);
-      setDetailOutside(!visibleIds.has(id));
+      setDetailOutside(!visibleIds.has(id2));
     } catch (error) {
       detailContent.replaceChildren(el("p", { class: "error" }, `条目读回失败：${errMsg(error)}`));
     }
@@ -7857,13 +10862,14 @@ async function renderKnowledgeLibrary(target) {
         ),
         el("small", {}, row.summary),
         el("small", {}, `适用：${targets}`),
+        el("small", {}, `来源版本：${row.source_version || "未记录"} · 许可：${row.license || "未记录"}（${row.license_status || "未记录"}）`),
         ...why ? [el("small", { class: "muted" }, why)] : []
       ),
       el("div", { class: "kb-badges" }, ...badges)
     );
   };
   const renderAnswer = (data, append) => {
-    committed = true;
+    committed2 = true;
     if (data.entryTypes.length) {
       vocabulary = data.entryTypes;
       if (type.options.length !== vocabulary.length + 1) {
@@ -8009,15 +11015,9 @@ async function renderKnowledgeLibrary(target) {
         el("h2", {}, promptOnly ? "提示词库" : "知识与提示词库"),
         el("p", {}, promptOnly ? "保存与修订可复用的提示词正文。本页不发送到外部工具，也不等于已绑定任务。" : "检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。")
       ),
-      el(
-        "div",
-        { class: "page-actions" },
-        newButton,
-        importButton,
-        rebuildButton,
-        ...promptOnly ? [el("a", { href: "#/knowledge", class: "ghost-btn" }, "查看全部知识条目")] : []
-      )
+      el("div", { class: "page-actions" }, newButton, importButton, rebuildButton)
     ),
+    relatedViews("资源库相关入口", promptOnly ? [["#/knowledge", "查看全部知识条目"], ["#/prompts", "按项目装配提示词"], ["#/brand-systems", "品牌登记版本"]] : [["#/knowledge?scope=prompt", "只看提示词"], ["#/tools", "查看工具与连接授权"], ["#/evidence", "查看项目许可依据"]]),
     searchForm,
     // 检索说明压成一句。改前这句 50 余字且与标题区重叠。
     // 「精确匹配」四个字必须留：三个标签框收进折叠区后，placeholder 不再自带这个语义，
@@ -8031,6 +11031,22 @@ async function renderKnowledgeLibrary(target) {
     meta,
     formHost,
     el("div", { class: "split kb-split" }, listPanel, detailHost),
+    ...!promptOnly ? [el(
+      "details",
+      { class: "advanced" },
+      el("summary", {}, "外部来源与授权边界"),
+      el(
+        "div",
+        { class: "advanced-body" },
+        el(
+          "p",
+          {},
+          el("span", { class: "tag neutral" }, "AAOS 未接入"),
+          " 只浏览或导入本机条目，不连接或同步外部知识库。"
+        ),
+        el("p", {}, "选中条目可查看登记的来源版本、许可范围和失效判断；登记、失效与撤销外部系统权限不是同一个操作。")
+      )
+    )] : [],
     notes
   );
   const initial = await load(0);
@@ -8047,15 +11063,15 @@ function formatByteSize(bytes) {
     value /= 1024;
     unit += 1;
   }
-  const text = unit === 0 ? String(Math.round(value)) : value.toFixed(value >= 10 ? 0 : 1);
-  return `${text} ${units[unit]}`;
+  const text2 = unit === 0 ? String(Math.round(value)) : value.toFixed(value >= 10 ? 0 : 1);
+  return `${text2} ${units[unit]}`;
 }
 function assistanceWords(value) {
   return value.split(/[、,，\n]/).map((part) => part.trim()).filter(Boolean);
 }
-function assistanceSteps(text) {
+function assistanceSteps(text2) {
   const rows = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     if (!line.trim()) continue;
     const parts = line.split("|").map((part) => part.trim());
     const step = parts[0] ?? "";
@@ -8162,8 +11178,8 @@ async function renderDesignAssistant(target) {
   }, "取消修订");
   const formError = el("p", { class: "error", id: "as-form-error", role: "alert" });
   const formStatus = el("p", { class: "view-hint", id: "as-form-status", role: "status" });
-  function showFieldRefusal(control, message) {
-    formError.textContent = message;
+  function showFieldRefusal(control, message2) {
+    formError.textContent = message2;
     if (control.id) formError.setAttribute("data-for", control.id);
     const row = control.closest(".field-row") ?? control;
     const slot = row.closest(".as-row") ?? row;
@@ -8560,9 +11576,9 @@ async function renderDesignAssistant(target) {
         id: direction.direction_id,
         label: `${direction.title} · r${direction.version}`
       })),
-      ...[...latestResult].map(([id, row]) => ({
+      ...[...latestResult].map(([id2, row]) => ({
         kind: "PROMPT_RESULT",
-        id,
+        id: id2,
         label: `${row.kind === "reversal" ? "反推" : "生成"} · r${row.revision}`
       }))
     ];
@@ -8596,14 +11612,14 @@ async function renderDesignAssistant(target) {
     workspace.value = selected;
     workspaceNameRow.classList.toggle("as-hidden", selected !== "");
   }
-  function referenceGroup(kind, label, options, emptyText) {
+  function referenceGroup(kind, label2, options, emptyText) {
     return el(
       "optgroup",
-      { label },
+      { label: label2 },
       ...options.length ? options.map((option2) => el("option", { value: `${kind}:${option2.id}` }, option2.text)) : [el("option", { value: "" }, emptyText)]
     );
   }
-  const ofKind = (kind) => projectChoices.filter((choice) => choice.kind === kind);
+  const ofKind = (kind) => projectChoices.filter((choice2) => choice2.kind === kind);
   function fillAssets() {
     const groups = [
       referenceGroup(
@@ -8623,24 +11639,24 @@ async function renderDesignAssistant(target) {
       referenceGroup(
         "BRIEF",
         "本工作区的需求 Brief",
-        ofKind("BRIEF").map((choice) => ({ id: choice.id, text: `${choice.label} · ${choice.id}` })),
+        ofKind("BRIEF").map((choice2) => ({ id: choice2.id, text: `${choice2.label} · ${choice2.id}` })),
         projectNotice || "这个工作区还没有需求 Brief"
       ),
       referenceGroup(
         "DIRECTION",
         "本工作区的方向",
-        ofKind("DIRECTION").map((choice) => ({
-          id: choice.id,
-          text: `${choice.label} · ${choice.id}`
+        ofKind("DIRECTION").map((choice2) => ({
+          id: choice2.id,
+          text: `${choice2.label} · ${choice2.id}`
         })),
         projectNotice || "这个工作区还没有方向"
       ),
       referenceGroup(
         "PROMPT_RESULT",
         "本工作区的提示词结果",
-        ofKind("PROMPT_RESULT").map((choice) => ({
-          id: choice.id,
-          text: `${choice.label} · ${choice.id}`
+        ofKind("PROMPT_RESULT").map((choice2) => ({
+          id: choice2.id,
+          text: `${choice2.label} · ${choice2.id}`
         })),
         projectNotice || "这个工作区还没有提示词结果"
       ),
@@ -8661,20 +11677,20 @@ async function renderDesignAssistant(target) {
   function renderReferences() {
     const known = /* @__PURE__ */ new Set([
       ...assets.map((asset) => `ASSET:${asset.id}`),
-      ...projectChoices.map((choice) => `${choice.kind}:${choice.id}`),
+      ...projectChoices.map((choice2) => `${choice2.kind}:${choice2.id}`),
       ...knowledgeChoices.map((entry) => `KNOWLEDGE:${entry.id}`)
     ]);
     const kindLabel = (kind) => REFERENCE_KIND_LABELS[kind] ?? kind;
     const assetById = new Map(assets.map((asset) => [asset.id, asset]));
-    const choiceById = new Map(projectChoices.map((choice) => [`${choice.kind}:${choice.id}`, choice]));
+    const choiceById = new Map(projectChoices.map((choice2) => [`${choice2.kind}:${choice2.id}`, choice2]));
     const knowledgeById = new Map(knowledgeChoices.map((entry) => [entry.id, entry]));
-    const captionOf = (kind, id) => {
+    const captionOf = (kind, id2) => {
       if (kind === "ASSET") {
-        const asset = assetById.get(id);
+        const asset = assetById.get(id2);
         return asset ? `${asset.media_type} · ${asset.width}×${asset.height} · ${formatByteSize(asset.byte_size)}` : "";
       }
-      if (kind === "KNOWLEDGE") return knowledgeById.get(id)?.title ?? "";
-      return choiceById.get(`${kind}:${id}`)?.label ?? "";
+      if (kind === "KNOWLEDGE") return knowledgeById.get(id2)?.title ?? "";
+      return choiceById.get(`${kind}:${id2}`)?.label ?? "";
     };
     syncObjectiveMeta();
     referenceCount.textContent = `已关联 ${references.length} 项参考`;
@@ -8845,7 +11861,7 @@ async function renderDesignAssistant(target) {
     );
   }
   function stepRow(step) {
-    const label = (value) => {
+    const label2 = (value) => {
       if (value === ASSIST_UNKNOWN) return el("span", { class: "tag neutral" }, "未登记");
       if (value === ASSIST_UNUSED) return el("span", { class: "tag neutral" }, "未使用 ", en(ASSIST_UNUSED));
       return value;
@@ -8855,11 +11871,11 @@ async function renderDesignAssistant(target) {
       { class: "list-item value-row" },
       el("span", {}, step.step),
       el("small", {}, "工具："),
-      el("span", {}, label(step.tool)),
+      el("span", {}, label2(step.tool)),
       el("small", {}, "作业编号："),
-      el("span", {}, label(step.job_id)),
+      el("span", {}, label2(step.job_id)),
       el("small", {}, "操作编号："),
-      el("span", {}, label(step.operation_id))
+      el("span", {}, label2(step.operation_id))
     );
   }
   async function readMaterial(answer, note, format) {
@@ -8927,8 +11943,8 @@ async function renderDesignAssistant(target) {
       return;
     }
     const states = answer.states;
-    const choice = answer.choice;
-    const chosenElsewhere = choice.chosen && !choice.is_latest;
+    const choice2 = answer.choice;
+    const chosenElsewhere = choice2.chosen && !choice2.is_latest;
     const chips = el(
       "div",
       { class: "as-states", id: "as-states" },
@@ -8957,7 +11973,7 @@ async function renderDesignAssistant(target) {
           id: "as-chosen",
           dataset: { state: String(states.chosen) }
         },
-        states.chosen ? `用户选用 · r${choice.revision}` : "尚无用户选用"
+        states.chosen ? `用户选用 · r${choice2.revision}` : "尚无用户选用"
       ),
       el(
         "span",
@@ -9086,14 +12102,14 @@ async function renderDesignAssistant(target) {
       sections.push(el(
         "p",
         { class: "error" },
-        `选用记录在 r${choice.revision}，最新已是 r${answer.latest_revision}：选用的不是最新修订，两者都如实保留。`
+        `选用记录在 r${choice2.revision}，最新已是 r${answer.latest_revision}：选用的不是最新修订，两者都如实保留。`
       ));
     }
-    if (choice.chosen && choice.actor) {
+    if (choice2.chosen && choice2.actor) {
       sections.push(el(
         "p",
         { class: "view-hint", id: "as-choice" },
-        `选用人 ${choice.actor} · ${choice.chosen_at ?? "时间未读回"}` + (choice.is_latest ? "" : `（选用的是 r${choice.revision}，不是最新修订）`)
+        `选用人 ${choice2.actor} · ${choice2.chosen_at ?? "时间未读回"}` + (choice2.is_latest ? "" : `（选用的是 r${choice2.revision}，不是最新修订）`)
       ));
     }
     sections.push(el("h4", {}, "目标与方向"));
@@ -9344,7 +12360,7 @@ async function renderDesignAssistant(target) {
       const count = list.outcome_histogram[value];
       return typeof count === "number" ? String(count) : "未说明";
     }
-    function paint(records, problem) {
+    function paint2(records, problem) {
       error.textContent = problem ?? "";
       const confirmed = justRecorded;
       justRecorded = null;
@@ -9377,15 +12393,15 @@ async function renderDesignAssistant(target) {
     }
     async function readBack() {
       if (!selected) {
-        paint(null, "还没有工作区：这条记录要落到哪个工作区说不清，所以不写。");
+        paint2(null, "还没有工作区：这条记录要落到哪个工作区说不清，所以不写。");
         return;
       }
       try {
-        paint(await api(
+        paint2(await api(
           `/projects/${selected}/assistance-plans/${planId}/feedback`
         ), null);
       } catch (problem) {
-        paint(null, `反馈历史读回失败：${assistanceRefusal(problem)}`);
+        paint2(null, `反馈历史读回失败：${assistanceRefusal(problem)}`);
       }
     }
     save.onclick = () => {
@@ -9835,8 +12851,8 @@ async function renderDesignAssistant(target) {
       );
     }
   }
-  async function afterWrite(planId, message) {
-    formStatus.textContent = message;
+  async function afterWrite(planId, message2) {
+    formStatus.textContent = message2;
     await openPlan(planId);
     await refreshPlans();
   }
@@ -9844,8 +12860,8 @@ async function renderDesignAssistant(target) {
     if (busy2) return;
     clearFieldRefusal();
     formStatus.replaceChildren();
-    const text = objective.value.trim();
-    if (!text) {
+    const text2 = objective.value.trim();
+    if (!text2) {
       showFieldRefusal(
         objective,
         "请先写下要完成的设计目标：保存的是一条方案记录，不是一次运行。"
@@ -9882,14 +12898,14 @@ async function renderDesignAssistant(target) {
     const draftWasFor = draftSlot();
     try {
       if (!selected) {
-        const name = workspaceName.value.trim() || text.slice(0, 20);
+        const name = workspaceName.value.trim() || text2.slice(0, 20);
         const created = await api("/projects", { name });
         selected = created.project.id;
         workspaces = (await loadWorkspaces()).projects;
         fillWorkspaces();
       }
       const body = {
-        objective: text,
+        objective: text2,
         output_type: chosenOutputType(),
         neutral_creative: creative.value.trim() || null,
         brand_constraints: assistanceWords(brand.value),
@@ -10966,9 +13982,11 @@ async function projectPickerPanel(target, title, body, preamble, caption = "只�
     content,
     ...shapeNoticeRows(data)
   );
+  let loadRevision = 0;
   const load = async () => {
-    const id = select.value;
-    if (!id) {
+    const revision = ++loadRevision;
+    const id2 = select.value;
+    if (!id2) {
       content.replaceChildren(el(
         "div",
         { class: "empty" },
@@ -10980,9 +13998,10 @@ async function projectPickerPanel(target, title, body, preamble, caption = "只�
     }
     content.replaceChildren(el("p", { class: "view-loading" }, "正在读回该项目…"));
     try {
-      content.replaceChildren(await body(id));
+      const result = await body(id2);
+      if (loadRevision === revision) content.replaceChildren(result);
     } catch (error) {
-      content.replaceChildren(el("p", { class: "error" }, `读回失败：${errMsg(error)}`));
+      if (loadRevision === revision) content.replaceChildren(el("p", { class: "error" }, `读回失败：${errMsg(error)}`));
     }
   };
   select.onchange = () => {
@@ -11001,11 +14020,12 @@ async function renderProjects(target) {
       "div",
       {},
       el("h2", {}, "项目"),
-      el("p", {}, "支持筛选、编辑与本地持久化。数据来自服务端台账；新建 / 选择项目在工作台执行，本页只读回。")
+      el("p", {}, "回到已有设计项目，或查看固定成果；本页读取服务端台账。")
     ),
     el(
       "div",
       { class: "page-actions" },
+      el("a", { class: "ghost-btn", href: "#/result-canvas" }, "打开成果画布"),
       el("button", {
         type: "button",
         class: "primary-btn",
@@ -11092,20 +14112,27 @@ function toolDirectoryPanel(hash) {
     el("h3", {}, "本机工具与连接目录"),
     el("p", {}, "登记、探测资格、连接、授权是不同事实。只查看本机内核已登记的操作和探测记录，不启动软件、适配器或模型。"),
     el(
+      "p",
+      {},
+      el("span", { class: "tag neutral" }, "技能安装与权限变更未接入此目录"),
+      " 此处只核对登记与读回证据。"
+    ),
+    el(
       "div",
       { class: "actions" },
       ...focus.length ? [el("a", { href: "#/tools", class: "ghost-btn" }, "返回工具目录")] : [],
       ...valid ? [reload] : [],
       el("a", { href: "#/automation", class: "ghost-btn" }, "查看自动化连接器登记"),
-      el("a", { href: "#/capabilities", class: "ghost-btn" }, "查看能力目录")
+      el("a", { href: "#/capabilities", class: "ghost-btn" }, "查看能力目录"),
+      el("a", { href: "#/knowledge", class: "ghost-btn" }, "查看本机知识与来源")
     ),
     body
   );
-  const label = { tool: "本机处理组件", connection: "外部连接" };
+  const label2 = { tool: "本机处理组件", connection: "外部连接" };
   const rowId = (row, kind) => kind === "tool" ? row.tool_id : row.connection_id;
   const unknown = (value) => typeof value === "string" && value ? value : "未记录";
   async function renderGroup(kind, holder) {
-    const heading = el("h4", {}, label[kind]);
+    const heading = el("h4", {}, label2[kind]);
     holder.replaceChildren(heading, el("p", {}, "正在读回登记与探测证据…"));
     try {
       const key = kind === "tool" ? "tools" : "connections";
@@ -11113,7 +14140,7 @@ function toolDirectoryPanel(hash) {
       const rows = data[key];
       if (!Array.isArray(rows) || rows.length !== data.count || !/^[0-9a-f]{64}$/.test(data.candidate_version)) throw new Error("台账回复不完整。");
       const ids = rows.map((row) => row && rowId(row, kind));
-      if (ids.some((id) => !slug(id)) || new Set(ids).size !== rows.length || rows.some((row) => row.candidate_version !== data.candidate_version || ![
+      if (ids.some((id2) => !slug(id2)) || new Set(ids).size !== rows.length || rows.some((row) => row.candidate_version !== data.candidate_version || ![
         row.state,
         row.qualification,
         row.authorization,
@@ -11128,7 +14155,7 @@ function toolDirectoryPanel(hash) {
         heading,
         el("small", {}, "当前候选 · " + data.candidate_version.slice(0, 12)),
         displayed.length ? el("ul", { class: "list" }, ...displayed.map((row) => {
-          const id = rowId(row, kind);
+          const id2 = rowId(row, kind);
           const probe = row.evidence;
           const evidence = el(
             "details",
@@ -11140,14 +14167,14 @@ function toolDirectoryPanel(hash) {
           return el("li", { class: "list-item" }, el(
             "div",
             {},
-            el("strong", {}, id),
+            el("strong", {}, id2),
             el("small", {}, `${row.bound_capability} · ${row.operation}`),
             el("small", {}, `资格 ${row.qualification} · 连接 ${row.state} · 授权 ${row.authorization} · 依赖 ${row.dependency}`),
             evidence
           ), ...exact ? [] : [el("a", {
             class: "ghost-btn",
-            href: "#/tools?" + new URLSearchParams({ [kind]: id }),
-            "aria-label": `查看固定读回 · ${id}`
+            href: "#/tools?" + new URLSearchParams({ [kind]: id2 }),
+            "aria-label": `查看固定读回 · ${id2}`
           }, "固定读回")]);
         })) : el("p", {}, exact ? "未找到指定登记，未显示其他条目作为替代。" : "已读回：此组没有登记条目。")
       );
@@ -11170,8 +14197,8 @@ function toolDirectoryPanel(hash) {
   return panel;
 }
 async function renderCreativeTools(target) {
-  await projectPickerPanel(target, "创作工具", async (id) => {
-    const tasks2 = await apiOrEmpty(`/projects/${id}/tasks`, OFFLINE.tasks);
+  await projectPickerPanel(target, "创作工具", async (id2) => {
+    const tasks2 = await apiOrEmpty(`/projects/${id2}/tasks`, OFFLINE.tasks);
     const env = await apiOrEmpty("/environment", OFFLINE.environment);
     const mcpCard = CAPABILITY_REGISTRY.find((c) => c.capabilityId === "mcp-diagnostics");
     const hostCard = CAPABILITY_REGISTRY.find((c) => c.capabilityId === "host-adapter-live");
@@ -11371,9 +14398,9 @@ async function runArtifactPreflight(projectId, bundle, profile, host) {
       {}
     );
     if (preflightReadId.get(host) !== read) return;
-    const digest = data.findings?.find((row) => row.id === "archive-digest")?.measured;
+    const digest2 = data.findings?.find((row) => row.id === "archive-digest")?.measured;
     const plain = (value) => value.replace(/^sha256:/, "");
-    if (data.profile !== profile || digest?.scope !== "CURRENT_MEASUREMENT_OF_PINNED_ARCHIVE" || digest.bundle_id !== bundleId || digest.version_id !== versionId || digest.version_no !== versionNo || typeof digest.sha256 !== "string" || plain(digest.sha256) !== plain(bundle.sha256))
+    if (data.profile !== profile || digest2?.scope !== "CURRENT_MEASUREMENT_OF_PINNED_ARCHIVE" || digest2.bundle_id !== bundleId || digest2.version_id !== versionId || digest2.version_no !== versionNo || typeof digest2.sha256 !== "string" || plain(digest2.sha256) !== plain(bundle.sha256))
       throw new Error("返回的预检没有证明它测的是所选版本。未展示结论。");
     host.replaceChildren(
       el("p", { class: "view-hint" }, `v${versionNo} 固定归档的本次测量 · 不代替历史收据或人工验收`),
@@ -11401,27 +14428,27 @@ const ROLLBACK_STATE_TAGS = {
   LEDGER_UNREADABLE: "warn"
 };
 const RECEIPT_AXIS_TAGS = { PASS: "ok", PARTIAL: "warn" };
-function receiptIdentityRow(label, value) {
+function receiptIdentityRow(label2, value) {
   return el(
     "tr",
     {},
-    el("th", { scope: "row" }, label),
+    el("th", { scope: "row" }, label2),
     el("td", {}, el("div", { class: "value-mono" }, value))
   );
 }
-function deliveryReceiptTableWrap(label, table) {
+function deliveryReceiptTableWrap(label2, table) {
   return el("div", {
     class: "table-wrap",
     tabindex: "0",
     role: "region",
-    "aria-label": label
+    "aria-label": label2
   }, table);
 }
 function receiptLine(value, fallback, marked, mono) {
   const present = typeof value === "string" && value.length > 0;
   if (!present) return el("div", { class: "muted" }, fallback);
-  const text = value;
-  const body = marked ? en(text) : text;
+  const text2 = value;
+  const body = marked ? en(text2) : text2;
   return el("div", mono ? { class: "value-mono" } : {}, body);
 }
 function rollbackLimits(readback) {
@@ -11785,10 +14812,10 @@ function evidenceDeliveryColumn(projectId, bundles) {
   );
 }
 async function renderDeliverables(target) {
-  await projectPickerPanel(target, "交付中心", async (id) => {
+  await projectPickerPanel(target, "交付中心", async (id2) => {
     const [tasks2, bundles] = await Promise.all([
-      apiOrEmpty(`/projects/${id}/tasks`, OFFLINE.tasks),
-      apiOrEmpty(`/projects/${id}/bundles?history=1`, OFFLINE.bundles)
+      apiOrEmpty(`/projects/${id2}/tasks`, OFFLINE.tasks),
+      apiOrEmpty(`/projects/${id2}/bundles?history=1`, OFFLINE.bundles)
     ]);
     const bundleRows = bundles.bundles.length ? bundles.bundles.map((b) => el(
       "li",
@@ -11806,7 +14833,7 @@ async function renderDeliverables(target) {
           type: "button",
           class: "ghost-btn",
           onclick: () => {
-            window.location.hash = "#/projects/" + encodeURIComponent(id);
+            window.location.hash = "#/projects/" + encodeURIComponent(id2);
           }
         }, "在项目页下载"),
         el(
@@ -11869,7 +14896,7 @@ async function renderDeliverables(target) {
         ));
         return;
       }
-      void runArtifactPreflight(id, bundle, profilePicker.value, preflightOut);
+      void runArtifactPreflight(id2, bundle, profilePicker.value, preflightOut);
     };
     const bundlePanel = el(
       "div",
@@ -11955,12 +14982,12 @@ async function renderDeliverables(target) {
   });
 }
 async function renderEvidence(target) {
-  await projectPickerPanel(target, "证据系统", async (id) => {
+  await projectPickerPanel(target, "证据系统", async (id2) => {
     const [layerResp, bundlesResp, juryResp, rightsResp] = await Promise.all([
-      apiOrEmpty(`/projects/${id}/design-layer`, OFFLINE.designLayer),
-      apiOrEmpty(`/projects/${id}/bundles?history=1`, OFFLINE.bundles),
-      apiOrEmpty(`/projects/${id}/jury`, JURY_UNREADABLE),
-      apiOrEmpty(`/projects/${id}/rights`, RIGHTS_UNREADABLE)
+      apiOrEmpty(`/projects/${id2}/design-layer`, OFFLINE.designLayer),
+      apiOrEmpty(`/projects/${id2}/bundles?history=1`, OFFLINE.bundles),
+      apiOrEmpty(`/projects/${id2}/jury`, JURY_UNREADABLE),
+      apiOrEmpty(`/projects/${id2}/rights`, RIGHTS_UNREADABLE)
     ]);
     const juryUnread = shapeNotice(juryResp) || disconnectedNotice(juryResp);
     const rightsUnread = shapeNotice(rightsResp) || disconnectedNotice(rightsResp);
@@ -11977,7 +15004,7 @@ async function renderEvidence(target) {
         el(
           "li",
           { class: "list-item" },
-          el("div", {}, el("strong", {}, "项目"), el("small", {}, id)),
+          el("div", {}, el("strong", {}, "项目"), el("small", {}, id2)),
           el("span", { class: "tag ok" }, "已读回")
         ),
         el(
@@ -12072,7 +15099,7 @@ async function renderEvidence(target) {
       bindingChain,
       evidenceJuryColumn(juryResp),
       evidenceRightsColumn(rightsResp, rightsUnread),
-      evidenceDeliveryColumn(id, bundlesResp),
+      evidenceDeliveryColumn(id2, bundlesResp),
       el(
         "div",
         { class: "panel" },
@@ -12104,7 +15131,13 @@ async function renderEvidence(target) {
       ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp)
     );
     return done;
-  }, qualificationEvidencePanel());
+  }, el(
+    "div",
+    {},
+    el("p", { class: "view-hint" }, "这里查看设计项目证据。工作执行证据的区间查询尚未接入此界面。"),
+    relatedViews("证据相关入口", [["#/deliverables", "查交付包与收据"], ["#/records", "查执行事件"], ["#/knowledge", "查知识来源与使用许可"]]),
+    qualificationEvidencePanel()
+  ));
 }
 const PROJECT_STAGES = [
   { key: "brief", label: "Brief", panelId: "#pd-brief-editor", state: "IMPLEMENTED" },
@@ -12197,7 +15230,7 @@ function buildStageNav(currentStageKey) {
   }
   return nav;
 }
-function buildInspectorPanel(id, layer) {
+function buildInspectorPanel(id2, layer) {
   const versionData = layer.directions.map((d) => ({
     version: d.version,
     chosen: d.chosen,
@@ -12259,9 +15292,9 @@ function buildInspectorPanel(id, layer) {
     body
   );
 }
-function fieldRow(labelText, input, id) {
-  const label = el("label", { class: "field-label", for: id }, labelText);
-  return el("div", { class: "field-row" }, label, input);
+function fieldRow(labelText, input, id2) {
+  const label2 = el("label", { class: "field-label", for: id2 }, labelText);
+  return el("div", { class: "field-row" }, label2, input);
 }
 function briefFieldRow(prefix) {
   const title = el("input", { id: `${prefix}-title`, class: "input", maxlength: "160", placeholder: "例如：秋季品牌视觉" });
@@ -12277,8 +15310,8 @@ function briefFieldRow(prefix) {
   return { row, title, goals, constraints };
 }
 const TITLE_MAX = 18;
-function expandableTitle(text, suffix = "") {
-  const shown = `${text}${suffix}`;
+function expandableTitle(text2, suffix = "") {
+  const shown = `${text2}${suffix}`;
   const wrap = el("span", { class: "title-cell" });
   if (shown.length <= TITLE_MAX) {
     wrap.append(el("strong", { class: "title-text" }, shown));
@@ -12299,12 +15332,12 @@ function expandableTitle(text, suffix = "") {
   wrap.append(node, btn);
   return wrap;
 }
-function renderBriefEditor(id, layer, target) {
+function renderBriefEditor(id2, layer, target) {
   const status = el("p", { class: "view-hint", id: "pd-brief-status", role: "status" }, "本页可真实创建并保存简报；保存成功后从服务端重新读回。");
   const stateChip = el("span", { class: "tag info", id: "pd-brief-state" }, "未修改");
   const setState = (kind) => {
     const chip = document.getElementById("pd-brief-state") || stateChip;
-    const label = {
+    const label2 = {
       idle: "未修改",
       dirty: "未保存（dirty）",
       saving: "保存中（saving）",
@@ -12313,9 +15346,9 @@ function renderBriefEditor(id, layer, target) {
       failed: "失败"
     };
     chip.className = kind === "saved" ? "tag ok" : kind === "conflict" ? "tag warn" : kind === "failed" ? "tag bad" : "tag info";
-    chip.textContent = label[kind];
+    chip.textContent = label2[kind];
   };
-  const draftKey = (form) => `design-lab.brief-draft:${id}:${form}`;
+  const draftKey = (form) => `design-lab.brief-draft:${id2}:${form}`;
   const DRAFT_TTL_MS = 24 * 60 * 60 * 1e3;
   const DRAFT_MAX_CHARS = 2e3;
   const readDraft = (form) => {
@@ -12346,7 +15379,7 @@ function renderBriefEditor(id, layer, target) {
   };
   const refresh2 = async () => {
     const live = document.getElementById("route-view");
-    await renderProjectDetail(id, live || target);
+    await renderProjectDetail(id2, live || target);
   };
   const liveStatus = () => document.getElementById("pd-brief-status") || status;
   const clearInvalid = (...fields) => {
@@ -12362,10 +15395,10 @@ function renderBriefEditor(id, layer, target) {
       focus.focus();
     }
   };
-  const ok = (message) => {
+  const ok = (message2) => {
     const node = liveStatus();
     node.className = "view-hint";
-    node.textContent = message;
+    node.textContent = message2;
   };
   const versions = /* @__PURE__ */ new Map();
   for (const row of layer.briefs) versions.set(row.brief_id, row.version);
@@ -12402,11 +15435,11 @@ function renderBriefEditor(id, layer, target) {
         return;
       }
       const constraints = create.constraints.value.trim() || null;
-      const identity = JSON.stringify({ id, title, goals, constraints });
+      const identity = JSON.stringify({ id: id2, title, goals, constraints });
       if (submittedCreate.identity !== identity) submittedCreate = { identity, key: uuid() };
       createBtn.disabled = true;
       try {
-        await api(`/projects/${id}/briefs`, {
+        await api(`/projects/${id2}/briefs`, {
           title,
           goals,
           constraints,
@@ -12434,7 +15467,7 @@ function renderBriefEditor(id, layer, target) {
   let revTarget = null;
   const lineageBox = el("ul", { class: "list", id: "pd-brief-lineage" });
   const loadLineage = async (briefId) => {
-    const data = await apiOrEmpty(`/projects/${id}/briefs/${briefId}/lineage`, {
+    const data = await apiOrEmpty(`/projects/${id2}/briefs/${briefId}/lineage`, {
       lineage: { brief_id: briefId, root_id: briefId, requested_id: briefId, live_id: null, versions: [] }
     });
     const rows = data.lineage.versions;
@@ -12513,7 +15546,7 @@ function renderBriefEditor(id, layer, target) {
       const constraints = rev.constraints.value.trim() || null;
       revBtn.disabled = true;
       try {
-        const data = await api(`/projects/${id}/briefs/${source.brief_id}/revisions`, {
+        const data = await api(`/projects/${id2}/briefs/${source.brief_id}/revisions`, {
           title,
           goals,
           constraints,
@@ -12603,7 +15636,7 @@ function renderBriefEditor(id, layer, target) {
   );
   return panel;
 }
-function renderReferencePanel(id) {
+function renderReferencePanel(id2) {
   const heading = el("h3", { id: "pd-ref-heading" }, "参考素材");
   const list = el(
     "ul",
@@ -12618,18 +15651,18 @@ function renderReferencePanel(id) {
     "点某一行的「预览」按需读取该资产；清单本身不预加载整图。"
   );
   const status = el("p", { class: "view-hint", id: "pd-ref-status", role: "status" }, "");
-  const showError = (message) => {
+  const showError = (message2) => {
     status.className = "error";
-    status.textContent = message;
+    status.textContent = message2;
   };
-  const showHint = (message) => {
+  const showHint = (message2) => {
     status.className = "view-hint";
-    status.textContent = message;
+    status.textContent = message2;
   };
   const previewAsset = async (assetId) => {
     showHint(`正在读取 ${assetId} …`);
     try {
-      const data = await api(`/projects/${id}/assets/${assetId}/content`);
+      const data = await api(`/projects/${id2}/assets/${assetId}/content`);
       const a = data.asset;
       if (!["image/png", "image/jpeg"].includes(a.media_type)) throw new Error(`UNSUPPORTED_PREVIEW:${a.media_type}`);
       preview2.src = `data:${a.media_type};base64,${data.content_base64}`;
@@ -12645,7 +15678,7 @@ function renderReferencePanel(id) {
   };
   const assetRow = (a) => {
     const rights = a.rights === "NOT_REVIEWED" ? el("span", { class: "tag warn" }, "权利未审查") : el("span", { class: "tag info" }, a.rights);
-    const fixed = projectMaterialHash(id, a.id, a.version_id, a.sha256);
+    const fixed = projectMaterialHash(id2, a.id, a.version_id, a.sha256);
     const headline = `${a.media_type} · ${a.width} × ${a.height} · ${formatByteSize(a.byte_size)}`;
     const provenance = [
       `版本记录 ${a.version_id.slice(0, 12)}…`,
@@ -12669,7 +15702,7 @@ function renderReferencePanel(id) {
   };
   const loadAssets = async () => {
     try {
-      const data = await api(`/projects/${id}/assets`);
+      const data = await api(`/projects/${id2}/assets`);
       const assets = data.assets;
       heading.textContent = `参考素材（${assets.length}）`;
       list.replaceChildren(
@@ -12778,7 +15811,7 @@ function renderReferencePanel(id) {
           let binary = "";
           for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
           await api(
-            `/projects/${id}/assets`,
+            `/projects/${id2}/assets`,
             { content_base64: btoa(binary), idempotency_key: await sha256Hex(bytes) }
           );
           rows.push({ name: file.name, status: "ok", detail: `${Math.round(file.size / 1024)} KiB · 服务端已确认` });
@@ -12829,7 +15862,7 @@ function renderReferencePanel(id) {
     status
   );
 }
-function renderDirectionPanel(id, layer, target) {
+function renderDirectionPanel(id2, layer, target) {
   const status = el("p", { class: "view-hint", id: "pd-dir-status", role: "status" }, "");
   const showError = (m) => {
     status.className = "error";
@@ -12841,7 +15874,7 @@ function renderDirectionPanel(id, layer, target) {
   };
   const refresh2 = async () => {
     const live = document.getElementById("route-view");
-    await renderProjectDetail(id, live || target);
+    await renderProjectDetail(id2, live || target);
   };
   const briefById = new Map(layer.briefs.map((b) => [b.brief_id, b]));
   const liveBriefs = layer.briefs.filter((b) => b.superseded_by === null);
@@ -12876,7 +15909,7 @@ function renderDirectionPanel(id, layer, target) {
             void (async () => {
               showHint(`正在以人工身份选定「${d.title}」…`);
               try {
-                await api(`/projects/${id}/directions/${d.direction_id}/choose`, {
+                await api(`/projects/${id2}/directions/${d.direction_id}/choose`, {
                   actor: "workbench-user",
                   actor_kind: "human",
                   idempotency_key: uuid()
@@ -12918,7 +15951,7 @@ function renderDirectionPanel(id, layer, target) {
       createBtn.disabled = true;
       showHint("正在提交方向候选…");
       try {
-        await api(`/projects/${id}/directions`, {
+        await api(`/projects/${id2}/directions`, {
           brief_id: briefId,
           title: t,
           style_notes: null,
@@ -12962,7 +15995,7 @@ function renderDirectionPanel(id, layer, target) {
     status
   );
 }
-function renderDesignSystemPanel(id, layer, systems, target) {
+function renderDesignSystemPanel(id2, layer, systems, target) {
   const status = el("p", { class: "view-hint", id: "pd-ds-status", role: "status" }, "");
   const showError = (m) => {
     status.className = "error";
@@ -12974,7 +16007,7 @@ function renderDesignSystemPanel(id, layer, systems, target) {
   };
   const refresh2 = async () => {
     const live = document.getElementById("route-view");
-    await renderProjectDetail(id, live || target);
+    await renderProjectDetail(id2, live || target);
   };
   const chosen = layer.chosen_direction;
   const active = layer.active_binding;
@@ -13000,7 +16033,7 @@ function renderDesignSystemPanel(id, layer, systems, target) {
       bindBtn.disabled = true;
       showHint(`正在绑定 ${name} …`);
       try {
-        await api(`/projects/${id}/directions/${chosen.direction_id}/bind`, {
+        await api(`/projects/${id2}/directions/${chosen.direction_id}/bind`, {
           design_system_name: name,
           idempotency_key: uuid()
         });
@@ -13072,20 +16105,20 @@ function serviceErrorDetail(error) {
 function tokenBaseline(documents, name) {
   return documents.find((row) => row.design_system_name === name) ?? null;
 }
-function renderTokenDocumentPanel(id, tokens, systems, target) {
+function renderTokenDocumentPanel(id2, tokens, systems, target) {
   const documents = tokens.token_documents;
   const status = el("p", { class: "view-hint", id: "pd-token-status", role: "status" }, "");
-  const showError = (message) => {
+  const showError = (message2) => {
     status.className = "error";
-    status.textContent = message;
+    status.textContent = message2;
   };
-  const showHint = (message) => {
+  const showHint = (message2) => {
     status.className = "view-hint";
-    status.textContent = message;
+    status.textContent = message2;
   };
   const refresh2 = async () => {
     const live = document.getElementById("route-view");
-    await renderProjectDetail(id, live || target);
+    await renderProjectDetail(id2, live || target);
   };
   const select = el(
     "select",
@@ -13137,7 +16170,7 @@ function renderTokenDocumentPanel(id, tokens, systems, target) {
       showHint(`正在提交 ${name} 的 Token 文档（基于 v${expectedVersion}）…`);
       try {
         const result = await api(
-          `/projects/${id}/design-system-tokens/${name}`,
+          `/projects/${id2}/design-system-tokens/${name}`,
           {
             document: parsed,
             expected_version: expectedVersion,
@@ -13202,7 +16235,7 @@ function renderTokenDocumentPanel(id, tokens, systems, target) {
     )
   );
 }
-function renderDeliveryPanel(id, data) {
+function renderDeliveryPanel(id2, data) {
   const bundles = data.bundles;
   const heading = el("h3", { id: "pd-deliveries-heading" }, `交付包（${bundles.length}）`);
   const status = el("p", { class: "view-hint", id: "pd-deliveries-status", role: "status" }, "");
@@ -13222,19 +16255,19 @@ function renderDeliveryPanel(id, data) {
   );
   const download = async (bundle) => {
     const access = token;
-    const route = `/projects/${id}/bundles/${bundle.id}/versions/${bundle.version_id}/content`;
+    const route2 = `/projects/${id2}/bundles/${bundle.id}/versions/${bundle.version_id}/content`;
     status.textContent = `正在核对 ${bundle.id} 的交付包…`;
-    const response = await fetch("/api" + route, { headers: { Authorization: "Bearer " + access }, cache: "no-store" });
+    const response = await fetch("/api" + route2, { headers: { Authorization: "Bearer " + access }, cache: "no-store" });
     if (!response.ok) {
       status.textContent = `交付包读取失败：HTTP ${response.status}。`;
       return;
     }
     const bytes = await response.arrayBuffer();
-    const digest = Array.from(
+    const digest2 = Array.from(
       new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
       (b) => b.toString(16).padStart(2, "0")
     ).join("");
-    if (digest !== bundle.sha256.replace(/^sha256:/, "") || bytes.byteLength !== bundle.byte_size) {
+    if (digest2 !== bundle.sha256.replace(/^sha256:/, "") || bytes.byteLength !== bundle.byte_size) {
       status.textContent = "交付包与记录 hash 不一致，未采纳（fail-closed）。";
       return;
     }
@@ -13395,18 +16428,18 @@ async function renderProjectMaterial(target, hash) {
     marker.replaceChildren("固定参考素材不可用或字节核对未通过。没有回退到其他版本，也未改动项目资料。");
   }
 }
-async function renderProjectDetail(id, target) {
+async function renderProjectDetail(id2, target) {
   target.replaceChildren(el("p", { class: "view-loading" }, "正在读回该项目…"));
-  rememberProject(id);
+  rememberProject(id2);
   const listing = await apiOrEmpty("/projects", OFFLINE.projects);
-  const named = listing.projects.find((p) => p.id === id);
+  const named = listing.projects.find((p) => p.id === id2);
   const [tasks2, layerResp, systemsResp, bundlesResp, tokensResp] = await Promise.all([
-    apiOrEmpty(`/projects/${id}/tasks`, OFFLINE.tasks),
-    apiOrEmpty(`/projects/${id}/design-layer`, OFFLINE.designLayer),
+    apiOrEmpty(`/projects/${id2}/tasks`, OFFLINE.tasks),
+    apiOrEmpty(`/projects/${id2}/design-layer`, OFFLINE.designLayer),
     apiOrEmpty("/design-systems", OFFLINE.designSystems),
-    apiOrEmpty(`/projects/${id}/bundles`, OFFLINE.bundles),
+    apiOrEmpty(`/projects/${id2}/bundles`, OFFLINE.bundles),
     apiOrEmpty(
-      `/projects/${id}/design-system-tokens`,
+      `/projects/${id2}/design-system-tokens`,
       OFFLINE.tokenDocuments
     )
   ]);
@@ -13419,8 +16452,8 @@ async function renderProjectDetail(id, target) {
     el(
       "div",
       {},
-      el("h2", {}, named ? named.name : id),
-      el("p", {}, `项目详情 · ${id}。tasks 与 design-layer 为只读回读；下方简报区是真实写入，保存后从服务端读回。`)
+      el("h2", {}, named ? named.name : id2),
+      el("p", {}, `项目详情 · ${id2}。tasks 与 design-layer 为只读回读；下方简报区是真实写入，保存后从服务端读回。`)
     ),
     el(
       "div",
@@ -13433,7 +16466,7 @@ async function renderProjectDetail(id, target) {
         }
       }, "返回项目列表"),
       ...named ? [el("a", {
-        href: "#/handoffs?" + new URLSearchParams({ designProject: id }),
+        href: "#/handoffs?" + new URLSearchParams({ designProject: id2 }),
         class: "primary-btn"
       }, "打开本项目的任务交接")] : []
     )
@@ -13476,7 +16509,7 @@ async function renderProjectDetail(id, target) {
     )
   );
   const stageNav = buildStageNav();
-  const inspector = buildInspectorPanel(id, layer);
+  const inspector = buildInspectorPanel(id2, layer);
   target.replaceChildren(
     pageHead,
     kpis,
@@ -13491,14 +16524,14 @@ async function renderProjectDetail(id, target) {
         el(
           "div",
           { class: "spaced-top" },
-          renderDeliveryPanel(id, bundlesResp),
+          renderDeliveryPanel(id2, bundlesResp),
           renderVersionsPanel(bundlesResp)
         ),
-        el("div", { class: "spaced-top" }, renderBriefEditor(id, layer, target)),
-        el("div", { class: "spaced-top" }, renderDirectionPanel(id, layer, target)),
-        el("div", { class: "spaced-top" }, renderDesignSystemPanel(id, layer, systemsResp, target)),
-        el("div", { class: "spaced-top" }, renderTokenDocumentPanel(id, tokensResp, systemsResp, target)),
-        el("div", { class: "spaced-top" }, renderReferencePanel(id))
+        el("div", { class: "spaced-top" }, renderBriefEditor(id2, layer, target)),
+        el("div", { class: "spaced-top" }, renderDirectionPanel(id2, layer, target)),
+        el("div", { class: "spaced-top" }, renderDesignSystemPanel(id2, layer, systemsResp, target)),
+        el("div", { class: "spaced-top" }, renderTokenDocumentPanel(id2, tokensResp, systemsResp, target)),
+        el("div", { class: "spaced-top" }, renderReferencePanel(id2))
       ),
       inspector
     ),
@@ -13506,10 +16539,45 @@ async function renderProjectDetail(id, target) {
     ...shapeNoticeRows(bundlesResp, layerResp, listing, systemsResp, tasks2, tokensResp)
   );
 }
+function renderUnknownRoute(target) {
+  const heading = el("h2", { tabindex: "-1" }, "找不到此页");
+  target.replaceChildren(el(
+    "section",
+    { class: "route-recovery panel", "aria-labelledby": "missing-route-title" },
+    el("small", { class: "eyebrow" }, "AIWORK / 地址不可用"),
+    heading,
+    el("p", {}, "这个地址可能不完整，或入口已迁移。此页保留原地址，没有切换项目、任务或成果版本。"),
+    el(
+      "div",
+      { class: "actions" },
+      el("a", { class: "primary-btn", href: "#/dashboard" }, "返回工作台"),
+      el("a", { class: "ghost-btn", href: "#/projects" }, "打开项目"),
+      el("a", { class: "ghost-btn", href: "#/handoffs" }, "打开任务交接")
+    )
+  ));
+  heading.id = "missing-route-title";
+  return heading;
+}
+function resolveAppView(hash) {
+  if (isProjectMaterialPath(hash)) return "project-material";
+  if (projectDetailId(hash)) return "project-detail";
+  if (capabilityDetailId(hash)) return "capability-detail";
+  if (domainDetailId(hash)) return "domain-detail";
+  const path = hashPath(hash);
+  if (path === "#/compatibility") return "workbench";
+  if (path === "#/result-canvas") return "result-canvas";
+  return ROUTE_VIEWS.find((route2) => route2.hash === path)?.view ?? "unknown-route";
+}
 async function renderRoute(view, target) {
   cancelPendingReads();
   target.replaceChildren();
   switch (view) {
+    case "unknown-route":
+      renderUnknownRoute(target);
+      return;
+    case "result-canvas":
+      await renderResultCanvas(target, window.location.hash);
+      return;
     case "handoffs":
       await renderHandoffs(target);
       return;
@@ -13620,12 +16688,12 @@ async function renderRoute(view, target) {
       await renderProjectMaterial(target, window.location.hash);
       return;
     case "project-detail": {
-      const id = projectDetailId(window.location.hash);
-      if (!id) {
+      const id2 = projectDetailId(window.location.hash);
+      if (!id2) {
         await renderProjects(target);
         return;
       }
-      await renderProjectDetail(id, target);
+      await renderProjectDetail(id2, target);
       return;
     }
     default: {
@@ -13663,14 +16731,14 @@ function mountAppShell() {
       el("i", { class: "app-nav-mark", "aria-hidden": "true" }),
       "DESIGN-LAB"
     ),
-    ...navGroupChunks(ROUTE_VIEWS, (route) => el("button", {
+    ...navGroupChunks(ROUTE_VIEWS, (route2) => el("button", {
       type: "button",
       class: "app-nav-item",
-      dataset: { route: route.view },
+      dataset: { route: route2.view },
       onclick: () => {
-        window.location.hash = route.hash === "" ? "" : route.hash;
+        window.location.hash = route2.hash === "" ? "" : route2.hash;
       }
-    }, route.label)),
+    }, route2.label)),
     el("span", { class: "app-nav-meta", id: "shell-connection" }, "未连接")
   );
   const navDaily = NAV_DAILY_VIEWS;
@@ -13714,16 +16782,7 @@ function mountAppShell() {
       else item.removeAttribute("aria-current");
     }
   };
-  const current = () => {
-    if (isProjectMaterialPath(window.location.hash)) return "project-material";
-    if (projectDetailId(window.location.hash)) return "project-detail";
-    if (capabilityDetailId(window.location.hash)) return "capability-detail";
-    if (domainDetailId(window.location.hash)) return "domain-detail";
-    if (hashPath(window.location.hash) === "#/compatibility") return "workbench";
-    const match = ROUTE_VIEWS.find((route) => route.hash === hashPath(window.location.hash));
-    if (!match && devMode()) return "dashboard";
-    return match ? match.view : "workbench";
-  };
+  const current = () => resolveAppView(window.location.hash);
   if (typeof document.querySelector === "function") {
     const skipLink = document.querySelector("a.skip-link");
     skipLink?.addEventListener("click", (event) => {
@@ -13744,12 +16803,25 @@ function mountAppShell() {
     if (showWorkbench) {
       workspace.hidden = !connected;
       active("workbench");
+      if (routeView.firstChild) {
+        cancelPendingReads();
+        routeView.replaceChildren();
+        routeView.removeAttribute("aria-busy");
+      }
       return;
     }
     login.hidden = true;
     workspace.hidden = true;
     active(DETAIL_NAV_OWNER[view] ?? view);
     const target = byId("route-view");
+    if (view === "unknown-route") {
+      cancelPendingReads();
+      const heading = renderUnknownRoute(target);
+      target.removeAttribute("aria-busy");
+      announceRoute(viewLabel(view));
+      heading.focus();
+      return;
+    }
     if (!token && !devMode()) {
       target.replaceChildren(
         el("h2", {}, viewLabel(view)),
@@ -13786,8 +16858,8 @@ function mountAppShell() {
   };
   const routeAnnouncer = el("p", { class: "sr-status", role: "status" });
   document.body.append(routeAnnouncer);
-  const announceRoute = (label) => {
-    routeAnnouncer.textContent = `${label} 已载入`;
+  const announceRoute = (label2) => {
+    routeAnnouncer.textContent = `${label2} 已载入`;
   };
   const connection = byId("connection");
   const syncMeta = () => {
@@ -13801,11 +16873,11 @@ function mountAppShell() {
 }
 function mountB10Shell(routeView, syncLegacyNavCue) {
   if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
-  const B10_NAV = ROUTE_VIEWS.filter((route) => route.view !== "workbench").map((route) => ({
-    route: route.view,
-    label: route.label,
-    hash: route.hash,
-    entry: route.entry
+  const B10_NAV = ROUTE_VIEWS.filter((route2) => route2.view !== "workbench").map((route2) => ({
+    route: route2.view,
+    label: route2.label,
+    hash: route2.hash,
+    entry: route2.entry
   }));
   const navList = el(
     "nav",
@@ -13924,10 +16996,105 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && sidebar.classList.contains("open")) setNavOpen(false);
   });
+  const v3Area = (view) => ["current-work", "executions", "automation-connectors", "evidence", "collaboration"].includes(view) ? "governance" : [
+    "knowledge",
+    "prompt-intelligence",
+    "research",
+    "brand-systems",
+    "capabilities",
+    "capability-detail",
+    "creative-tools",
+    "design-domains",
+    "domain-detail",
+    "model-selection",
+    "target-profiles",
+    "settings",
+    "ui-states",
+    "ui-components"
+  ].includes(view) ? "resources" : "creative";
+  const v3Tabs = [
+    { id: "creative", label: "创意制作", href: "#/dashboard" },
+    { id: "governance", label: "Agent 治理", href: "#/current-work" },
+    { id: "resources", label: "资源库", href: "#/knowledge" }
+  ].map(({ id: id2, label: label2, href }) => el("a", { href, dataset: { v3Area: id2 } }, label2));
+  const v3RailLinks = {
+    creative: [
+      ["dashboard", "▦", "概览", "#/dashboard"],
+      ["projects", "▤", "项目", "#/projects"],
+      ["intake", "◇", "灵感", "#/intake"],
+      ["handoffs", "↗", "交接", "#/handoffs"],
+      ["result-canvas", "▣", "成果", "#/result-canvas"],
+      ["records", "≡", "历史", "#/records"]
+    ],
+    governance: [
+      ["current-work", "▦", "队列", "#/current-work"],
+      ["executions", "≡", "执行", "#/executions"],
+      ["evidence", "▤", "证据", "#/evidence"],
+      ["automation-connectors", "◇", "连接", "#/automation"]
+    ],
+    resources: [
+      ["knowledge", "▤", "知识", "#/knowledge"],
+      ["prompt-intelligence", "◇", "提示词", "#/prompts"],
+      ["brand-systems", "▣", "品牌", "#/brand-systems"],
+      ["creative-tools", "⌘", "工具", "#/tools"],
+      ["capabilities", "▦", "能力", "#/capabilities"]
+    ],
+    common: [["settings", "⚙", "设置", "#/settings"]]
+  };
+  const v3Rail = Object.entries(v3RailLinks).flatMap(([area, links]) => links.map(([view, icon, label2, href]) => el(
+    "a",
+    { href, dataset: { v3Route: view, v3RailArea: area } },
+    el("span", { "aria-hidden": "true" }, icon),
+    el("strong", {}, label2)
+  )));
+  const v3Menu = el(
+    "button",
+    {
+      type: "button",
+      class: "v3-index-trigger",
+      "aria-expanded": "false",
+      "aria-controls": "app-sidebar"
+    },
+    el("span", { "aria-hidden": "true" }, "☰"),
+    el("strong", {}, "全功能")
+  );
+  function closeV3Index(restoreFocus = false) {
+    sidebar.classList.remove("v3-index-open");
+    v3Menu.setAttribute("aria-expanded", "false");
+    if (restoreFocus) v3Menu.focus();
+  }
+  v3Menu.onclick = () => {
+    if (sidebar.classList.contains("v3-index-open")) {
+      closeV3Index();
+      return;
+    }
+    sidebar.classList.add("v3-index-open");
+    v3Menu.setAttribute("aria-expanded", "true");
+    sidebar.querySelector(".nav button:not(.is-folded)")?.focus();
+  };
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && sidebar.classList.contains("v3-index-open")) closeV3Index(true);
+  });
+  sidebar.addEventListener("click", (event) => {
+    if (sidebar.classList.contains("v3-index-open") && event.target.closest("button[data-route]")) closeV3Index(true);
+  });
+  const v3Toolbar = el(
+    "div",
+    { class: "v3-toolbar" },
+    el(
+      "a",
+      { class: "v3-brand", href: "#/dashboard", "aria-label": "AIWORK 工作台" },
+      el("span", { "aria-hidden": "true" }, "///"),
+      "AIWORK"
+    ),
+    el("a", { class: "v3-project", href: "#/projects" }, "项目"),
+    el("nav", { class: "v3-primary-nav", "aria-label": "工作区一级导航" }, ...v3Tabs)
+  );
   const topbar = el(
     "header",
     { class: "topbar" },
     navToggle,
+    v3Toolbar,
     el(
       "div",
       { class: "search", id: "openPalette", role: "button", tabindex: "0" },
@@ -13960,6 +17127,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
     { class: "app", id: "b10-app" },
     el("div", { class: "ambient" }),
     el("div", { class: "grid-bg" }),
+    el("nav", { class: "v3-rail", "aria-label": "工作区快捷入口" }, ...v3Rail, v3Menu),
     sidebar,
     el(
       "main",
@@ -13981,13 +17149,26 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
   const sync = (view) => {
     const routed = view !== "workbench";
     app.hidden = !routed;
+    app.dataset.v3View = view;
+    const selectedArea = v3Area(view);
+    app.dataset.v3Area = selectedArea;
+    for (const tab of v3Tabs) {
+      if (tab.getAttribute("data-v3-area") === selectedArea) tab.setAttribute("aria-current", "location");
+      else tab.removeAttribute("aria-current");
+    }
+    for (const item of v3Rail) {
+      item.hidden = item.dataset.v3RailArea !== "common" && item.dataset.v3RailArea !== selectedArea;
+      const activeView = view === "result-canvas" ? view : DETAIL_NAV_OWNER[view] ?? view;
+      if (item.getAttribute("data-v3-route") === activeView) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
     offlineNotice.hidden = Boolean(token) || !devMode();
     if (legacyNav) legacyNav.toggleAttribute("hidden", routed);
     for (const node of legacyChrome) node.toggleAttribute("hidden", routed);
     if (!routed) syncLegacyNavCue();
     byId("personal-connection").textContent = connected ? "本机服务已连接" : "本机服务未连接";
     for (const item of Array.from(sidebar.querySelectorAll(".nav button"))) {
-      const highlight = view === "project-detail" ? "projects" : view;
+      const highlight = DETAIL_NAV_OWNER[view] ?? view;
       const selected = item.dataset.route === highlight;
       item.classList.toggle("active", selected);
       if (selected) {
@@ -14341,10 +17522,16 @@ const PALETTES = [
     label: "AIWORK V2",
     schemes: ["light"],
     missingScheme: "V2 使用深色侧栏与浅色工作区；旧黑白主题仍保留。"
+  },
+  {
+    id: "aiwork-v3",
+    label: "AIWORK V3",
+    schemes: ["dark"],
+    missingScheme: "V3 采用深色专业工作台；需要浅色可切换既有黑白或 V2 色板。"
   }
 ];
-function paletteSpec(id) {
-  return PALETTES.find((p) => p.id === id) ?? PALETTES[0];
+function paletteSpec(id2) {
+  return PALETTES.find((p) => p.id === id2) ?? PALETTES[0];
 }
 function urlParam(name) {
   try {
@@ -14365,7 +17552,7 @@ function readThemeChoice() {
     scheme: document.documentElement.getAttribute("data-scheme")
   } : { palette: null, scheme: null };
   const knownPalette = (value) => PALETTES.some((entry) => entry.id === value) ? value : null;
-  const fallback = typeof document !== "undefined" && document.body?.dataset?.localSession === "auto" ? "aiwork-v2" : PALETTES[0].id;
+  const fallback = typeof document !== "undefined" && document.body?.dataset?.localSession === "auto" ? "aiwork-v3" : PALETTES[0].id;
   const palette = knownPalette(applied.palette) ?? knownPalette(urlParam("palette")) ?? fallback;
   const spec = paletteSpec(palette);
   const fromUrlScheme = urlParam("scheme");
@@ -14390,21 +17577,21 @@ function writeUrlParam(name, value) {
   }
   window.location.href = target;
 }
-function applyTheme(choice = readThemeChoice()) {
+function applyTheme(choice2 = readThemeChoice()) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   if (!root || typeof root.setAttribute !== "function") return;
-  root.setAttribute("data-palette", choice.palette);
-  if (choice.scheme === "dark") root.removeAttribute("data-scheme");
-  else root.setAttribute("data-scheme", choice.scheme);
+  root.setAttribute("data-palette", choice2.palette);
+  if (choice2.scheme === "dark") root.removeAttribute("data-scheme");
+  else root.setAttribute("data-scheme", choice2.scheme);
 }
 function cyclePalette(current) {
   const index = PALETTES.findIndex((p) => p.id === current);
   return PALETTES[(index + 1) % PALETTES.length].id;
 }
 function themeControlNodes() {
-  const choice = readThemeChoice();
-  const spec = paletteSpec(choice.palette);
+  const choice2 = readThemeChoice();
+  const spec = paletteSpec(choice2.palette);
   const nodes = [
     el("button", {
       type: "button",
@@ -14440,7 +17627,7 @@ function themeControlNodes() {
         writeUrlParam("scheme", next.scheme);
         refreshThemeControls();
       }
-    }, choice.scheme === "light" ? "浅色" : "深色"));
+    }, choice2.scheme === "light" ? "浅色" : "深色"));
   }
   nodes.push(el(
     "span",
@@ -14667,13 +17854,13 @@ function renderUiComponents(target) {
     { class: "uif-spec-note", role: "status", "aria-live": "polite" },
     "样张回显：还没有点击。"
   );
-  const sample = (label, cls) => el("button", {
+  const sample = (label2, cls) => el("button", {
     type: "button",
     class: cls,
     onclick: () => {
-      echo.textContent = `样张回显：已点击「${label}」，只在页面内回显，不触发产品动作。`;
+      echo.textContent = `样张回显：已点击「${label2}」，只在页面内回显，不触发产品动作。`;
     }
-  }, label);
+  }, label2);
   target.replaceChildren(
     el("h2", {}, viewLabel("ui-components")),
     el(
@@ -14768,6 +17955,7 @@ function mountThemeControls() {
   if (sidebar) sidebar.append(buildThemeControls());
   if (flatNav) flatNav.append(buildThemeControls());
   applyTheme();
+  restoreAppearance();
 }
 function navGroupChunks(items, make, makeHead) {
   const out = [];
@@ -15161,7 +18349,7 @@ const TRIAGE_LABEL = {
 };
 function taskRecordRow(projectId, task) {
   const triage = taskTriage(task.attempt.state);
-  const events = el(
+  const events2 = el(
     "div",
     { class: "record-events", id: `record-events-${task.job_id}` },
     el("p", { class: "view-hint" }, "最近确认点未读回：展开后才向 …/tasks/{job}/events 取，列表本身不替每条任务发请求。")
@@ -15170,12 +18358,12 @@ function taskRecordRow(projectId, task) {
     "details",
     { class: "record-detail" },
     el("summary", {}, "最近确认点与尝试"),
-    events
+    events2
   );
   detail.ontoggle = () => {
     if (!detail.open || detail.dataset.loading === "1") return;
     detail.dataset.loading = "1";
-    void loadTaskEvents(projectId, task.job_id, events);
+    void loadTaskEvents(projectId, task.job_id, events2);
   };
   return el(
     "li",
@@ -15271,9 +18459,10 @@ async function renderRecords(target) {
     viewLabel("records"),
     async (projectId) => recordsBody(projectId),
     el(
-      "p",
-      { class: "view-hint" },
-      "这里列出服务里真实存在的作业：状态词、尝试次数与取消标记都来自读回，不是界面推断。没有任务的项目会如实显示空列表，不会画出示例记录。"
+      "div",
+      {},
+      relatedViews("制作记录相关入口", [["#/executions", "执行历史与费用依据"], ["#/evidence", "打开项目证据"], ["#/handoffs?workCreate=1", "新建维护任务"]]),
+      el("p", { class: "view-hint" }, "选择项目后，展开单条任务查看最近事件。取消请求不等于宿主已经确认。")
     )
   );
 }
@@ -15363,7 +18552,7 @@ function knowledgeStateTag(className, word, fallback) {
   return word ? el("span", { class: className, lang: "en" }, word) : el("span", { class: className }, fallback);
 }
 function exportPanelRows(data) {
-  const projection = (label, version, extra) => el("small", {}, `${label}：`, version ? el("span", { class: "value-mono" }, en(version)) : el("span", { class: "tag neutral" }, "未读回"), ` ${extra}`);
+  const projection = (label2, version, extra) => el("small", {}, `${label2}：`, version ? el("span", { class: "value-mono" }, en(version)) : el("span", { class: "tag neutral" }, "未读回"), ` ${extra}`);
   const provenance = data.provenance ?? {};
   return [
     el(
@@ -15607,14 +18796,14 @@ function knowledgeCreateForm(projectId, data, tasks2, reload, outcome) {
   submit.onclick = () => {
     void (async () => {
       const domains = appliesTo.value.split(/[,\n\s]+/).map((part) => part.trim()).filter(Boolean);
-      const text = statement.value.trim();
+      const text2 = statement.value.trim();
       const name = title.value.trim();
-      const provenanceError = (label, mode, field2) => !mode.value ? `未声明 ${label} 的来源：选「我来填写」或「不使用」，页面不替你选` : mode.value === "unused" && field2.value.trim() ? `${label} 冲突：已选择「不使用」，但填写框里还有内容——清空它或改选「我来填写」，页面不会替你丢掉已经打进去的东西` : mode.value === "fill" && !field2.value.trim() ? `${label} 为空：选了「我来填写」就得真的填；这次确实没有编号请改选「不使用」` : "";
+      const provenanceError = (label2, mode, field2) => !mode.value ? `未声明 ${label2} 的来源：选「我来填写」或「不使用」，页面不替你选` : mode.value === "unused" && field2.value.trim() ? `${label2} 冲突：已选择「不使用」，但填写框里还有内容——清空它或改选「我来填写」，页面不会替你丢掉已经打进去的东西` : mode.value === "fill" && !field2.value.trim() ? `${label2} 为空：选了「我来填写」就得真的填；这次确实没有编号请改选「不使用」` : "";
       const jobError = provenanceError("job_id", jobMode, job);
       const operationError = provenanceError("operation_id", operationMode, operation);
       const jobId = jobMode.value === "unused" ? "UNUSED" : job.value.trim();
       const operationId = operationMode.value === "unused" ? "UNUSED" : operation.value.trim();
-      const refusal = !name ? "标题为空" : !text ? "正文为空" : !domains.length ? "没有任何适用设计域" : !license.value.trim() ? "license_id 为空：权利门不允许一个空许可证" : !rights.value ? "未选择权利门状态" : !clientAsset.value ? "未声明是否包含客户素材（页面不默认 false）" : !thirdParty.value ? "未声明是否包含第三方素材（页面不默认 false）" : !/^[0-9a-f]{40,64}$/.test(sha.value.trim()) ? "来源修订不是 40-64 位小写十六进制" : jobError ? jobError : operationError ? operationError : !/^sha256:[0-9a-f]{64}$/.test(evidence.value.trim()) ? "evidence_sha256 必须是 sha256:<64 位小写十六进制>" : clientAsset.value === "true" && !redaction.value.trim() ? "声明包含客户素材时必须填写脱敏说明" : "";
+      const refusal = !name ? "标题为空" : !text2 ? "正文为空" : !domains.length ? "没有任何适用设计域" : !license.value.trim() ? "license_id 为空：权利门不允许一个空许可证" : !rights.value ? "未选择权利门状态" : !clientAsset.value ? "未声明是否包含客户素材（页面不默认 false）" : !thirdParty.value ? "未声明是否包含第三方素材（页面不默认 false）" : !/^[0-9a-f]{40,64}$/.test(sha.value.trim()) ? "来源修订不是 40-64 位小写十六进制" : jobError ? jobError : operationError ? operationError : !/^sha256:[0-9a-f]{64}$/.test(evidence.value.trim()) ? "evidence_sha256 必须是 sha256:<64 位小写十六进制>" : clientAsset.value === "true" && !redaction.value.trim() ? "声明包含客户素材时必须填写脱敏说明" : "";
       if (refusal) {
         outcome.textContent = `未提交：${refusal}。服务端未写入任何候选。`;
         return;
@@ -15634,7 +18823,7 @@ function knowledgeCreateForm(projectId, data, tasks2, reload, outcome) {
           contains_third_party_asset: thirdParty.value === "true",
           redaction_note: redaction.value.trim() || null
         },
-        payload: { title: name, statement: text, applies_to: domains },
+        payload: { title: name, statement: text2, applies_to: domains },
         // 合同要求 body 的顶层键集合完全一致；null 让服务用自己的时钟，
         // 而不是让浏览器时间冒充服务时间。
         created_at: null,
@@ -15721,9 +18910,9 @@ function knowledgeReviewForm(projectId, data, reload, outcome) {
   );
   submit.onclick = () => {
     void (async () => {
-      const id = target.value;
+      const id2 = target.value;
       const who = reviewer.value.trim();
-      if (!id) {
+      if (!id2) {
         outcome.textContent = "未提交：没有可裁决的候选。";
         return;
       }
@@ -15746,7 +18935,7 @@ function knowledgeReviewForm(projectId, data, reload, outcome) {
       submit.disabled = true;
       outcome.textContent = "提交中…";
       try {
-        await api(`/projects/${projectId}/knowledge-candidates/${id}/review`, body);
+        await api(`/projects/${projectId}/knowledge-candidates/${id2}/review`, body);
         await reload();
         outcome.textContent = decision.value === "APPROVE" ? "已记录批准。export_ready 若为真仍只表示本地合同允许导出：本服务没有 ArcheAxis 传输，这条候选没有被发送。" : "已记录驳回。被驳回的候选不会出现在导出投影里。";
       } catch (error) {
@@ -16107,8 +19296,8 @@ function composeTargetPlan(asset, host) {
   };
 }
 async function sha256Hex(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const digest2 = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest2)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 async function contentKey(parts) {
   return sha256Hex(new TextEncoder().encode(parts.join("\0")));
@@ -16566,9 +19755,9 @@ const PROMPT_TARGETS = ["image-generation", "video-generation", "3d"];
 const REVERSAL_ASSET_ID = /^img-[0-9a-f]{64}$/;
 function promptSourceProvenance(source) {
   if (source.kind === "stored") {
-    const id = source.brief_id ?? source.direction_id ?? "身份未记录";
+    const id2 = source.brief_id ?? source.direction_id ?? "身份未记录";
     const version = source.version === void 0 ? "版本未记录" : `v${source.version}`;
-    return `存过字段原文 · ${id} · ${version} · spec ${source.spec_sha256 ?? "未记录"}`;
+    return `存过字段原文 · ${id2} · ${version} · spec ${source.spec_sha256 ?? "未记录"}`;
   }
   if (source.kind === "framing") {
     return `本页框架句 · 规则：${source.rule ?? "未记录规则"}`;
@@ -16585,7 +19774,7 @@ function promptErrorDetail(error) {
   }
   return "（本次回复没有携带 detail）";
 }
-function promptRefusal(error, route) {
+function promptRefusal(error, route2) {
   const envelope = error.serviceEnvelope;
   const code = typeof envelope?.["error"] === "string" ? envelope["error"] : "";
   if (!envelope) {
@@ -16593,7 +19782,7 @@ function promptRefusal(error, route) {
       kind: "error",
       title: "没有拿到服务端回复",
       weight: "bad",
-      producer: `${route} 没有返回可读的回复：${errMsg(error)}。没有回复不等于没有生成——这份文档不落库，但请求是否到达过只有服务端知道。`,
+      producer: `${route2} 没有返回可读的回复：${errMsg(error)}。没有回复不等于没有生成——这份文档不落库，但请求是否到达过只有服务端知道。`,
       next: "先确认本机设计服务仍在运行，再重新发起一次生成。装配是确定性的：同样的存过记录与同样的目标得到同一个 composition_id，所以重发同一份内容不会产生第二份文档。"
     });
   }
@@ -16601,7 +19790,7 @@ function promptRefusal(error, route) {
     kind: "conflict",
     title: `未生成：${code || "服务端给出了一个本页没有名字的拒绝"}`,
     weight: "bad",
-    producer: `${route} 返回 ${code || errMsg(error)}；detail：${promptErrorDetail(error)}。本页不替你改字段来"过校验"，也不把这次拒绝显示成已生成。`,
+    producer: `${route2} 返回 ${code || errMsg(error)}；detail：${promptErrorDetail(error)}。本页不替你改字段来"过校验"，也不把这次拒绝显示成已生成。`,
     next: "按 detail 修正后再发起：版本已被取代就改选现行版本，方向不属于这份简报就换回它自己的方向，目标不在接受集合里就按括号里列出的族重选，观测为空就先补观测。"
   });
 }
@@ -16828,9 +20017,9 @@ function promptResultsBody(projectId, data, reload, flags) {
   }, "记录人工签署");
   submit.onclick = () => {
     void (async () => {
-      const id = target.value;
+      const id2 = target.value;
       const who = reviewer.value.trim();
-      if (!id) {
+      if (!id2) {
         status.textContent = "未提交：没有选中任何已存结果。";
         return;
       }
@@ -16848,7 +20037,7 @@ function promptResultsBody(projectId, data, reload, flags) {
       submit.disabled = true;
       status.textContent = "提交中…";
       try {
-        await api(`/projects/${projectId}/prompt-results/${id}/review`, body);
+        await api(`/projects/${projectId}/prompt-results/${id2}/review`, body);
         await reload();
         status.textContent = decision.value === "ACCEPTED" ? "已记录人工接受。接受只说明这个名字认领了这条摘要对应的字节：它没有导出、没有发送，也没有运行任何模型。" : "已记录人工拒绝。这条结果仍在库里——被拒绝本身也是留痕。";
       } catch (error) {
@@ -17197,9 +20386,10 @@ async function renderPromptIntelligence(target) {
     viewLabel("prompt-intelligence"),
     async (projectId) => promptIntelligencePanel(projectId),
     el(
-      "p",
-      { class: "view-hint" },
-      "从简报与方向装配可逐段追溯的正文，或把观测反推成一条已存资产的描述。不运行模型、不调用宿主、不替人验收。"
+      "div",
+      {},
+      relatedViews("提示词工程相关入口", [["#/knowledge?scope=prompt", "浏览可复用提示词及修订"], ["#/brand-systems", "查看品牌登记版本"]]),
+      el("p", { class: "view-hint" }, "从项目简报与方向装配提示词，或根据项目资产记录整理描述。不运行模型。")
     ),
     "本页向本机服务提交生成请求并把产出存为一条结果（只写本机状态库，不外发）；签署同样只写本机，不导出、不发送，也不修改任何已交付版本。"
   );
@@ -17358,7 +20548,7 @@ async function renderModelSelection(target) {
     REGISTERED_NONE: "登记为空",
     UNSTATED: "未说明"
   };
-  const paint = () => {
+  const paint2 = () => {
     const keep = familyFilter.value;
     const rows = catalog.models.filter((row) => !keep || (row.family ?? "") === keep);
     if (!rows.length) {
@@ -17399,8 +20589,8 @@ async function renderModelSelection(target) {
       )
     );
   };
-  familyFilter.onchange = paint;
-  paint();
+  familyFilter.onchange = paint2;
+  paint2();
   const endpointColumns = [
     "提供方",
     "端点引用",
@@ -17698,7 +20888,7 @@ function delegate(root, selector, onTarget, onLeave) {
   let current = null;
   let queued = false;
   let pending = null;
-  const paint = () => {
+  const paint2 = () => {
     queued = false;
     if (!pending) return;
     onTarget(pending[0], pending[1], pending[2]);
@@ -17722,7 +20912,7 @@ function delegate(root, selector, onTarget, onLeave) {
     pending = [host, event, box];
     if (!queued) {
       queued = true;
-      requestAnimationFrame(paint);
+      requestAnimationFrame(paint2);
     }
   }, { passive: true });
   root.addEventListener("pointerleave", () => {

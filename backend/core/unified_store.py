@@ -147,6 +147,10 @@ CREATE TABLE IF NOT EXISTS results (
   FOREIGN KEY(task_id) REFERENCES tasks(task_id),
   FOREIGN KEY(attempt_id) REFERENCES attempts(attempt_id)
 );
+CREATE TABLE IF NOT EXISTS result_video_returns (
+  result_id TEXT PRIMARY KEY NOT NULL REFERENCES results(result_id),
+  bytes BLOB NOT NULL CHECK(typeof(bytes) = 'blob' AND length(bytes) BETWEEN 16 AND 8388608)
+);
 CREATE TABLE IF NOT EXISTS verifications (
   verification_id TEXT PRIMARY KEY,
   result_id    TEXT NOT NULL,
@@ -401,27 +405,35 @@ class UnifiedStore:
                            current_attempt_id: str | None = None) -> dict:
         if lifecycle not in TASK_LIFECYCLE:
             raise StoreError(_unknown("TASK_LIFECYCLE_UNKNOWN", lifecycle, TASK_LIFECYCLE))
-        row = self.conn.execute(
-            "SELECT * FROM tasks WHERE task_id=?",
-            (task_id,)).fetchone()
-        if row is None:
-            raise StoreError("TASK_NOT_FOUND")
-        if expected_revision is not None and expected_revision != row["revision"]:
-            raise StoreError("TASK_REVISION_CONFLICT store revision is " + repr(row["revision"]))
-        if lifecycle == "COMPLETED":
-            support = self.completion_support(task_id)
-            if not support["supported"]:
-                raise StoreError("COMPLETION_UNSUPPORTED " + "; ".join(support["problems"]))
-        new_revision = row["revision"] + 1
-        new_attempt = row["current_attempt_id"]
-        if current_attempt_id is not None:
-            new_attempt = current_attempt_id
-        updated_at = _now()
-        self.conn.execute(
-            "UPDATE tasks SET lifecycle=?, revision=?, current_attempt_id=?, updated_at=? WHERE task_id=?",
-            (lifecycle, new_revision, new_attempt, updated_at, task_id))
-        self.conn.commit()
-        return self.get_task(task_id)
+        with self._tx, self.conn:
+            # Keep the exact attempt and its verdict stable through the transition.
+            self.conn.execute("BEGIN IMMEDIATE")
+            row = self.conn.execute(
+                "SELECT * FROM tasks WHERE task_id=?",
+                (task_id,)).fetchone()
+            if row is None:
+                raise StoreError("TASK_NOT_FOUND")
+            if expected_revision is not None and expected_revision != row["revision"]:
+                raise StoreError("TASK_REVISION_CONFLICT store revision is " + repr(row["revision"]))
+            if current_attempt_id is not None:
+                attempt = self.get_attempt(current_attempt_id)
+                if attempt is None or attempt["task_id"] != task_id:
+                    raise StoreError("TASK_CURRENT_ATTEMPT_MISMATCH")
+            if lifecycle == "COMPLETED":
+                if current_attempt_id is not None and current_attempt_id != row["current_attempt_id"]:
+                    raise StoreError("COMPLETION_ATTEMPT_CHANGE")
+                support = self.completion_support(task_id)
+                if not support["supported"]:
+                    raise StoreError("COMPLETION_UNSUPPORTED " + "; ".join(support["problems"]))
+            new_revision = row["revision"] + 1
+            new_attempt = row["current_attempt_id"]
+            if current_attempt_id is not None:
+                new_attempt = current_attempt_id
+            updated_at = _now()
+            self.conn.execute(
+                "UPDATE tasks SET lifecycle=?, revision=?, current_attempt_id=?, updated_at=? WHERE task_id=?",
+                (lifecycle, new_revision, new_attempt, updated_at, task_id))
+            return self.get_task(task_id)
 
     # -- attempts --------------------------------------------------------------
     def create_attempt(self, task_id: str, *, idempotency_key: str, execution_mode: str,
@@ -549,7 +561,7 @@ class UnifiedStore:
                 digest_vocabulary=digest_vocabulary)
         return self.get_result(result_id)
 
-    def record_handoff_result(self, *, expected_revision: int, **fields) -> tuple[dict, dict]:
+    def record_handoff_result(self, *, expected_revision: int, video_bytes: bytes | None = None, **fields) -> tuple[dict, dict]:
         """Commit the bound result and its attempt transition together, or neither."""
         attempt_id = fields["attempt_id"]
         with self._tx:
@@ -577,6 +589,9 @@ class UnifiedStore:
                         attempt_id=attempt_id, binding_sha256=fields["subject_fingerprint"],
                         artifact_id=ref["id"], sha256=ref["sha256"], require_current=True)
                 result_id = self._insert_result(**fields)
+                if video_bytes is not None:
+                    self.conn.execute("INSERT INTO result_video_returns(result_id, bytes) VALUES(?,?)",
+                                      (result_id, video_bytes))
                 updated = self.conn.execute(
                     "UPDATE attempts SET revision=revision+1, execution_state=?, updated_at=?"
                     " WHERE attempt_id=? AND revision=? AND execution_state=?",
@@ -586,6 +601,10 @@ class UnifiedStore:
                 result = self.get_result(result_id)
                 advanced = self.get_attempt(attempt_id)
             return result, advanced
+
+    def read_result_video_bytes(self, result_id: str) -> bytes | None:
+        row = self.conn.execute("SELECT bytes FROM result_video_returns WHERE result_id=?", (result_id,)).fetchone()
+        return row["bytes"] if row is not None else None
 
     def amend_handoff_native_original(self, *, attempt_id: str, base_result_id: str,
                                      ref: dict, candidate_version: str) -> tuple[dict, dict]:
@@ -601,6 +620,8 @@ class UnifiedStore:
             base = amendment_base(self.conn, attempt_id, base_result_id, attempt["binding_sha256"])
             record = self.get_result(base_result_id)
             binding = record["binding"]
+            if "returnedVideo" in record["raw"]:
+                raise StoreError("VIDEO_RESULT_NATIVE_AMENDMENT_UNSUPPORTED")
             artifact, _ = NativeReturnStore.read_in_transaction(
                 self.conn, project_id=binding.get("project_id"), task_id=base["task_id"],
                 attempt_id=attempt_id, binding_sha256=base["subject_fingerprint"],
@@ -667,26 +688,26 @@ class UnifiedStore:
         return result
 
     def list_results(self, task_id: str | None = None, attempt_id: str | None = None) -> list[dict]:
-        """In write order: ``rowid`` breaks same-second ties deterministically."""
+        """In insertion order; wall-clock timestamps can repeat or move backwards."""
         if task_id is not None and attempt_id is not None:
             ids = self.conn.execute(
-                "SELECT result_id FROM results WHERE task_id=? AND attempt_id=? ORDER BY received_at, rowid",
+                "SELECT result_id FROM results WHERE task_id=? AND attempt_id=? ORDER BY rowid",
                 (task_id, attempt_id))
         elif task_id is not None:
             ids = self.conn.execute(
-                "SELECT result_id FROM results WHERE task_id=? ORDER BY received_at, rowid",
+                "SELECT result_id FROM results WHERE task_id=? ORDER BY rowid",
                 (task_id,))
         elif attempt_id is not None:
             ids = self.conn.execute(
-                "SELECT result_id FROM results WHERE attempt_id=? ORDER BY received_at, rowid",
+                "SELECT result_id FROM results WHERE attempt_id=? ORDER BY rowid",
                 (attempt_id,))
         else:
             ids = self.conn.execute(
-                "SELECT result_id FROM results ORDER BY received_at, rowid")
+                "SELECT result_id FROM results ORDER BY rowid")
         return [self.get_result(row["result_id"]) for row in ids]
 
     # -- verifications --------------------------------------------------------
-    def request_current_result_revision(self, *, result: dict, detail: str) -> dict:
+    def request_current_result_revision(self, *, result: dict, detail: str, video_range: dict | None = None) -> dict:
         """Serialize a return-for-revision with same-round native supplements."""
         with self._tx, self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
@@ -694,14 +715,16 @@ class UnifiedStore:
             newest = self.conn.execute(
                 "SELECT result_id FROM results WHERE attempt_id=? ORDER BY rowid DESC LIMIT 1",
                 (result["attempt_id"],)).fetchone()
-            if (not task or task["lifecycle"] == "COMPLETED"
+            if (not task or task["lifecycle"] in ("COMPLETED", "CANCELLED", "ARCHIVED")
                     or task["current_attempt_id"] != result["attempt_id"]
                     or not newest or newest["result_id"] != result["result_id"]):
                 raise StoreError("REVIEW_SUBJECT_NOT_CURRENT")
             return self.record_verification(
                 result_id=result["result_id"], axis="professional", outcome="PENDING",
                 subject_fingerprint=result["content_sha256"], detail=detail,
-                checks={"revision_requested": True}, data_origin=result["data_origin"])
+                checks={"revision_requested": True, **(
+                    {"video_range": video_range} if video_range is not None else {})},
+                data_origin=result["data_origin"])
 
     def record_verification(self, *, result_id: str, axis: str, outcome: str,
                             subject_fingerprint: str = "", command_ref: str | None = None,
@@ -757,14 +780,12 @@ class UnifiedStore:
     def list_verifications(self, result_id: str) -> list[dict]:
         """In write order. ``rowid`` is the tie-breaker, not the random id.
 
-        Two verdicts inside the same second made ``ORDER BY observed_at,
-        verification_id`` resolve in whatever order the uuid4 hex happened to
-        sort, so "the newest verdict" was a coin flip — a FAIL written right
-        after a PASS could sit *below* it and keep supporting readiness.
+        Use insertion order, not the clock: after a clock correction, a later
+        FAIL must still supersede a previously recorded PASS.
         """
         out = []
         for row in self.conn.execute(
-                "SELECT * FROM verifications WHERE result_id=? ORDER BY observed_at, rowid",
+                "SELECT * FROM verifications WHERE result_id=? ORDER BY rowid",
                 (result_id,)):
             verification = dict(row)
             verification["evidence_refs"] = json.loads(verification["evidence_refs"])
@@ -776,9 +797,8 @@ class UnifiedStore:
     def latest_verdict(self, result_id: str, axis: str) -> dict | None:
         """The newest verdict on this axis — what says what is true *now*.
 
-        Ordered by (observed_at, verification_id) so a tie inside one second still
-        resolves the same way on every read. An earlier PASS does not answer a
-        later FAIL.
+        Ordered by insertion via ``list_verifications``. An earlier PASS does
+        not answer a later FAIL.
         """
         rows = [row for row in self.list_verifications(result_id) if row["axis"] == axis]
         return rows[-1] if rows else None
@@ -842,6 +862,17 @@ class UnifiedStore:
                 and professional.get("approval_ref")):
             problems.append("PROFESSIONAL_ACCEPTANCE_MISSING the task requires a named human verdict; "
                             "an agent reference or a bare string does not satisfy it")
+
+        elif task["professional_required"]:
+            if subject is not None and professional["subject_fingerprint"] != subject["content_sha256"]:
+                problems.append("PROFESSIONAL_ACCEPTANCE_SUBJECT_MISMATCH the local human verdict "
+                                "certifies different result content")
+            if professional.get("current_validity") != "CURRENT":
+                problems.append("PROFESSIONAL_ACCEPTANCE_NOT_CURRENT the local human verdict "
+                                "no longer supports this result")
+            if not professional["evidence_refs"]:
+                problems.append("PROFESSIONAL_ACCEPTANCE_WITHOUT_EVIDENCE the local human verdict "
+                                "has no retained evidence reference")
 
         historical = any(row["axis"] == "technical" and row["outcome"] == "PASS"
                          for result_row in results
