@@ -5,7 +5,7 @@
 `<repo>/.project-local/`，不提交、不外发。
 
 - 实施工作树：`<repo>/.project-local/worktrees/phase1-20261222-mcode`（detached）
-- 基线提交（= 本轮候选的父提交 = 远端 `integration/aiwork-current` 尖端）：`472ae4bc53aed83be85c2d549f24a22490a85fac`
+- 基线提交（= 本轮候选的父提交 = **推送前**的远端 `integration/aiwork-current` 尖端）：`472ae4bc53aed83be85c2d549f24a22490a85fac`
 - 证据目录：`<repo>/.project-local/phase1-20261222-refine/`（本地运行产物，不入 Git）
 - 本轮未提交、未推送、未合并、未发版、未跑远程 CI 的部分，以本文件写入时点的 Git 读数为准
 
@@ -102,7 +102,9 @@
   `.project-local/` 内容外发均不在授权范围。
 - 推送前必须为绿的门禁与本轮读数见 §4 末行；推送使用 `scripts/check_push_gate.py` 同一守卫，
   **不使用 `--no-verify`**；授权记录与收据留在 `.project-local/`，不提交。
-- 推送后的远端读回记在 `docs/CODEX-AUDIT-ENTRY.md` 本轮小节（追加，不改写历史）。
+- 推送后的远端读回与授权边界记在 `docs/CODEX-AUDIT-ENTRY.md` §15.145（追加，不改写历史）。
+  该节记录的是那两次推送当时的事实；此后若该分支继续前进，**当前远端尖端一律用 `git ls-remote` 现读**，
+  不回改已写入的历史读数——写死的 SHA 会在下一秒落后一格。
 
 ## 7. 下一轮从这里接
 

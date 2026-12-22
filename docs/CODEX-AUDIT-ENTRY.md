@@ -5518,6 +5518,9 @@ installed-behavior 16/0/0、environment-health 1/0/0，legacy-regression 行对�
 `refs/heads/main` = `0de0bb1ff5c37373ee3acfcb88b9539edbc5c14c`（**未变动**，本批未快进主线）。
 远端其余分支与标签本批未触碰。
 
+**读数时效。** 本节记录的是这两次推送当时的事实。此后若该分支继续前进，当前远端尖端一律用
+`git ls-remote origin refs/heads/integration/aiwork-current` 现读，不回改本节已写入的历史读数。
+
 **本批未做。** 未快进 `main`、未建 PR、未打标签、未发 Release、未改远端可见性、未触发远程 CI、
 未部署、未把 `.project-local/` 内的数据库/日志/证据/截图外发到任何渠道、未启动真实宿主或外部模型、
 未签真人验收。本轮界面**尚未经 owner 的视觉与功能签字**，签字前不开始新增后端任务。
