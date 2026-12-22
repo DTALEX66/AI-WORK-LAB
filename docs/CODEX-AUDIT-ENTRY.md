@@ -5478,3 +5478,46 @@ installed-behavior 16/0/0、environment-health 1/0/0，legacy-regression 行对�
 主线、归档分支、标签、发布、远程 CI 与 `.project-local/` 内容外发均不在授权范围。
 推送用 `scripts/check_push_gate.py` 同一守卫，**不使用 `--no-verify`**；授权记录与收据留在
 `.project-local/`，不提交。推送后的远端读回记在下一节。
+
+### 15.145 本批上传记录（Phase 1 桌面前端候选 f4ffcab）
+
+**授权。** owner 2026-12-22 会话内原话「做完本轮 全部上传 做好交接」。按 `INTEGRATION_POLICY.md`
+§6 的集成分支版本化推送流程定点放行：只快进 `refs/heads/integration/aiwork-current`；
+主线、归档分支、标签、发布、部署、远程 CI 与 `.project-local/` 内容外发**均不在授权范围**，
+本批一律未做。
+
+**候选与树。**
+
+| 项 | 读数 |
+|---|---|
+| 候选 | `f4ffcaba942cb684dc661001e3fdb5e14fc59903` |
+| 父提交（= 推送前远端尖端） | `472ae4bc53aed83be85c2d549f24a22490a85fac`（单一直接快进） |
+| 树 | `d9fa52c31ca6fbe7b06873a4940a58e7c174904c` |
+| 跟踪文件 / 最大 blob | 1028 / 2,817,148 B（< 100 MB 闸门） |
+| 差异 | 90 文件，+12,318 / −1,092 |
+
+**推送前现读（全部绑定上面这棵树）。**
+
+| 检查 | 读数 |
+|---|---|
+| `scripts/check_project_current.py --check` | PASS，rc=0 |
+| `build_blocker_register` / `build_deferral_register` / `build_task_acceptance_register` / `build_test_census` `--check` | 四个全 rc=0（测试清单 724/724、49 文件、无删测试） |
+| `tests/unified/test_repository_push_gate.py` + `test_v20_inrepo_evidence.py` + `test_v32_population_measurements.py` | 全绿（push gate 34 项、V20 23 项、V32 16 项） |
+| `scripts/check_workbench_bundle_drift.py` | MATCH，rc=0：committed = rebuilt = working tree = `58be04f7…fb6c4`，vite 6.4.6 |
+| `scripts/build_offline_install.py --run-id push-f4ffcab` | rc=0：wheel `ai_work_lab-0.1.0a0+fusion.r1` sha256 `45391eaa…d1c2`，980 个安装文件 |
+| `scripts/verify_isolated_install.py` | rc=0，**overall PASS**：source-audit 3/0/0、installed-behavior 16/0/0、environment-health 1/0/0，failed_required=[]、blocked=[] |
+| `scripts/check_public_hazards.py --check --commit <候选>` | 1028 文件全读、不可读 0、findings 5（全 example-literal）、unadjudicated 0、**blocking 0**，rc=0 |
+
+**守卫与推送方式。** 推送用仓库自带的 `.githooks/pre-push`（`core.hooksPath` 按次指定，
+不改任何持久配置），它调用同一个 `scripts/check_push_gate.py`：
+`{"verdict": "PASS", "candidate": "f4ffcab…", "base": "472ae4b…", "tree": "d9fa52c3…",
+"tracked": 1028, "max_blob_bytes": 2817148}`。**未使用 `--no-verify`**，未删除或绕过 hook，
+未移动或改写任何已推送历史。授权记录与两份收据留在 `.project-local/`，**不提交**。
+
+**推送后远端读回。** `refs/heads/integration/aiwork-current` = `f4ffcaba942cb684dc661001e3fdb5e14fc59903`；
+`refs/heads/main` = `0de0bb1ff5c37373ee3acfcb88b9539edbc5c14c`（**未变动**，本批未快进主线）。
+远端其余分支与标签本批未触碰。
+
+**本批未做。** 未快进 `main`、未建 PR、未打标签、未发 Release、未改远端可见性、未触发远程 CI、
+未部署、未把 `.project-local/` 内的数据库/日志/证据/截图外发到任何渠道、未启动真实宿主或外部模型、
+未签真人验收。本轮界面**尚未经 owner 的视觉与功能签字**，签字前不开始新增后端任务。
