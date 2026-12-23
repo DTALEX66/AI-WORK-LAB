@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { api, errMsg } from './workbench.js';
+import { DEFAULT_CHAT_PANEL_WIDTH, MIN_CHAT_PANEL_WIDTH, MIN_WORKSPACE_PANEL_WIDTH, SPLIT_RESIZE_HANDLE_WIDTH,
+  resolveProjectSplitLayout } from './vendor/open-design/project-split-layout.js';
+import { cancelLargeOriginal, downloadLargeOriginal, NATIVE_LARGE_LIMIT, stageLargeOriginal } from './native-large-original.js';
+import type { LargeOriginal } from './native-large-original.js';
 import { el, SHAPE_MISSING, shapeNoticeRows } from './ui-primitives.js';
+import { localTime } from './vendor/freeframe/compare-time.js';
 import type { AssetRecord, AssetContentResponse, AssistancePlanListView } from './contracts.js';
 
 interface Project { project_id: string; root_path: string; display_name: string; source: string; data_origin: string }
@@ -53,16 +58,21 @@ interface ScoringPolicy {
 }
 interface VideoReference { role: string; media_type: string; sha256: string; byte_size: number; duration_ms: number; width: number; height: number }
 interface VideoRange { start_ms: number; end_ms: number; sha256: string }
-interface Review { verification_id: string; axis: string; outcome: string; detail: string; evidence_refs?: string[]; checks: { revision_requested?: boolean; video_range?: VideoRange; quality_scoring?: { score: number }; automatic_technical?: boolean; editable_original_host_validation?: string } }
+interface Review { verification_id: string; result_id?: string; subject_fingerprint?: string; current_validity?: string | null; identity_state?: string | null; approval_ref?: string | null; axis: string; outcome: string; detail: string; evidence_refs?: string[]; checks: { revision_requested?: boolean; video_range?: VideoRange; quality_scoring?: { score: number }; automatic_technical?: boolean; editable_original_host_validation?: string } }
 interface NativeReference { id: string; sha256: string }
+type NativeFormat = 'xcf' | 'psd';
+function isNativeFormat(value: unknown): value is NativeFormat { return value === 'xcf' || value === 'psd'; }
 interface Delivery {
-  result_id: string; attempt_id: string; content_sha256: string; raw: { summary: string; filename?: string; returnedAsset?: Pick<AssetRecord, 'id' | 'version_id' | 'sha256'>; returnedEditableOriginal?: NativeReference; returnedVideo?: VideoReference };
+  result_id: string; attempt_id: string; content_sha256: string; raw: { summary: string; filename?: string; returnedAsset?: Pick<AssetRecord, 'id' | 'version_id' | 'sha256'>; returnedEditableOriginal?: NativeReference; returnedPrintExport?: NativeReference; returnedDieline?: NativeReference; returnedVideo?: VideoReference };
   verifications: Review[]; binding?: { amends_result_id?: string };
 }
 interface TaskRow { task_id: string; project_id: string; title: string; kind: string; lifecycle: string; updated_at: string }
+interface HandoffContractRef { pack_id: string; pack_version: string; contract_id: string;
+  contract_version: string; sha256: string }
+interface HandoffContractRole { name: string; format: string; required: boolean; state: string }
 interface Task extends TaskRow {
-  current_attempt_id: string | null; attempts: Attempt[]; results: Delivery[];
-  acceptance: { delivery?: string; materials?: string; professional_required?: boolean; quality_scoring_policy?: ScoringPolicy; design_commands?: DesignCommand[]; design_project_state?: DesignState };
+  current_attempt_id: string | null; attempts: Attempt[]; results: Delivery[]; external_observation?: unknown;
+  acceptance: { handoff_contract_snapshot?: { ref: HandoffContractRef }; delivery?: string; materials?: string; professional_required?: boolean; quality_scoring_policy?: ScoringPolicy; design_commands?: DesignCommand[]; design_project_state?: DesignState };
 }
 
 const field = (name: string, input: HTMLElement) => el('label', { class: 'handoff-field' }, name, input);
@@ -114,6 +124,66 @@ function handoffProgress(task: Task) {
   else if (attempt.execution_state === 'WAITING_HANDOFF') nextStep = '下载任务包，交给执行者后确认交接。';
   else if (attempt.execution_state === 'HANDOFF_DECLARED') nextStep = '收到原件后，导入文件并填写交付说明。';
   return { attempt, current, change, technical, finished, nextStep };
+}
+
+function resultCompletionReadback(task: Task, result: Delivery): { panel: HTMLElement; refresh: () => Promise<void> } {
+  const current = handoffProgress(task).current;
+  const status = el('p', { role: 'status', 'aria-live': 'polite' });
+  const reasons = el('div', {});
+  const historical = !current || current.result_id !== result.result_id || result.attempt_id !== task.current_attempt_id;
+  const evidenceTitle = historical ? '历史版本记录' : '当前完成依据';
+  const panel = el('section', { class: 'handoff-current-evidence', 'aria-label': evidenceTitle },
+    el('h4', {}, evidenceTitle), status, reasons);
+  if (historical) {
+    panel.dataset.evidenceState = 'historical';
+    status.textContent = '这是历史版本。以下核验与签收只记录当时事实，不代表当前任务的完成依据。';
+    return { panel, refresh: async () => {} };
+  }
+  const reload = el('button', { type: 'button', class: 'ghost-btn', onclick: () => void refresh() }, '重新核对当前完成依据');
+  panel.append(reload);
+  let generation = 0;
+  async function refresh(): Promise<void> {
+    if (!panel.isConnected) return;
+    const requested = ++generation;
+    panel.dataset.evidenceState = 'loading';
+    status.textContent = '正在读回当前固定版本的完成依据…';
+    reasons.replaceChildren();
+    reload.disabled = true;
+    try {
+      const read = await api<{ supported: boolean; historical_fact: boolean; problems: string[];
+        chain: { task_id?: string; result_id?: string; attempt_id?: string } }>(
+        '/v1/tasks/' + encodeURIComponent(task.task_id) + '/completion');
+      if (requested !== generation || !panel.isConnected) return;
+      if (typeof read?.supported !== 'boolean' || typeof read.historical_fact !== 'boolean'
+          || !Array.isArray(read.problems) || read.problems.some(problem => typeof problem !== 'string')
+          || !read.chain || read.chain.task_id !== task.task_id
+          || read.chain.result_id !== result.result_id || read.chain.attempt_id !== task.current_attempt_id
+          || (read.supported && read.problems.length)) throw new Error('当前依据的任务或固定版本未核对。');
+      panel.dataset.evidenceState = read.supported ? 'current' : 'insufficient';
+      status.textContent = read.supported ? '当前完成依据已读回。以下核验记录仍保留各自历史。'
+        : read.historical_fact ? '有历史通过记录，当前完成依据不足。' : '当前完成依据不足。';
+      if (read.problems.length) reasons.replaceChildren(el('ul', {}, ...read.problems.map(problem => {
+        const code = problem.split(' ', 1)[0]!;
+        const explanations: Record<string, string> = {
+          RETURNED_ASSET_UNREADABLE: '本版本原件当前不可读取，请检查或恢复原始文件。',
+          RETURNED_ASSET_BINDING_INVALID: '原件的固定版本身份无法核实，不能用其他版本替代。',
+          RETURNED_ASSET_VERSION_MISMATCH: '原件版本或摘要与固定记录不一致。',
+          DESIGN_PLAN_UNVERIFIABLE: '固定方案修订当前无法核实。',
+          DESIGN_PLAN_SUPERSEDED: '当前方案已有新版，请明确处理旧版依据。',
+        };
+        return el('li', {}, ...(explanations[code] ? [el('span', {}, explanations[code]),
+          el('small', { class: 'handoff-evidence-code', lang: 'en' }, problem)] : [el('span', {}, problem)]));
+      })));
+    } catch (error) {
+      if (requested === generation && panel.isConnected) {
+        panel.dataset.evidenceState = 'unknown';
+        status.textContent = '当前完成依据未读回；不能沿用历史通过记录。' + errMsg(error);
+      }
+    } finally {
+      if (requested === generation && panel.isConnected) reload.disabled = false;
+    }
+  }
+  return { panel, refresh };
 }
 
 async function fixedResultImage(result: Delivery): Promise<string> {
@@ -410,8 +480,68 @@ function videoTime(ms: number): string {
   return minutes + ':' + seconds;
 }
 
+// Normalized range mapping adapted from Media Chrome 4.19.5 (MIT),
+// Mux, Inc., fb04cf2db4d1fea49eacf52d4e4ebb4668309e68,
+// src/js/media-time-range.ts:302-335; src/js/media-chrome-range.ts:491-530.
+// See vendor/media-chrome/LICENSE and PROVENANCE.md. Unlike generic chapters,
+// these are fixed review facts; invalid boundaries are refused, not clamped.
+interface FixedReviewMarker {
+  id: string; start: number; end: number; left: number; width: number;
+}
+function fixedReviewMarkers(result: Delivery): { markers: FixedReviewMarker[]; rejected: number } {
+  const markers: FixedReviewMarker[] = [];
+  const reviews = Array.isArray(result.verifications) ? result.verifications.filter(row => row?.checks?.video_range != null) : [];
+  const counts = new Map<string, number>();
+  for (const row of reviews) counts.set(row.verification_id, (counts.get(row.verification_id) ?? 0) + 1);
+  const ref = result.raw.returnedVideo;
+  const duration = ref?.duration_ms ?? 0;
+  let rejected = 0;
+  for (const row of reviews) {
+    const range = row.checks.video_range!;
+    if (!ref || ref.role !== 'returned_video' || ref.media_type !== 'video/mp4'
+        || !Number.isSafeInteger(duration) || duration <= 0
+        || !/^sha256:[0-9a-f]{64}$/.test(ref.sha256)
+        || !/^[0-9a-f]{32}$/.test(result.result_id) || !/^[0-9a-f]{64}$/.test(result.content_sha256)
+        || typeof row.verification_id !== 'string' || !/^[0-9a-f]{32}$/.test(row.verification_id)
+        || counts.get(row.verification_id) !== 1
+        || row.axis !== 'professional' || row.outcome !== 'PENDING' || row.checks.revision_requested !== true
+        || row.result_id !== result.result_id || row.subject_fingerprint !== result.content_sha256
+        || range.sha256 !== ref.sha256 || !Number.isSafeInteger(range.start_ms)
+        || !Number.isSafeInteger(range.end_ms) || range.start_ms < 0
+        || range.end_ms < range.start_ms || range.end_ms > duration) {
+      rejected++; continue;
+    }
+    const left = (range.start_ms / duration) * 100;
+    const right = (range.end_ms / duration) * 100;
+    markers.push({ id: row.verification_id, start: range.start_ms, end: range.end_ms, left, width: right - left });
+  }
+  markers.sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
+  return { markers, rejected };
+}
+
+function reviewMarkerSeekable(player: HTMLVideoElement, marker: FixedReviewMarker): boolean {
+  if (player.hidden || !player.isConnected || player.readyState < 1 || !Number.isFinite(player.duration)
+      || marker.end / 1000 > player.duration) return false;
+  for (let i = 0; i < player.seekable.length; i++) {
+    if (Number.isFinite(player.seekable.start(i)) && Number.isFinite(player.seekable.end(i))
+        && marker.start / 1000 >= player.seekable.start(i)
+        && marker.end / 1000 <= player.seekable.end(i)) return true;
+  }
+  return false;
+}
+
 const videoInspectorKey = 'aiwork:video-inspector:v1';
 let videoInspectorPreference: boolean | undefined;
+const videoInspectorWidthKey = 'aiwork:video-inspector-width:v1';
+let videoInspectorWidthPreference: number | null | undefined;
+function savedVideoInspectorWidth(): number | undefined {
+  if (videoInspectorWidthPreference !== undefined) return videoInspectorWidthPreference ?? undefined;
+  try {
+    const saved = globalThis.localStorage?.getItem(videoInspectorWidthKey);
+    const width = saved && /^\d+$/.test(saved) ? Number(saved) : Number.NaN;
+    return Number.isSafeInteger(width) && width >= MIN_CHAT_PANEL_WIDTH ? width : undefined;
+  } catch { return undefined; }
+}
 function videoInspectorCollapsed(): boolean {
   if (videoInspectorPreference !== undefined) return videoInspectorPreference;
   try { return globalThis.localStorage?.getItem(videoInspectorKey) === 'collapsed'; }
@@ -421,12 +551,64 @@ function videoInspectorCollapsed(): boolean {
 function videoInspectorLayout(content: HTMLElement, inspector: HTMLElement, version: string) {
   inspector.id = 'handoff-video-inspector-' + content.dataset.reviewResult;
   const toggle = el('button', { type: 'button', class: 'ghost-btn', 'aria-controls': inspector.id });
+  const slider = el('input', { type: 'range', min: MIN_CHAT_PANEL_WIDTH, step: 1,
+    'aria-label': '审片检查器宽度', 'aria-controls': inspector.id });
+  const widthLabel = el('span', {}, '检查器宽度');
+  const reset = el('button', { type: 'button', class: 'ghost-btn' }, '恢复默认宽度');
+  const widthControls = el('div', { class: 'handoff-review-width' }, widthLabel, slider, reset);
+  let lastMeasuredMax: number | undefined;
+  const measure = () => {
+    if (!content.isConnected || !content.closest('.handoff-review-stage,.handoff-focused-page')) {
+      widthControls.hidden = true;
+      return;
+    }
+    const style = getComputedStyle(content);
+    const gap = Number.parseFloat(style.columnGap) || 0;
+    const w = content.clientWidth - (Number.parseFloat(style.paddingLeft) || 0)
+      - (Number.parseFloat(style.paddingRight) || 0) - gap + SPLIT_RESIZE_HANDLE_WIDTH;
+    const horizontal = Number.isFinite(w) && w >= MIN_CHAT_PANEL_WIDTH + SPLIT_RESIZE_HANDLE_WIDTH + MIN_WORKSPACE_PANEL_WIDTH
+      && style.display === 'grid';
+    content.dataset.inspectorLayout = horizontal ? 'split' : 'stacked';
+    widthControls.hidden = !horizontal || inspector.hidden;
+    if (!horizontal) {
+      content.style.removeProperty('--aiwork-review-inspector-width');
+      lastMeasuredMax = undefined;
+      return;
+    }
+    const saved = savedVideoInspectorWidth();
+    const layout = resolveProjectSplitLayout(w, {
+      width: saved ?? DEFAULT_CHAT_PANEL_WIDTH, customized: true,
+    });
+    lastMeasuredMax = layout.chatPanelMaxWidth;
+    content.style.setProperty('--aiwork-review-inspector-width', layout.chatPanelWidth + 'px');
+    slider.max = String(layout.chatPanelMaxWidth);
+    slider.value = String(layout.chatPanelWidth);
+    slider.setAttribute('aria-valuetext', layout.chatPanelWidth + ' 像素');
+    slider.disabled = layout.chatPanelMaxWidth <= MIN_CHAT_PANEL_WIDTH;
+    reset.disabled = saved === undefined;
+  };
+  widthControls.hidden = true;
+  slider.oninput = () => {
+    const width = Number(slider.value);
+    if (lastMeasuredMax === undefined || !Number.isSafeInteger(width)
+      || width < MIN_CHAT_PANEL_WIDTH || width > lastMeasuredMax || inspector.hidden) return;
+    videoInspectorWidthPreference = width;
+    try { globalThis.localStorage?.setItem(videoInspectorWidthKey, String(width)); } catch { /* Session only. */ }
+    measure();
+  };
+  reset.onclick = () => {
+    videoInspectorWidthPreference = null;
+    try { globalThis.localStorage?.removeItem(videoInspectorWidthKey); } catch { /* Session only. */ }
+    measure();
+  };
   const apply = (collapsed = videoInspectorCollapsed()) => {
     if (collapsed && inspector.contains(document.activeElement)) toggle.focus({ preventScroll: true });
     inspector.hidden = collapsed;
     content.dataset.inspector = collapsed ? 'collapsed' : 'expanded';
     toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.textContent = collapsed ? '展开审片检查器' : '收起审片检查器';
+    widthControls.hidden = collapsed;
+    measure();
   };
   toggle.onclick = () => {
     const collapsed = !inspector.hidden;
@@ -436,12 +618,31 @@ function videoInspectorLayout(content: HTMLElement, inspector: HTMLElement, vers
     apply(collapsed);
   };
   content.prepend(el('div', { class: 'handoff-review-toolbar' },
-    el('span', {}, '审片 · ' + version), toggle));
+    el('span', {}, '审片 · ' + version), widthControls, toggle));
   apply();
+  if (typeof requestAnimationFrame === 'function' && typeof ResizeObserver === 'function'
+      && typeof MutationObserver === 'function') {
+    requestAnimationFrame(() => {
+      if (!content.isConnected) return;
+      const observer = new ResizeObserver(measure);
+      const lifecycle = new MutationObserver(() => {
+        if (!content.isConnected) { observer.disconnect(); lifecycle.disconnect(); }
+        else if (Boolean(content.closest('.handoff-review-stage,.handoff-focused-page')) !== wasFocused) {
+          wasFocused = !wasFocused;
+          measure();
+        }
+      });
+      let wasFocused = Boolean(content.closest('.handoff-review-stage,.handoff-focused-page'));
+      lifecycle.observe(document.body, { childList: true, subtree: true });
+      observer.observe(content);
+      measure();
+    });
+  }
   return apply;
 }
 
-function fixedVideoPlayer(result: Delivery, action: (label: string, callback: () => Promise<void>) => HTMLElement) {
+function fixedVideoPlayer(result: Delivery, action: (label: string, callback: () => Promise<void>) => HTMLElement, comparison = false,
+    versionLabel = '固定版本') {
   const ref = result.raw.returnedVideo!;
   const player = el('video', { controls: '', preload: 'metadata', tabindex: '0',
     class: 'handoff-fixed-video', 'aria-label': '固定版本视频' });
@@ -458,7 +659,48 @@ function fixedVideoPlayer(result: Delivery, action: (label: string, callback: ()
     clock.textContent = videoTime(ms) + ' / ' + videoTime(ref.duration_ms);
   };
   scrub.oninput = () => { if (!scrub.disabled && player.readyState >= 1) player.currentTime = Number(scrub.value) / 1000; };
-  player.onloadedmetadata = () => { scrub.disabled = false; timeline.hidden = false; showTime(); };
+  let metadataReady = false;
+  let readiness = () => {};
+  const markerFacts = fixedReviewMarkers(result);
+  const markerFeedback = el('p', { class: 'review-marker-message', role: 'status' }, '原件核验并可定位后，选择历史退回时码。');
+  const markerButtons = markerFacts.markers.map(marker => {
+    const time = videoTime(marker.start) + (marker.end === marker.start ? ' · 单点' : ' – ' + videoTime(marker.end));
+    const fill = el('span', { class: 'review-marker-fill', 'aria-hidden': 'true' });
+    fill.style.setProperty('--review-marker-left', marker.left + '%');
+    fill.style.setProperty('--review-marker-width', marker.width + '%');
+    const button = el('button', { type: 'button', class: 'ghost-btn review-marker', disabled: true,
+      'data-review-marker': marker.id, 'data-review-start-ms': String(marker.start),
+      'data-review-end-ms': String(marker.end), 'aria-label': '定位本版历史退回意见 ' + time,
+      onclick: () => {
+        if (!url || !metadataReady || button.disabled || !button.isConnected || !reviewMarkerSeekable(player, marker)) return;
+        try {
+          player.pause();
+          player.currentTime = marker.start / 1000;
+          markerFeedback.textContent = '已请求定位至 ' + videoTime(marker.start) + '；以本机播放位置读回为准。';
+        } catch {
+          markerFeedback.textContent = '当前浏览器未接受该时码的定位请求。';
+        }
+      } }, el('span', { class: 'review-marker-time' }, time),
+    el('span', { class: 'review-marker-track', 'aria-hidden': 'true' }, fill));
+    return { marker, button };
+  });
+  const markerPanel = markerButtons.length || markerFacts.rejected
+    ? el('section', { class: 'review-marker-panel', 'aria-label': '本版历史退回时码' },
+      el('h4', {}, versionLabel + ' · 历史退回时码 · ' + markerButtons.length),
+      ...(markerFacts.rejected ? [el('p', { class: 'view-hint' }, '有 ' + markerFacts.rejected + ' 条时码未核对，未提供定位。')] : []),
+      ...markerButtons.map(row => row.button), ...(markerButtons.length ? [markerFeedback] : [])) : null;
+  const refreshMarkers = () => {
+    for (const { marker, button } of markerButtons)
+      button.disabled = !url || !metadataReady || !reviewMarkerSeekable(player, marker);
+  };
+  player.onprogress = player.oncanplay = player.ondurationchange = refreshMarkers;
+  player.onloadedmetadata = () => {
+    if (!url) return;
+    metadataReady = true;
+    scrub.disabled = false; timeline.hidden = false; showTime();
+    refreshMarkers();
+    readiness();
+  };
   player.ontimeupdate = player.onseeked = showTime;
   const status = el('p', { role: 'status' }, '外部送审代理：' + ref.width + ' × ' + ref.height + ' · ' + videoTime(ref.duration_ms)
     + '。容器已探查，不等于专业签收。');
@@ -476,7 +718,47 @@ function fixedVideoPlayer(result: Delivery, action: (label: string, callback: ()
     field('终点（秒）', end), capture('取当前为终点', end));
   let url: string | undefined;
   let observer: MutationObserver | undefined;
+  const frameStatus = el('small', { class: 'handoff-video-frame-proof', 'data-frame-state': 'unavailable' }, '尚未读取固定视频');
+  let frameGeneration = 0;
+  let frameHandle: number | undefined;
+  let lastFrameUpdate = -Infinity;
+  const resetFrame = (state: string, message: string) => {
+    ++frameGeneration;
+    if (frameHandle !== undefined && typeof player.cancelVideoFrameCallback === 'function')
+      player.cancelVideoFrameCallback(frameHandle);
+    frameHandle = undefined; lastFrameUpdate = -Infinity;
+    delete frameStatus.dataset.frameMs;
+    frameStatus.dataset.frameState = state;
+    frameStatus.textContent = message;
+  };
+  const refreshFrameEvidence = () => {
+    if (!comparison) return;
+    resetFrame('pending', '等待实际呈现帧');
+    if (!url) { resetFrame('unavailable', '尚未读取固定视频'); return; }
+    if (typeof player.requestVideoFrameCallback !== 'function' || typeof player.cancelVideoFrameCallback !== 'function') {
+      resetFrame('unsupported', '此浏览器不支持呈现帧回执'); return;
+    }
+    const generation = frameGeneration, source = url;
+    const next = () => {
+      frameHandle = player.requestVideoFrameCallback((now, metadata) => {
+        if (generation !== frameGeneration || source !== url) return;
+        frameHandle = undefined;
+        const ms = Math.round(metadata.mediaTime * 1000);
+        if (player.readyState >= 2 && Number.isSafeInteger(ms) && ms >= 0
+            && ms <= ref.duration_ms && (player.paused || now - lastFrameUpdate >= 250)) {
+          frameStatus.dataset.frameState = 'presented';
+          frameStatus.dataset.frameMs = String(ms);
+          frameStatus.textContent = '呈现帧回执：' + videoTime(ms);
+          lastFrameUpdate = now;
+        }
+        next();
+      });
+    };
+    next();
+  };
+  if (comparison) player.addEventListener('seeking', () => { if (frameStatus.dataset.frameState !== 'pending') refreshFrameEvidence(); });
   const cleanup = () => {
+    if (comparison) resetFrame('unavailable', '尚未读取固定视频');
     observer?.disconnect();
     if (url) URL.revokeObjectURL(url);
     url = undefined;
@@ -484,9 +766,19 @@ function fixedVideoPlayer(result: Delivery, action: (label: string, callback: ()
     player.hidden = true;
     timeline.hidden = true;
     scrub.disabled = true;
+    metadataReady = false;
+    refreshMarkers();
+    markerFeedback.textContent = '原件核验并可定位后，选择历史退回时码。';
+    readiness();
+  };
+  const disposePreview = () => {
+    const hadSource = url !== undefined;
+    player.pause();
+    cleanup();
+    if (hadSource) player.load();
   };
   const readVideo = action('读取此固定视频', async () => {
-    cleanup();
+    if (comparison) disposePreview(); else cleanup();
     status.textContent = '正在核验该版视频字节…';
     try {
       const read = await api<{result_id: string; video: VideoReference; content_base64: string}>(
@@ -509,21 +801,40 @@ function fixedVideoPlayer(result: Delivery, action: (label: string, callback: ()
       };
       player.src = url;
       player.hidden = false;
+      refreshFrameEvidence();
       status.textContent = '已核对原始字节。本机播放仅作审稿，不代表交付或专业验收。';
       requestAnimationFrame(() => {
         if (player.isConnected && !player.hidden && document.activeElement === document.body)
           player.focus({ preventScroll: true });
       });
-      observer = new MutationObserver(() => { if (!panel.isConnected) cleanup(); });
+      observer = new MutationObserver(() => { if (!panel.isConnected) { if (comparison) disposePreview(); else cleanup(); } });
       observer.observe(document.body, { childList: true, subtree: true });
     } catch (error) {
       status.textContent = '该版视频未读回。没有改用其他视频。';
       throw error;
     }
   });
-  const panel = el('div', { class: 'handoff-video-panel' }, player, timeline,
-    el('div', { class: 'handoff-video-controls' }, readVideo, status));
-  return { panel, rangeFields, selectedRange: (): VideoRange | undefined => {
+  const panel = comparison
+    ? el('div', { class: 'handoff-video-panel handoff-video-comparison-player' },
+      el('div', { class: 'handoff-video-compare-viewport' }, player),
+      el('div', { class: 'handoff-video-controls' }, readVideo, status, frameStatus),
+      el('details', { class: 'handoff-video-independent-track' }, el('summary', {}, '独立时间轴', ...(markerPanel ? [' · 历史时码'] : [])), timeline,
+        ...(markerPanel ? [markerPanel] : [])))
+    : el('div', { class: 'handoff-video-panel' }, player, timeline,
+      ...(markerPanel ? [markerPanel] : []),
+      el('div', { class: 'handoff-video-controls' }, readVideo, status));
+  return { panel, rangeFields, previewPlayer: player, disposePreview, refreshFrameEvidence, onPreviewReadiness: (callback: () => void) => { readiness = callback; },
+    previewDuration: (): number | undefined => {
+    const duration = Math.floor(player.duration * 1000);
+    if (!url || !metadataReady || player.hidden || player.readyState < 1
+        || !Number.isSafeInteger(duration) || duration <= 0
+        || !Number.isSafeInteger(ref.duration_ms) || ref.duration_ms <= 0) return undefined;
+    // Only share the continuous seekable range starting at zero, not a guessed frame count.
+    if (!player.seekable.length || player.seekable.start(0) > 0) return undefined;
+    const seekableEnd = Math.floor(player.seekable.end(0) * 1000);
+    if (!Number.isSafeInteger(seekableEnd) || seekableEnd <= 0) return undefined;
+    return Math.min(duration, ref.duration_ms, seekableEnd);
+  }, selectedRange: (): VideoRange | undefined => {
     if (!start.value && !end.value) return;
     const a = Math.round(start.valueAsNumber * 1000);
     const b = Math.round(end.valueAsNumber * 1000);
@@ -531,6 +842,134 @@ function fixedVideoPlayer(result: Delivery, action: (label: string, callback: ()
       throw new Error('请输入本版时长内有效的起止时间。');
     return { start_ms: a, end_ms: b, sha256: ref.sha256 };
   } };
+}
+
+/** Compare two explicitly selected returned-video versions, not mutable latest results. */
+function fixedVideoComparison(task: Task, action: (label: string, callback: () => Promise<void>) => HTMLElement): HTMLElement {
+  const entries = task.results.map((row, i) => ({ row, label: '返回版本 v' + (i + 1) }))
+    .filter(({ row }) => Boolean(row.raw.returnedVideo));
+  const choose = (name: string, position: number) => {
+    const select = el('select', { 'aria-label': name }, ...entries.map(({ row, label }) => option(row.result_id, label)));
+    select.value = entries[position]!.row.result_id;
+    return select;
+  };
+  const left = choose('左侧固定视频', entries.length - 2);
+  const right = choose('右侧固定视频', entries.length - 1);
+  const status = el('p', { role: 'status' }, '选择两版并打开，分别读取固定视频。');
+  const output = el('div', { class: 'handoff-video-compare-grid', 'data-zoom': '100' });
+  const zoom = el('select', { 'aria-label': '双版预览缩放' }, ...[100,125,150,200].map(n=>option(String(n), n + '%')));
+  zoom.onchange = () => {
+    if (!['100','125','150','200'].includes(zoom.value)) return;
+    output.dataset.zoom = zoom.value;
+    output.style.setProperty('--review-video-zoom', String(Number(zoom.value) / 100));
+  };
+  const shared = el('input', { type: 'range', min: '0', max: '0', step: '1', value: '0',
+    'aria-label': '两版共同经过时间（毫秒）' });
+  shared.disabled = true;
+  const requested = el('output', { class: 'review-clock' });
+  const actual = el('p', { class: 'handoff-compare-hint' });
+  const readouts = el('div', { class: 'handoff-video-controls' }, field('两版共同经过时间', shared), requested);
+  let pair: ReturnType<typeof fixedVideoPlayer>[] = [];
+  let requestedMs: number | null = null;
+  let seekFailure = false;
+  const durations = () => {
+    const values = pair.map(side => side.previewDuration());
+    return values.length === 2 && values.every((n): n is number => n !== undefined)
+      ? values as [number, number] : undefined;
+  };
+  const update = () => {
+    const times = durations();
+    shared.disabled = !times;
+    if (!times) {
+      requestedMs = null;
+      requested.textContent = '未就绪';
+      actual.textContent = '两版均须通过固定字节核验并读回可播放时长，才可共同定位。';
+      return;
+    }
+    const commonMs = Math.min(...times);
+    shared.max = String(commonMs);
+    shared.value = String(Math.min(requestedMs ?? 0, commonMs));
+    shared.setAttribute('aria-valuetext', videoTime(Number(shared.value)));
+    requested.textContent = requestedMs === null ? '尚未共同定位' : videoTime(Number(shared.value)) + '（请求）';
+    const observed = pair.map(side => side.previewPlayer.currentTime);
+    const timeline = '共同经过时间至 ' + videoTime(commonMs) + '。';
+    const values = observed.every(Number.isFinite) ? '左 ' + videoTime(Math.round(observed[0]! * 1000))
+      + ' / 右 ' + videoTime(Math.round(observed[1]! * 1000)) : '当前时刻未读回';
+    actual.textContent = timeline + values + '。'
+      + (seekFailure ? ' 至少一侧没有接受定位请求。' : '')
+      + (pair.some(side => side.previewPlayer.seeking) ? ' 正在定位。' :
+        pair.some(side => !side.previewPlayer.paused) ? ' 独立播放中。' : ' 已暂停或独立定位。')
+      + '共同定位仅对齐经过时间，不证明画面或帧同步。';
+  };
+  const clear = () => {
+    const previous = pair;
+    pair = [];
+    for (const side of previous) side.disposePreview();
+    requestedMs = null;
+    seekFailure = false;
+    output.replaceChildren();
+    shared.value = '0';
+    shared.max = '0';
+    update();
+  };
+  left.onchange = right.onchange = () => {
+    clear();
+    status.textContent = '版本选择已更改。请打开并重新读取这一组固定视频。';
+  };
+  shared.oninput = () => {
+    const times = durations();
+    const ms = Number(shared.value);
+    if (!times || shared.disabled || !Number.isSafeInteger(ms) || ms < 0 || ms > Math.min(...times)) {
+      update();
+      return;
+    }
+    requestedMs = ms;
+    seekFailure = false;
+    for (const [index, side] of pair.entries()) {
+      const player = side.previewPlayer;
+      try {
+        player.pause();
+        const t = localTime(ms / 1000, { offset: 0, duration: times[index]! / 1000 });
+        if (Math.abs(player.currentTime - t) > .0005) {
+          side.refreshFrameEvidence();
+          player.currentTime = t;
+        }
+      } catch { seekFailure = true; }
+    }
+    update();
+  };
+  const open = el('button', { type: 'button', class: 'ghost-btn', onclick: () => {
+    clear();
+    const a = entries.find(entry => entry.row.result_id === left.value), b = entries.find(entry => entry.row.result_id === right.value);
+    if (!a || !b || a.row.result_id === b.row.result_id) {
+      status.textContent = '请选择同一任务中的两个不同固定视频版本。';
+      return;
+    }
+    const selected = [a, b];
+    pair = selected.map(({ row, label }) => fixedVideoPlayer(row, action, true, label));
+    for (const [index, side] of pair.entries()) {
+      const { row, label } = selected[index]!;
+      side.previewPlayer.setAttribute('aria-label', label + ' 固定视频');
+      side.onPreviewReadiness(() => { if (pair.includes(side)) update(); });
+      for (const event of ['timeupdate', 'seeking', 'seeked', 'play', 'pause', 'error', 'emptied', 'progress', 'canplay', 'loadeddata', 'durationchange'])
+        side.previewPlayer.addEventListener(event, () => { if (pair.includes(side)) update(); });
+      const ref = row.raw.returnedVideo!;
+      output.append(el('section', { class: 'handoff-video-compare-pane' },
+        el('header', { class: 'handoff-video-compare-head' }, el('h4', {}, label),
+          el('small', {}, (row.raw.filename || row.result_id) + ' · ' + ref.width + ' × ' + ref.height + ' · ' + videoTime(ref.duration_ms)),
+          el('details', { class: 'handoff-video-checksum' }, el('summary', {}, ref.sha256.slice(0,19) + '…'), el('code', {}, ref.sha256))), side.panel));
+    }
+    status.textContent = '已选中两个固定成果；请分别读取。只读对照，不改变审批、授权或交付状态。';
+    update();
+  } }, '打开两版审片');
+  const body = el('div', { class: 'handoff-comparison-body handoff-media-first' },
+    el('div', { class: 'handoff-compare-controls' }, field('左侧版本', left), field('右侧版本', right), open, field('预览缩放', zoom)),
+    status, readouts, actual, output);
+  const focus = el('button', { type: 'button', class: 'ghost-btn handoff-compare-focus',
+    onclick: () => openReviewStage('固定视频并排审片', body, focus) }, '进入双版专注审片');
+  update();
+  return el('details', { class: 'handoff-card handoff-video-comparison-card' },
+    el('summary', {}, '对比两个固定视频版本'), focus, body);
 }
 
 function queueTask(project: Project, task: TaskRow): HTMLElement {
@@ -560,7 +999,15 @@ function queueTask(project: Project, task: TaskRow): HTMLElement {
 // draft, not in the URL or browser cache, and not shared with existing tasks.
 let freshRequirement: { text: string; project: string | null } | null = null;
 
-function freshStart(): HTMLElement {
+function bindFreshRequirement(projectId: string): void {
+  if (freshRequirement && freshRequirement.project === null)
+    freshRequirement = { ...freshRequirement, project: projectId };
+}
+function freshRequirementText(projectId: string): string {
+  return freshRequirement?.project === projectId ? freshRequirement.text : '';
+}
+
+function freshDemandForm(): HTMLFormElement {
   const requirement = textBox('例如：制作一张新品发布图，交回可编辑原件。');
   requirement.required = true;
   const error = el('p', { role: 'alert' });
@@ -575,6 +1022,11 @@ function freshStart(): HTMLElement {
     el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'),
     el('button', { type: 'submit', class: 'primary-btn' }, '整理任务')),
   error);
+  return form;
+}
+
+function freshStart(): HTMLElement {
+  const form = freshDemandForm();
   const isV3 = typeof document !== 'undefined'
     && document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3';
   if (!isV3) return el('section', { class: 'v2-fresh-start' },
@@ -582,30 +1034,34 @@ function freshStart(): HTMLElement {
     el('h3', {}, '从一条需求开始'),
     el('p', {}, '整理清楚想完成的工作，再交给合适的专业软件或协作者。'), form);
   // 首启不制造示例作品，也不放大标题：给出真实入口，让用户先看真实内容。
-  const entry = (href: string, title: string, note: string) => el('a', { class: 'v3-home-entry', href },
+  const entry = (href: string, title: string, note: string, icon: string) => el('a', { class: 'v3-home-entry', href },
+    el('span', { class: 'v3-home-entry-icon', 'aria-hidden': 'true' }, icon),
     el('span', { class: 'v3-home-entry-title' }, title),
     el('small', {}, note),
     el('span', { class: 'v3-home-entry-arrow', 'aria-hidden': 'true' }, '↗'));
   return el('section', { class: 'v2-fresh-start v3-home-start' },
     el('header', { class: 'v3-home-head' },
-      el('small', { class: 'v3-home-kicker' }, 'AIWORK · 本机工作台'),
-      el('h3', {}, '从这里开始'),
-      el('p', {}, '本机还没有项目与任务，所以这里不展示示例作品。下面每个入口都通向真实页面；'
-        + '需求成形以后再整理任务，表单按需展开。')),
+      el('div', {}, el('small', { class: 'v3-home-kicker' }, 'AIWORK · 本机工作台'),
+        el('h3', { tabindex: '-1', 'data-route-focus': 'true' }, '从这里开始'),
+        el('p', {}, '先浏览灵感、资料与专业工具，再决定需要交付什么。需求成形以后再整理任务。')),
+      el('div', { class: 'v3-home-tool-shortcut' },
+        el('a', { href: '#/tools', class: 'ghost-btn' }, '浏览专业软件与连接'),
+        el('small', {}, '查看登记、连接和授权依据，不启动软件。'))),
     el('div', { class: 'v3-home-entries' },
-      entry('#/intake', '灵感', '登记想法与线索'),
-      entry('#/knowledge', '资料与提示词', '检索本机资料、提示词与专家规则'),
-      entry('#/prompts', '提示词资产', '模板、专家与品牌规则'),
-      entry('#/brand-systems', '品牌与系统', '已登记的品牌系统与设计规范'),
-      entry('#/projects', '项目', '本机项目与素材'),
-      entry('#/result-canvas', '成果画布', '按项目索引外部产物与固定版本')),
+      entry('#/intake', '灵感', '登记想法与线索', '✦'),
+      entry('#/knowledge', '资料与规范', '检索本机资料、方法与专家规则', '≡'),
+      entry('#/knowledge?scope=prompt', '提示词资产', '浏览可复用提示词与固定修订', '⌘'),
+      entry('#/brand-systems', '品牌与系统', '已登记的品牌系统与设计规范', '◇'),
+      entry('#/projects', '项目', '本机项目与素材', '▤'),
+      entry('#/result-canvas', '成果画布', '按项目索引外部产物与固定版本', '▦')),
     el('details', { class: 'v3-home-demand' },
       el('summary', {}, '已有明确需求？整理任务'),
       form));
 
 }
 
-export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (value: boolean) => void): HTMLElement {
+export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (value: boolean) => void,
+    homeSections: HTMLElement[] = []): HTMLElement {
   freshRequirement = null;
   const queue = el('div', { 'aria-live': 'polite' });
   const records = el('div', { 'aria-live': 'polite' });
@@ -615,13 +1071,19 @@ export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (va
     option('ACTIVE', '进行中'), option('closed', '已结束'));
   const focus = el('div', { 'aria-live': 'polite' });
   const load = el('button', { type: 'button', class: 'ghost-btn', onclick: refreshQueue }, '刷新跨项目待办');
-  const regular = el('div', { class: 'v2-queue' },
-    el('div', { class: 'actions v3-inspiration-shortcuts' },
-      el('a', { class: 'ghost-btn', href: '#/knowledge' }, '浏览灵感与提示词'),
-      el('a', { class: 'ghost-btn', href: '#/result-canvas' }, '查找项目成果')), focus,
+  const queueContents = [
     el('div', { class: 'v2-queue-filters' }, field('项目', projectFilter), field('状态', statusFilter), load),
     el('section', { class: 'panel' }, el('h3', {}, '设计交接待办'), queue),
-    el('section', { class: 'panel' }, el('h3', {}, '工作与维护记录'), records));
+    el('section', { class: 'panel' }, el('h3', {}, '工作与维护记录'), records),
+  ];
+  const regular = el('div', { class: 'v2-queue v3-home-flow' }, focus, ...homeSections,
+    ...(typeof document !== 'undefined' && document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3'
+      ? [el('details', { class: 'v3-home-demand v3-new-demand' }, el('summary', {}, '从一条新需求开始'), freshDemandForm())] : []),
+    ...(homeSections.length > 1 ? [] : [el('nav', { class: 'v3-home-shortcuts', 'aria-label': '工作台常用入口' },
+      el('a', { class: 'ghost-btn', href: '#/knowledge' }, '浏览灵感与提示词'),
+      el('a', { class: 'ghost-btn', href: '#/result-canvas' }, '查找项目成果'))]),
+    el('details', { class: 'v3-home-task-list' },
+      el('summary', {}, '展开交接待办与维护记录'), ...queueContents));
   const first = el('div', { hidden: '', class: 'v2-start-route' }, freshStart());
   let previous: { unified: Project[]; tasks: TaskRow[] } | undefined;
   const matchesStatus = (task: TaskRow) => !statusFilter.value ||
@@ -636,13 +1098,22 @@ export function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse?: (va
     const latest = [...ledger.tasks].filter(task => !taskIsClosed(task) && subset.some(row => row.project_id === task.project_id))
       .sort((left, right) => (right.updated_at ?? '').localeCompare(left.updated_at ?? ''))[0];
     const project = latest && subset.find(row => row.project_id === latest.project_id);
-    focus.replaceChildren(...(latest && project ? [el('section', { class: 'v2-current-task' },
-      el('small', {}, '最近更新的未结束任务 · ' + project.display_name),
-      el('h3', {}, latest.title),
-      el('div', { class: 'actions' },
+    const compact = (value: string, length: number): string => {
+      const points = Array.from(value);
+      return points.length > length ? points.slice(0, length).join('') + '…' : value;
+    };
+    focus.replaceChildren(...(latest && project ? [el('section', { class: 'v3-home-resume', 'aria-label': '最近任务' },
+      el('div', { class: 'v3-home-resume-summary' },
+        el('div', { class: 'v3-home-resume-meta' }, el('h3', {}, '继续上次任务'),
+          el('span', { class: 'tag neutral' }, lifecycleLabels[latest.lifecycle] ?? latest.lifecycle)),
+        el('p', { class: 'v3-home-resume-title' }, compact(latest.title, 80)),
+        el('small', {}, compact(project.display_name, 48))),
+      el('div', { class: 'v3-home-resume-actions' },
         el('a', { class: 'primary-btn', href: latest.kind === 'design' ? pageLink(project.project_id, latest.task_id) :
           recordLink(project.project_id, latest.task_id) }, '继续任务'),
-        ...(project.source === 'design' ? [el('a', { class: 'ghost-btn', href: '#/result-canvas?' + new URLSearchParams({ project: project.project_id }) }, '浏览本项目成果')] : [])))] : []));
+        ...(project.source === 'design' ? [el('a', { class: 'ghost-btn', href: '#/result-canvas?' + new URLSearchParams({ project: project.project_id }) }, '浏览本项目成果')] : [])),
+      el('details', { class: 'v3-home-resume-details' }, el('summary', {}, '展开完整任务名'),
+        el('p', {}, latest.title), el('small', {}, '项目：' + project.display_name)))] : []));
       const designProjects = registry.unified.filter(project => project.source === 'design');
       const projectById = new Map(registry.unified.map(project => [project.project_id, project]));
       const workRows = ledger.tasks.filter(isWorkRecord).reverse();
@@ -720,19 +1191,23 @@ const observedAttemptStates: Readonly<Record<string, string>> = {
 export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
   type ObservationRow = TaskRow & { current_attempt_id: string | null };
   const projects = el('select', { 'aria-label': '观察项目', disabled: true }, option('', '全部项目'));
-  const content = el('div', { class: 'observation-queue', 'aria-live': 'polite' });
+  const kindFilter = el('select', { 'aria-label': '任务类型筛选', disabled: true }, option('', '全部类型'));
+  const content = el('div', { class: 'observation-queue' });
   const inspectorTitle = el('h4', { tabindex: '-1' }, '任务核对');
   const inspectorStatus = el('div', { role: 'status' });
   const inspectorBody = el('div', {});
   const close = el('button', { type: 'button', class: 'ghost-btn', onclick: () => clearSelection(true) }, '清除选择');
-  const inspector = el('aside', { class: 'observation-inspector', 'aria-label': '任务核对' },
-    inspectorTitle, inspectorStatus, inspectorBody, close);
+  const inspector = el('aside', { class: 'observation-inspector', 'aria-label': '任务核对', hidden: true },
+    el('header', { class: 'observation-inspector-head' }, inspectorTitle, close), inspectorStatus, inspectorBody);
   const reload = el('button', { type: 'button', class: 'ghost-btn', onclick: refresh }, '重新读取统一任务账本');
+  const tally = el('small', { class: 'observation-count', role: 'status' }, '任务数量未核对');
+  const displayKind = (kind: string) => kind === 'design' ? '设计' : taskKinds[kind] ?? kind;
+  const workspace = el('div', { class: 'observation-workspace', 'data-inspecting': 'false' }, content, inspector);
   const panel = el('section', { class: 'panel observation-panel', 'aria-label': '统一任务观察' },
     el('h3', {}, ongoingOnly ? '统一任务 · 未结束' : '统一任务 · 全部记录'),
     el('p', {}, '按项目查看任务。选中任务后，分别核对执行、授权与返回版本。此页不派发、不审批。'),
-    el('div', { class: 'actions' }, field('观察项目', projects), reload),
-    el('div', { class: 'observation-workspace' }, content, inspector),
+    el('div', { class: 'observation-toolbar' }, field('观察项目', projects), field('任务类型', kindFilter), reload, tally),
+    workspace,
     el('details', { class: 'v3-governance-summary' }, el('summary', {}, '费用与策略候选'),
       el('p', {}, '当前任务账本不提供实际费用或策略候选读回；未读回不等于零费用或没有候选，也不会改变权限。')));
   const id = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
@@ -754,18 +1229,81 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
     inspectorStatus.textContent = '选择一条任务，核对当前尝试和已收回的固定版本。';
     inspectorBody.replaceChildren();
     close.hidden = true;
+    inspector.hidden = true;
+    workspace.setAttribute('data-inspecting', 'false');
     if (restore) trigger?.focus();
   }
-  const fact = (label: string, value: string | HTMLElement) =>
-    el('div', {}, el('dt', {}, label), el('dd', {}, value));
-  const reviewStatus = (review: Review | undefined, missing: string) => review
-    ? review.checks?.revision_requested ? '已退回修改' : (decisionLabels[review.outcome] ?? '未识别判定') + ` · ${review.outcome}`
-    : missing;
+  const fact = (label: string, value: string | HTMLElement, wide = false) =>
+    el('div', wide ? { class: 'observation-fact-wide' } : {}, el('dt', {}, label), el('dd', {}, value));
+  const externalSummary = (value: unknown, task: ObservationRow): string => {
+    const unavailable = '外部运行证据未读回；不能据此确认运行、费用或授权。';
+    if (value === undefined || value === null) return unavailable;
+    if (typeof value !== 'object' || Array.isArray(value)) return '外部观察未核对：读回格式无效。';
+    const data = value as Record<string, unknown>;
+    if (data.schema !== 'aiwork.external-agent-observation/v1' || data.project_id !== task.project_id
+        || data.task_id !== task.task_id || data.attempt_id !== task.current_attempt_id)
+      return '外部观察未核对：任务或固定尝试身份不符。';
+    if (data.state === 'NOT_READ' && data.origin === null && Array.isArray(data.spans) && !data.spans.length)
+      return unavailable;
+    if ((data.state !== 'OBSERVED' && data.state !== 'PARTIAL') || !task.current_attempt_id
+        || typeof data.origin !== 'string' || !['live', 'test', 'demo'].includes(data.origin)
+        || !Array.isArray(data.spans) || data.spans.length > 500)
+      return '外部观察未核对：读回格式无效。';
+    const seen = new Set<string>();
+    const operations = new Set(['invoke_agent', 'invoke_workflow', 'execute_tool', 'retrieval',
+      'chat', 'generate_content', 'text_completion', 'embeddings', 'UNKNOWN']);
+    const inference = new Set(['chat', 'generate_content', 'text_completion', 'embeddings']);
+    const counts = (v: unknown): v is number =>
+      typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 1e15;
+    let calls = 0, input = 0, output = 0, inRead = true, outRead = true;
+    for (const row of data.spans) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)
+          || typeof row.span_ref !== 'string' || row.span_ref.length !== 64 || !/^[0-9a-f]{64}$/.test(row.span_ref)
+          || seen.has(row.span_ref) || !operations.has(row.operation)
+          || !(row.input_tokens === null || counts(row.input_tokens))
+          || !(row.output_tokens === null || counts(row.output_tokens)))
+        return '外部观察未核对：事件身份重复或计量格式无效。';
+      seen.add(row.span_ref);
+      if (inference.has(row.operation)) {
+        calls++;
+        if (row.input_tokens === null) inRead = false; else input += row.input_tokens;
+        if (row.output_tokens === null) outRead = false; else output += row.output_tokens;
+      } else if (row.input_tokens !== null || row.output_tokens !== null) {
+        return '外部观察未核对：汇总事件不能重复计量。';
+      }
+    }
+    const source = data.origin === 'live' ? '外部读回' : data.origin === 'test' ? '测试读回' : '演示读回';
+    const suffix = '；实际费用未读回，不代表已验收。';
+    if (data.state === 'PARTIAL') return source + ' · 已读回 ' + seen.size + ' 条（部分事件，token 总量未读回）' + suffix;
+    if (!calls) return source + ' · 已读回 ' + seen.size + ' 条；此范围未记录推理调用' + suffix;
+    const inText = inRead && Number.isSafeInteger(input) ? String(input) : '未读回';
+    const outText = outRead && Number.isSafeInteger(output) ? String(output) : '未读回';
+    return source + ' · 已读回 ' + seen.size + ' 条；推理输入 ' + inText + ' / 输出 ' + outText + ' tokens' + suffix;
+  };
+  const reviewStatus = (review: Review | undefined, fixed: Delivery | undefined, missing: string): string => {
+    if (!review) return missing;
+    if (!fixed || review.result_id !== fixed.result_id || typeof fixed.content_sha256 !== 'string'
+        || !fixed.content_sha256 || review.subject_fingerprint !== fixed.content_sha256)
+      return '核验记录与当前固定成果不符；未确认判定。';
+    if (review.checks?.revision_requested) return '已退回修改 · 账本记录';
+    const recorded = (decisionLabels[review.outcome] ?? '未识别判定') + ` · ${review.outcome}`;
+    if (review.outcome === 'PASS') {
+      if (review.current_validity !== 'CURRENT')
+        return '记录通过 · PASS · ' + (review.current_validity || '有效性未读回') + '；未确认当前通过。';
+      if (!Array.isArray(review.evidence_refs) || !review.evidence_refs.length)
+        return '记录通过 · PASS，但证据引用未读回；未确认当前通过。';
+      if (review.axis === 'professional' && (review.identity_state !== 'ATTESTED_AT_LOCAL_GATE' || !review.approval_ref))
+        return '记录通过 · PASS，但本地人工签收未核对；未确认当前通过。';
+    }
+    return recorded + '（账本记录；当前完成支持未核对）';
+  };
   async function inspect(row: ObservationRow, project: Project, trigger: HTMLButtonElement) {
     clearSelection();
     const selected = ++selection;
     active = trigger;
     trigger.setAttribute('aria-pressed', 'true');
+    inspector.hidden = false;
+    workspace.setAttribute('data-inspecting', 'true');
     inspectorTitle.textContent = row.title;
     inspectorTitle.focus({ preventScroll: true });
     inspectorStatus.textContent = '正在核对所选任务…';
@@ -791,19 +1329,22 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
       const technical = fixed?.verifications.filter(review => review.axis === 'technical').at(-1);
       const professional = fixed?.verifications.filter(review => review.axis === 'professional').at(-1);
       const auth = el('span', {}, exact?.pack_plan_id && isWorkRecord(row)
-        ? '正在读回维护授权…' : '此处没有可核对的维护授权读回；不能推定获准执行。');
+        ? '正在读回维护授权…' : row.kind === 'design'
+          ? '设计交接属于人工记录；此处未读回外部执行授权证据。'
+          : '此处没有可核对的维护授权读回；不能推定获准执行。');
       const taskUrl = row.kind === 'design' ? pageLink(row.project_id, row.task_id)
         : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : undefined;
-      inspectorStatus.textContent = `${project.display_name} · ${taskKinds[row.kind] ?? row.kind}`;
+      inspectorStatus.textContent = `${project.display_name} · ${displayKind(row.kind)}`;
       inspectorBody.replaceChildren(el('dl', { class: 'observation-facts' },
         fact('任务账本', lifecycleLabels[row.lifecycle] ?? row.lifecycle),
         fact('当前尝试', exact ? `${observedAttemptStates[exact.execution_state] ?? '未识别的尝试状态'} · ${exact.execution_state}` : '账本未记录当前尝试'),
         fact('执行授权', auth),
         fact('固定回件', fixed ? '已读回固定结果，不代表通过验收' : '当前尝试未登记回件；不影响追踪任务'),
-        fact('技术核验', reviewStatus(technical, fixed ? '此版本尚无技术判定' : '无当前回件可核对')),
-        fact('专业验收', reviewStatus(professional, fixed ? '此版本尚无专业裁决' : '无当前回件可核对'))),
-        el('div', { class: 'actions' },
-          ...(taskUrl ? [el('a', { href: taskUrl, class: 'ghost-btn' }, '打开此任务')] : []),
+        fact('外部运行观察', externalSummary(current.external_observation, row), true),
+        fact('技术核验', reviewStatus(technical, fixed, fixed ? '此版本尚无技术判定' : '无当前回件可核对')),
+        fact('专业验收', reviewStatus(professional, fixed, fixed ? '此版本尚无专业裁决' : '无当前回件可核对'))),
+        el('div', { class: 'actions observation-inspector-actions' },
+          ...(taskUrl ? [el('a', { href: taskUrl, class: 'primary-btn' }, '打开此任务')] : []),
           ...(fixed && row.kind === 'design'
             ? [el('a', { href: resultLink(row.project_id, row.task_id, fixed.result_id), class: 'ghost-btn' }, '打开当前固定结果')] : [])));
       if (exact?.pack_plan_id && isWorkRecord(row)) {
@@ -824,7 +1365,11 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
     const generation = ++request;
     const selected = projects.value;
     clearSelection();
+    tally.textContent = '';
+    kindFilter.disabled = true;
+    kindFilter.onchange = null;
     reload.disabled = true;
+    tally.textContent = '正在读取账本数量…';
     content.replaceChildren(el('p', {}, '正在读回统一任务账本…'));
     try {
       const [registry, ledger] = await Promise.all([
@@ -849,17 +1394,38 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
       projects.value = selected;
       projects.disabled = false;
       const displayed = ledger.tasks.filter(row => !ongoingOnly || !taskIsClosed(row)).slice().reverse();
-      content.replaceChildren(displayed.length ? el('ul', { class: 'list' }, ...displayed.map(row => {
+      const selectedKind = kindFilter.value;
+      const kinds = Array.from(new Set(displayed.map(row => row.kind)));
+      kindFilter.replaceChildren(option('', '全部类型'), ...kinds.map(kind => option(kind, displayKind(kind))));
+      kindFilter.value = kinds.includes(selectedKind) ? selectedKind : '';
+      kindFilter.disabled = !kinds.length;
+      function renderRows(): void {
+        clearSelection();
+        const visible = displayed.filter(row => !kindFilter.value || row.kind === kindFilter.value);
+      tally.textContent = `此范围 · 显示 ${visible.length}/${displayed.length} 条账本记录`;
+      content.replaceChildren(visible.length ? el('ul', { class: 'list' }, ...visible.map(row => {
         const project = byId.get(row.project_id)!;
         const trigger = el('button', { type: 'button', class: 'ghost-btn observation-task', 'aria-pressed': 'false',
-          onclick: () => void inspect(row, project, trigger) }, el('strong', {}, row.title),
-          el('small', {}, `${project.display_name} · ${taskKinds[row.kind] ?? row.kind} · ${lifecycleLabels[row.lifecycle] ?? row.lifecycle}`),
+          onclick: () => void inspect(row, project, trigger) },
+          el('div', { class: 'observation-task-identity' }, el('strong', {}, row.title),
+            el('span', { class: 'observation-ledger-state' }, '账本 · ' + (lifecycleLabels[row.lifecycle] ?? row.lifecycle))),
+          el('small', {}, `${project.display_name} · ${displayKind(row.kind)}`),
           el('small', {}, row.current_attempt_id ? '可核对当前尝试' : '尚无当前尝试'));
         return el('li', {}, trigger);
-      })) : el('p', {}, ongoingOnly ? '已读回：此范围没有未结束任务。' : '已读回：此范围没有任务记录。'));
+      })) : el('div', { class: 'observation-empty' },
+        el('strong', {}, displayed.length ? '没有符合所选类型的任务' : ongoingOnly ? '当前没有未结束任务' : '当前没有任务记录'),
+        el('p', {}, displayed.length ? '已读回：当前类型没有匹配记录。' : ongoingOnly ? '已读回：此范围没有未结束任务。' : '已读回：此范围没有任务记录。'),
+        el('div', { class: 'actions' },
+          el('a', { class: 'ghost-btn', href: '#/handoffs' }, '打开任务交接'),
+          el('a', { class: 'ghost-btn', href: '#/projects' }, '查看项目'))));
+       }
+       kindFilter.onchange = renderRows;
+       renderRows();
     } catch (error) {
-      if (generation === request) content.replaceChildren(el('p', { class: 'error' },
-        '统一任务账本未读回。' + errMsg(error)));
+      if (generation === request) {
+        tally.textContent = '任务数量未核对';
+        content.replaceChildren(el('p', { class: 'error' }, '统一任务账本未读回。' + errMsg(error)));
+      }
     } finally {
       if (generation === request) reload.disabled = false;
     }
@@ -1058,21 +1624,51 @@ function nativeReturnForm(prefix: string, attempt: Attempt, pack: Pack,
                           action: (label: string, run: () => Promise<void>) => HTMLElement,
                           amendment?: { taskId: string; base: Delivery; reload: () => void }):
     { panel: HTMLElement; selected: () => NativeReference | undefined } {
-  const file = el('input', { type: 'file', accept: '.xcf' });
+  const file = el('input', { type: 'file', accept: '.xcf,.psd' });
   const confirm = el('input', { type: 'checkbox' });
   const link = el('input', { type: 'checkbox', disabled: true });
   let registration: NativeReference | undefined;
-  file.addEventListener('change', () => { link.checked = false; link.disabled = true; registration = undefined; });
-  const status = el('p', { role: 'status' }, '仅登记字节。不会打开 GIMP、改变轮次或生成验收结果。');
-  const panel = fold(amendment ? '补交本轮可编辑原件（XCF）' : '单独保全 GIMP 原件（XCF）', field('本轮 XCF 文件', file),
+  let staging: string | undefined;
+  let running: AbortController | undefined;
+  file.addEventListener('change', () => {
+    running?.abort();
+    link.checked = false; link.disabled = true; registration = undefined;
+  });
+  const status = el('p', { role: 'status' }, '只保全原件字节，不打开 Photoshop 或 GIMP，不生成预览或验收结果。');
+  const panel = fold(amendment ? '补交本轮可编辑原件' : '单独保全可编辑原件', field(amendment ? '本轮 PSD 或 XCF 补件（最多 64 MiB）' : '本轮 PSD 或 XCF 文件（最多 64 MiB）', file),
     field('确认只登记到这轮，不提交验收', confirm),
     ...(amendment ? [el('p', {}, '保留旧版及其核验记录。补交会生成同轮新版本，仍需单独核验。')]
-      : [field('将已登记的 XCF 附到本轮成果', link)]),
-    action('登记本轮 XCF 文件', async () => {
+      : [field('将已登记的原件附到本轮成果', link)]),
+    action('登记本轮原件', async () => {
       const selected = file.files?.[0];
-      if (!selected || !/\.xcf$/i.test(selected.name) || !selected.size || selected.size > 8 * 1024 * 1024)
-        throw new Error('请选择 8 MiB 以内的非空 XCF 文件。');
+      const format = selected?.name.split('.').at(-1)?.toLowerCase();
+      if (!selected || !/\.(xcf|psd)$/i.test(selected.name) || !isNativeFormat(format)
+          || !selected.size || selected.size > NATIVE_LARGE_LIMIT)
+        throw new Error('请选择 64 MiB 内的 PSD（不含 PSB）或 XCF 文件。');
       if (!confirm.checked) throw new Error('请先确认只登记到这轮。');
+      if (selected.size > 8 * 1024 * 1024) {
+        if (running) throw new Error('已有大原件操作在进行。');
+        const current = new AbortController();
+        running = current;
+        status.textContent = '正在逐块计算文件摘要。';
+        try {
+          const asset = await stageLargeOriginal(prefix, selected, format, pack.binding_sha256, current.signal,
+            path => { staging = path; }, message => { status.textContent = message; },
+            amendment?.base.result_id);
+          if (asset.attempt_id !== attempt.attempt_id || file.files?.[0] !== selected)
+            throw new Error('回执与当前选择不匹配。');
+          registration = {id: asset.id, sha256: asset.sha256};
+          staging = undefined;
+          link.disabled = false;
+          status.textContent = amendment
+            ? '大原件已按该版本登记。确认补交后才生成新版；旧版和验收记录不变。'
+            : '大原件已核对摘要并登记。附到成果后，才能从固定版本取回；登记不是验收。';
+        } catch (error) {
+          status.textContent = '未确认登记。重新选择同一文件可按真实偏移续传；也可以取消暂存。';
+          throw error;
+        } finally { running = undefined; }
+        return;
+      }
       const bytes = new Uint8Array(await selected.arrayBuffer());
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
       const digest = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
@@ -1080,34 +1676,45 @@ function nativeReturnForm(prefix: string, attempt: Attempt, pack: Pack,
       for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
       const current = encodeURIComponent(attempt.attempt_id);
       const endpoint = prefix + '/attachments/editable-original';
-      const reply = await api<{ state: string; artifact: { id: string; attempt_id: string; sha256: string; byte_size: number } }>(
-        endpoint, { confirmed: true, file_format: 'xcf', binding_sha256: pack.binding_sha256,
+      const reply = await api<{ state: string; artifact: { id: string; attempt_id: string; sha256: string; byte_size: number; format: NativeFormat } }>(
+        endpoint, { confirmed: true, file_format: format, binding_sha256: pack.binding_sha256,
           expected_sha256: 'sha256:' + digest, content_base64: btoa(binary),
           ...(amendment ? { amend_result_id: amendment.base.result_id } : {}) });
       const asset = reply.artifact;
       if (reply.state !== 'REGISTERED_ARTIFACT_ONLY' || asset.attempt_id !== attempt.attempt_id
-          || asset.sha256 !== 'sha256:' + digest || asset.byte_size !== bytes.length)
+          || asset.format !== format || asset.sha256 !== 'sha256:' + digest || asset.byte_size !== bytes.length)
         throw new Error('返回的登记回执与本轮原件不符。先核对，不要重新导入。');
+      if (file.files?.[0] !== selected) throw new Error('本轮已经登记前一份文件，当前所选文件未登记。');
       registration = { id: asset.id, sha256: asset.sha256 };
       link.disabled = false;
-      status.replaceChildren(el('span', {}, '本轮 XCF 字节已登记。是否附到成果由你选择，登记不是验收。'),
-        action('按登记回执取回本轮 XCF', async () => {
+      status.replaceChildren(el('span', {}, '本轮 ' + format.toUpperCase() + ' 字节已登记。是否附到成果由你选择，登记不是验收。'),
+        action('按登记回执取回本轮原件', async () => {
           if (!endpoint.includes('/attempts/' + current + '/')) throw new Error('读取目标与当前轮不符。');
           const read = await api<{ state: string; asset: typeof asset; content_base64: string }>(
             endpoint + '?' + new URLSearchParams({ id: asset.id, sha256: asset.sha256 }).toString());
           if (read.state !== 'REGISTERED_ARTIFACT_ONLY' || read.asset.id !== asset.id
-              || read.asset.sha256 !== asset.sha256 || read.asset.attempt_id !== asset.attempt_id)
+              || read.asset.format !== format || read.asset.sha256 !== asset.sha256 || read.asset.attempt_id !== asset.attempt_id)
             throw new Error('读回的原件不是本轮登记文件。');
           const contents = Uint8Array.from(atob(read.content_base64), b => b.charCodeAt(0));
           const verified = new Uint8Array(await crypto.subtle.digest('SHA-256', contents));
           if (contents.length !== bytes.length || !verified.every((b, i) => hash[i] === b))
-            throw new Error('读回的 XCF 内容与原登记字节不符。');
+            throw new Error('读回的原件内容与登记字节不符。');
           const url = URL.createObjectURL(new Blob([contents], { type: 'application/octet-stream' }));
-          const anchor = el('a', { href: url, download: 'registered-' + asset.id + '.xcf' });
+          const anchor = el('a', { href: url, download: 'registered-' + asset.id + '.' + format });
           document.body.append(anchor); anchor.click(); anchor.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         }));
     }), status);
+  panel.append(action('取消大原件暂存', async () => {
+    running?.abort();
+    if (!staging) {
+      status.textContent = '没有已知的暂存会话。';
+      return;
+    }
+    await cancelLargeOriginal(staging);
+    staging = undefined;
+    status.textContent = '未登记的大原件暂存已取消。';
+  }));
   if (amendment) {
     const match = (row: Delivery | undefined, ref: NativeReference) => row?.attempt_id === attempt.attempt_id
       && row.binding?.amends_result_id === amendment.base.result_id
@@ -1128,7 +1735,7 @@ function nativeReturnForm(prefix: string, attempt: Attempt, pack: Pack,
     };
     panel.append(action('确认补交，生成同轮新版本', async () => {
       if (pending) throw new Error('眼下仍有一笔待核对，请先核对补交结果。');
-      if (!registration || !confirm.checked) throw new Error('请先确认并登记本轮 XCF。');
+      if (!registration || !confirm.checked) throw new Error('请先确认并登记本轮原件。');
       pending = registration;
       try {
         const receipt = await api<{ result: Delivery }>(prefix + '/results',
@@ -1141,6 +1748,51 @@ function nativeReturnForm(prefix: string, attempt: Attempt, pack: Pack,
     }), action('核对补交结果', readBack));
   }
   return { panel, selected: () => link.checked ? registration : undefined };
+}
+function printExportForm(prefix: string, attempt: Attempt, pack: Pack,
+                         action: (label: string, run: () => Promise<void>) => HTMLElement, dieline = false) {
+  const input = el('input', {type: 'file', accept: '.pdf,application/pdf'});
+  const confirm = el('input', {type: 'checkbox'});
+  const attach = el('input', {type: 'checkbox', disabled: true});
+  const status = el('p', {role: 'status'}, dieline
+    ? '保全独立刀线 PDF，不替代印刷 PDF 或预览；不打开文件、不验证可编辑性。'
+    : '保全印刷交付 PDF，不替代 PNG/JPEG 预览、PSD/XCF 原件，也不做 PDF/X 验收。');
+  let registered: NativeReference | undefined;
+  let session: string | undefined;
+  let active: AbortController | undefined;
+  input.addEventListener('change', () => {
+    active?.abort();
+    registered = undefined; attach.disabled = true; attach.checked = false;
+  });
+  const panel = fold(dieline ? '独立刀线 PDF' : 'PDF 印刷交付档',
+    field(dieline ? '刀线 PDF 原件（最多 64 MiB）' : 'PDF 交付原件（最多 64 MiB）', input),
+    field(dieline ? '确认只登记本轮刀线 PDF' : '确认只登记本轮印刷交付档', confirm),
+    field(dieline ? '把已登记的刀线附到本轮成果' : '把已登记的 PDF 附到本轮成果', attach),
+    action(dieline ? '登记独立刀线 PDF' : '登记 PDF 印刷交付档', async () => {
+      const file = input.files?.[0];
+      if (!file || !/\.pdf$/i.test(file.name) || file.size < 64 || file.size > NATIVE_LARGE_LIMIT || !confirm.checked)
+        throw new Error('请选择 64 MiB 内的 PDF 并确认只登记本轮。');
+      if (active) throw new Error('已有 PDF 暂存进行中。');
+      const controller = new AbortController();
+      active = controller;
+      try {
+        const record = await stageLargeOriginal(prefix, file, 'pdf', pack.binding_sha256, controller.signal,
+          value => { session = value; }, message => { status.textContent = message; }, undefined, dieline);
+        if (record.attempt_id !== attempt.attempt_id || input.files?.[0] !== file)
+          throw new Error('PDF 回执与当前轮次或文件不符。');
+        registered = {id: record.id, sha256: record.sha256};
+        attach.disabled = false;
+        session = undefined;
+        status.textContent = dieline
+          ? '刀线 PDF 字节已核对并登记。勾选后才绑定此版；可编辑性未验证。'
+          : 'PDF 字节已核对并登记。勾选后才能随本轮成果交付；未做 PDF/X 验收。';
+      } finally { active = undefined; }
+    }), action(dieline ? '取消刀线暂存' : '取消 PDF 暂存', async () => {
+      active?.abort();
+      if (session) { await cancelLargeOriginal(session); session = undefined; }
+      status.textContent = '没有待保留的 PDF 暂存。';
+    }), status);
+  return { panel, selected: () => attach.checked ? registered : undefined };
 }
 async function importImage(project: Project, file: File): Promise<AssetRecord> {
   if (!['image/jpeg', 'image/png'].includes(file.type) || !file.size || file.size > 32 * 1024 * 1024)
@@ -1156,6 +1808,30 @@ async function importImage(project: Project, file: File): Promise<AssetRecord> {
   return asset;
 }
 
+// Layout only: controls keep their DOM state when hidden.
+function handoffNavigator(panel: HTMLElement, left: HTMLElement, projectName: string,
+    onLayout?: (apply: (open: boolean) => void) => void): HTMLButtonElement {
+  left.id = 'handoff-project-navigation';
+  const toggle = el('button', { type: 'button', class: 'ghost-btn handoff-nav-toggle', 'aria-controls': left.id });
+  const apply = (open: boolean) => {
+    if (!open && left.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    left.hidden = !open;
+    panel.classList.toggle('handoff-nav-collapsed', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '收起项目导航' : '展开项目导航';
+    toggle.setAttribute('aria-label', toggle.textContent + ' · ' + projectName);
+  };
+  toggle.onclick = () => apply(left.hidden);
+  apply(true);
+  onLayout?.(apply);
+  return toggle;
+}
+function handoffStartLayout(panel: HTMLElement, left: HTMLElement, right: HTMLElement, message: string, freshText?: string): void {
+  panel.classList.add('handoff-start');
+  right.hidden = true;
+  left.prepend(el('p', { class: 'handoff-start-intro' }, message));
+  if (freshText) left.append(el('p', { class: 'handoff-start-intro' }, '本次需求（尚未保存）：', freshText));
+}
 export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.hash.split('?')[1]);
   const exactResult = params.get('result');
@@ -1189,7 +1865,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   }
   const recordId = params.get('record');
   if (recordId !== null) {
-    const project = unified.find(row => row.project_id === params.get('project'));
+    const matched = unified.filter(row => row.project_id === params.get('project'));
+    const project = params.getAll('project').length === 1 && matched.length === 1 ? matched[0] : undefined;
     const back = el('a', { href: '#/dashboard' }, '返回总览');
     if (!project) {
       target.append(section('工作任务记录', el('p', {}, '未找到链接中的项目。'), back));
@@ -1240,8 +1917,16 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const creating = params.get('create') === '1';
   const fresh = params.get('fresh') === '1';
   if (!fresh) freshRequirement = null;
-  const project = projectId !== null ? projects.find(row => row.project_id === projectId)
-    : designProject !== null ? projects.find(row => row.root_path === designProject)
+  const explicit = projectId !== null || designProject !== null;
+  const candidates = projectId !== null ? projects.filter(row => row.project_id === projectId)
+    : designProject !== null ? projects.filter(row => row.root_path === designProject) : [];
+  if (explicit && (params.getAll('project').length > 1 || params.getAll('designProject').length > 1
+      || (projectId !== null && designProject !== null) || candidates.length > 1)) {
+    target.append(section('项目身份未核对', el('p', {}, '链接身份或统一登记不唯一，未切换到其他项目。'),
+      el('a', { href: '#/projects', class: 'ghost-btn' }, '返回项目列表')));
+    return;
+  }
+  const project = explicit ? candidates[0]
     // `?create=1` means "open the create form", so no project is selected and
     // the create fold is opened. It used to be `creating && projects.length > 1`,
     // which made the route behave differently depending on how many projects
@@ -1254,8 +1939,17 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const left = el('div', { class: 'handoff-index' });
   const right = el('div', { class: 'handoff-detail' });
   panel.append(left, right);
-  target.append(el('div', { class: reviewing ? 'handoff-page handoff-focused-page' : 'handoff-page' },
-    el('h2', {}, reviewing ? '专注评审' : '任务交接'), notice, panel));
+  let setNavigatorOpen: ((open: boolean) => void) | undefined;
+  const navigator = project && !reviewing && exactResult === null
+    ? handoffNavigator(panel, left, project.display_name, apply => { setNavigatorOpen = apply; }) : null;
+  const composeV3 = typeof document !== 'undefined'
+    && document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3';
+  const pageHeading = el('h2', { tabindex: '-1' }, reviewing ? '专注评审' : '任务交接');
+  const mediaContext = el('small', { class: 'handoff-media-route-context', hidden: '' });
+  const page = el('div', { class: reviewing ? 'handoff-page handoff-focused-page' : 'handoff-page' },
+    el('header', { class: 'handoff-page-title' }, pageHeading, mediaContext,
+      ...(navigator ? [navigator] : [])), notice, panel);
+  target.append(page);
 
   function refresh(projectId = project?.project_id ?? '', taskId = params.get('task') ?? '', create = false) {
     if (!panel.isConnected) return;
@@ -1341,17 +2035,24 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   const name = el('input', { maxlength: 120, placeholder: '项目名称' });
   const createProject = action('创建项目', async () => {
     const created = await api<Project>('/v1/projects', { source: 'design', name: needed(name.value, '请填写项目名称。') });
-    if (fresh && freshRequirement && !freshRequirement.project) freshRequirement.project = created.project_id;
+    if (fresh && created.source === 'design' && /^[0-9a-f]{32}$/.test(created.project_id))
+      bindFreshRequirement(created.project_id);
     refresh(created.project_id, '', creating);
   });
-  const projectBox = el('select', { 'aria-label': '选择设计项目', onchange: () => refresh(projectBox.value, '', creating) },
+  const projectBox = el('select', { 'aria-label': '选择设计项目', onchange: () => {
+    if (!projects.some(p => p.project_id === projectBox.value)) return;
+    if (fresh && creating) bindFreshRequirement(projectBox.value);
+    refresh(projectBox.value, '', creating);
+  } },
     ...projects.map(p => option(p.project_id, p.display_name)));
   const createProjectFold = fold('新建设计项目', field('项目名称', name), createProject);
   left.append(section('设计项目', ...(projects.length ? [projectBox] : []), createProjectFold));
   if (!project) {
+    if (composeV3) pageHeading.setAttribute('data-route-focus', 'true');
     if (projects.length) projectBox.selectedIndex = -1;
-    right.append(el('p', {}, designProject !== null ? '未找到本项目的统一交接记录。'
-      : projects.length ? '请选择现有项目。' : '创建一个设计项目，开始第一次任务交接。'));
+    handoffStartLayout(panel, left, right, designProject !== null ? '未找到本项目的统一交接记录。'
+      : projects.length ? '请选择现有项目。' : '创建一个设计项目，开始第一次任务交接。',
+      fresh && freshRequirement ? freshRequirement.text : undefined);
     // `?create=1` MEANS "open the create form". Arriving with the form folded
     // away makes the route say one thing and the page do another: the person
     // who followed a "新建" link lands on a collapsed summary and has to
@@ -1360,7 +2061,6 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     // `left.querySelector('details')`, which picks the FIRST details in the
     // column and so silently opens some other card when one is added above.
     if (creating || !projects.length || fresh) createProjectFold.open = true;
-    if (fresh && freshRequirement) right.append(el('p', {}, '本次需求（尚未保存）：', freshRequirement.text));
     return;
   }
   projectBox.value = project.project_id;
@@ -1496,7 +2196,7 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   });
   morePlans.hidden = nextOffset === null;
   const objective = textBox('希望完成什么');
-  const freshText = fresh && freshRequirement?.project === project.project_id ? freshRequirement.text : '';
+  const freshText = fresh ? freshRequirementText(project.project_id) : '';
   if (freshText) objective.value = freshText;
   const output = el('select', {}, ...types.output_types.map(t => option(t.value, t.label)));
   const promptText = textBox('可以修改带入的提示词；不会改动库中条目。', 8000);
@@ -1590,16 +2290,42 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         : '方案已保存，可创建任务。';
     }));
   const title = el('input', { maxlength: 180, placeholder: '例如：修改启动页视觉',
-    'data-route-focus': creating ? 'true' : null });
+    'data-route-focus': creating && !composeV3 ? 'true' : null });
   const criteria = textBox('收到成果时，你会检查什么');
   const materials = textBox('写下供执行者参考的材料、要求或说明');
   if (freshText) materials.value = freshText;
   const scoringPolicy = textBox('粘贴质量门政策 JSON', 16000);
   const designCommands = textBox('粘贴命令数组 JSON', 16000);
-  const newTask = fold('新建交接任务', planForm, field('交接方案', plans),
+  let pickedContract: HandoffContractRef | undefined;
+  const contractNotice = el('div', {role: 'status'}, '默认不绑定行业交付合同。只有主动确认时才锁定版本。');
+  const contractOptIn = fold('包装交付合同（可选）', contractNotice,
+    action('查看正式包装合同', async () => {
+      const read = await api<{packagingHandoffContract?: {state:string; ref?:HandoffContractRef;
+        deliverables?:HandoffContractRole[]}}>('/domains');
+      const contract = read.packagingHandoffContract;
+      if (!contract || contract.state !== 'AVAILABLE' || !contract.ref || !Array.isArray(contract.deliverables)) {
+        pickedContract = undefined;
+        contractNotice.textContent = '正式合同未能读回，当前任务不会绑定。';
+        return;
+      }
+      const ref = contract.ref;
+      contractNotice.replaceChildren(el('span', {}, '包装设计 ' + ref.pack_version + ' · 合同 ' + ref.contract_version),
+        el('ul', {}, ...contract.deliverables.filter(role => role.required).map(role =>
+          el('li', {}, role.name + '（' + role.format + '）'))),
+        el('p', {}, '可核对 PSD、独立刀线及印刷 PDF 字节；ZIP 未接入，刀线可编辑性与 PDF/X 未验证。'),
+        action('确认锁定此合同', async () => {
+          pickedContract = ref;
+          contractNotice.textContent = '已选择包装合同 ' + ref.contract_version + '。创建任务后固定此版本。';
+        }),
+        action('不绑定合同', async () => {
+          pickedContract = undefined;
+          contractNotice.textContent = '当前任务不绑定行业合同。';
+        }));
+    }));
+  const taskCompose = el('div', { class: 'handoff-task-compose' }, field('交接方案', plans),
     el('p', {}, pin ? `链接中的方案将固定使用 r${pin.revision}；改选其他方案时，生成任务包使用该方案的最新修订。`
       : '生成任务包时绑定该方案的最新修订。'), morePlans, field('任务名称', title),
-    field('交接材料', materials), field('验收要求', criteria),
+    field('交接材料', materials), field('验收要求', criteria), contractOptIn,
     fold('能力命令（可选）', el('p', {}, '命令按能力名称声明。省略项目编号时，使用本项目。'),
       field('能力命令 JSON', designCommands)),
     fold('评分政策（可选）', field('评分政策 JSON', scoringPolicy)), action('创建任务', async () => {
@@ -1628,24 +2354,80 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
         acceptance: { professional_required: true, returned_asset_required: true, materials: materials.value.trim(),
           ...(commands ? { design_commands: commands } : {}),
           ...(policy !== undefined ? { quality_scoring_policy: policy } : {}),
+          ...(pickedContract ? { handoff_contract_ref: pickedContract } : {}),
           ...(pin?.plan === id ? { revision_policy: 'IMMUTABLE_PIN', plan_revision: pin.revision } : {}),
           delivery: needed(criteria.value, '请填写验收要求。'), data_origin: project.data_origin },
       });
       if (fresh) freshRequirement = null;
       refresh(project.project_id, created.task_id);
     }));
+  const newTask = fold('新建交接任务', el('div', { class: 'handoff-compose-grid' }, planForm, taskCompose));
   newTask.open = creating || requestedPlan !== null || !tasks.length;
-  planForm.open = !planList.plans.length;
+  planForm.open = !planList.plans.length || Boolean(freshText && requestedPlan === null);
+  if (freshText && requestedPlan === null) plans.selectedIndex = -1;
+  if (!selected && composeV3) {
+    panel.classList.add('handoff-compose');
+    pageHeading.setAttribute('data-route-focus', 'true');
+    const context = freshText
+      ? '本次需求已带入方案目标与交接材料；尚未创建交接任务。请按需保存方案，再填写验收要求。'
+      : fresh && freshRequirement?.project && freshRequirement.project !== project.project_id
+        ? '本次需求已绑定另一项目，未自动复制到当前项目。返回原项目可继续编辑。'
+        : '先选择已有方案或新建方案，再填写必要交接要求。创建任务前不会对外派发。';
+    right.append(el('section', { class: 'handoff-compose-context' },
+      el('h3', {}, project.display_name + ' · 开工'), el('p', {}, context)), newTask);
+    return;
+  }
   left.append(newTask);
   if (!selected) { right.append(el('p', {}, '创建或选择任务后，可以导出交接包并接回原件。')); return; }
 
   const task = await api<Task>('/v1/tasks/' + selected.task_id);
+  const mediaRoute = composeV3 && typeof window.matchMedia === 'function' && window.matchMedia('(min-width:900px)').matches && !creating && params.get('task') === task.task_id
+    && task.project_id === project.project_id && Array.isArray(task.results)
+    && task.results.some(row => Boolean(row.raw?.returnedVideo || row.raw?.returnedAsset));
+  if (mediaRoute) {
+    page.classList.add('handoff-media-route');
+    mediaContext.hidden = false;
+    mediaContext.textContent = '任务交接 / ' + project.display_name + ' · ' + originLabel(project);
+    pageHeading.textContent = task.title;
+    pageHeading.setAttribute('data-route-focus', 'true');
+    setNavigatorOpen?.(false);
+  }
   const { attempt, current, change, technical, finished, nextStep } = handoffProgress(task);
   const reload = () => refresh(project.project_id, task.task_id);
   const origin = originLabel(project);
-  right.append(section(task.title, el('p', {}, task.acceptance.delivery || '未填写交付要求'),
-    el('small', {}, (finished ? terminalLabels[task.lifecycle] : '人工交接') + ' · ' + origin),
-    el('p', {}, el('strong', {}, '下一步　'), nextStep)));
+  const taskIntro = mediaRoute
+    ? el('details', { class: 'handoff-card handoff-media-context-detail' },
+      el('summary', {}, el('strong', {}, '下一步　'), nextStep),
+      el('p', {}, el('strong', {}, '交付要求　'), task.acceptance.delivery || '未填写交付要求'),
+      el('small', {}, (finished ? terminalLabels[task.lifecycle] : '人工交接') + ' · ' + origin))
+    : section(task.title, el('p', {}, task.acceptance.delivery || '未填写交付要求'),
+      el('small', {}, (finished ? terminalLabels[task.lifecycle] : '人工交接') + ' · ' + origin),
+      el('p', {}, el('strong', {}, '下一步　'), nextStep));
+  const taskOverview = mediaRoute ? el('div', { class: 'handoff-task-overview' }, taskIntro) : null;
+  right.append(taskOverview ?? taskIntro);
+  if (task.acceptance.handoff_contract_snapshot) {
+    const ref = task.acceptance.handoff_contract_snapshot.ref;
+    const roleLabels: Record<string, string> = {'source-editable': '可编辑源稿', 'die-cut-template': '独立刀线模板',
+      'export-print': 'PDF 印刷交付档', 'handoff-package': 'ZIP 交付包'};
+    const states: Record<string, string> = {MISSING:'未附本版', NOT_IMPLEMENTED:'目前未接入；此项必需',
+      BYTES_VERIFIED:'固定字节已核对', BYTES_VERIFIED_PDF_X_NOT_RUN:'固定字节已核对；PDF/X 未验证',
+      BYTES_VERIFIED_EDITABILITY_NOT_RUN:'刀线 PDF 字节已核对；可编辑性未验证',
+      UNREADABLE:'已登记，但本版不可读', FORMAT_NOT_IN_CONTRACT:'已附原件不符合该合同所列格式'};
+    const proof = el('div', {role:'status'}, '正在读回固定合同及缺件…');
+    right.append(section('固定的包装交付合同', el('small', {}, ref.contract_id + ' · ' + ref.contract_version), proof));
+    try {
+      const support = await api<{handoff_contract?: {state: string; roles:HandoffContractRole[]}}>(
+        '/v1/tasks/' + task.task_id + '/completion');
+      const contract = support.handoff_contract;
+      if (contract?.state !== 'INCOMPLETE' || !Array.isArray(contract.roles)) {
+        proof.textContent = '固定合同未能核实。不得视为完整交付。';
+      } else {
+        proof.replaceChildren(el('ul', {}, ...contract.roles.map(role => el('li', {},
+          (roleLabels[role.name] ?? role.name) + '：' + (states[role.state] ?? '未核实')))),
+          el('p', {}, 'PDF/X 与专业验收未运行；整份合同未完成。'));
+      }
+    } catch { proof.textContent = '固定合同状态未能读回，不代表通过。'; }
+  }
   const snapshot = task.acceptance.design_project_state;
   if (snapshot) right.append(section('任务固定阶段',
     el('p', {}, `${stageLabels[snapshot.stage] ?? snapshot.stage} · r${snapshot.revision}`),
@@ -1656,13 +2438,15 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   }
 
   if (!finished && (!attempt || attempt.execution_state === 'PREPARED' || change)) {
-    right.append(section(change ? '再次交接' : '准备交接', action(change ? '生成下一轮任务包' : '生成任务包', async () => {
+    const nextCard = section(change ? '再次交接' : '准备交接', action(change ? '生成下一轮任务包' : '生成任务包', async () => {
       const prepared = attempt?.execution_state === 'PREPARED' ? attempt : await api<Attempt>(
         `/v1/tasks/${task.task_id}/attempts`, { idempotency_key: change?.verification_id ?? 'initial-handoff',
           base_fingerprint: change?.verification_id ?? '' });
       await api(`/v1/attempts/${prepared.attempt_id}/pack`, {});
       reload();
-    })));
+    }));
+    if (mediaRoute) nextCard.classList.add('handoff-media-next-action');
+    (taskOverview ?? right).append(nextCard);
   }
   const pack = attempt?.pack_ref;
   if (!finished && attempt && pack && (attempt.execution_state === 'WAITING_HANDOFF' || attempt.execution_state === 'HANDOFF_DECLARED')) {
@@ -1683,15 +2467,20 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,video/mp4,.mp4' });
       const summary = textBox('这次交回了什么');
       const native = nativeReturnForm(prefix, attempt, pack, action);
-      right.append(native.panel);
+      const pdf = printExportForm(prefix, attempt, pack, action);
+      const dieline = task.acceptance.handoff_contract_snapshot ? printExportForm(prefix, attempt, pack, action, true) : null;
+      right.append(native.panel, pdf.panel);
+      if (dieline) right.append(dieline.panel);
       right.append(section('等待外部结果', exportPack, field('返回原件（PNG / JPEG，或不超过 8 MiB 的 MP4）', file), field('交付说明', summary),
         action('导入这一版', async () => {
           const selectedFile = file.files?.[0];
           if (!selectedFile) throw new Error('请选择返回的原件。');
           const description = needed(summary.value, '请填写交付说明。');
           const attachment = native.selected();
+          const print = pdf.selected();
+          const cutting = dieline?.selected();
           if (selectedFile.type === 'video/mp4' || /[.]mp4$/i.test(selectedFile.name)) {
-            if (attachment) throw new Error('本轮视频不能同时登记 XCF。');
+            if (attachment || print || cutting) throw new Error('本轮视频不能同时绑定原件或印刷交付档。');
             if (!selectedFile.size || selectedFile.size > 8 * 1024 * 1024)
               throw new Error('请选择不超过 8 MiB 的本机 MP4 代理。母版保留在外部软件。');
             const content = new Uint8Array(await selectedFile.arrayBuffer());
@@ -1709,7 +2498,9 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
           }
           const asset = await importImage(project, selectedFile);
           await api(prefix + '/results', { data_origin: attempt.data_origin,
-            ...(attachment ? { editable_original_ref: attachment } : {}), result: {
+            ...(attachment ? { editable_original_ref: attachment } : {}),
+            ...(print ? { print_export_ref: print } : {}),
+            ...(cutting ? { dieline_ref: cutting } : {}), result: {
             schemaVersion: 'ai-work-lab/design-result/v1', resultId: 'image-' + attempt.attempt_id,
             taskId: task.task_id, attemptId: attempt.attempt_id, designProjectId: pack.design_project_id,
             planId: pack.plan_id, planRevision: revision, targetVersion: version, filename: selectedFile.name,
@@ -1722,6 +2513,8 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   }
 
   if (task.results.filter(row => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project, task));
+  if (new Set(task.results.filter(row => row.raw.returnedVideo).map(row => row.result_id)).size >= 2)
+    right.append(fixedVideoComparison(task, action));
   renderResultHistory(project, task, null, reload);
   if (reviewReturn?.taskHash === window.location.hash) {
     const saved = reviewReturn;
@@ -1741,13 +2534,16 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     for (const [index, result] of task.results.entries()) {
       if (fixedResult !== null && result.result_id !== fixedResult || focusedId !== null && result.result_id !== focusedId) continue;
       const asset = result.raw.returnedAsset;
-      const video = result.raw.returnedVideo ? fixedVideoPlayer(result, action) : null;
+      const packagingFiles = !!(task.acceptance.handoff_contract_snapshot
+        || result.raw.returnedPrintExport || result.raw.returnedDieline);
       const version = '返回版本 v' + (index + 1);
+      const video = result.raw.returnedVideo ? fixedVideoPlayer(result, action, false, version) : null;
       const heading = el('h3', {}, version);
       const content = el('div', { class: video ? 'handoff-review-result handoff-video-review' : 'handoff-review-result',
-        dataset: { reviewResult: result.result_id } });
+        dataset: { reviewResult: result.result_id, ...(packagingFiles ? { packagingFiles: 'true' } : {}) } });
       const media = el('div', { class: 'handoff-review-source' });
-      const history = el('div', { class: 'handoff-review-inspector' }, el('p', {}, result.raw.summary));
+      const completion = resultCompletionReadback(task, result);
+      const history = el('div', { class: 'handoff-review-inspector' }, completion.panel, el('p', {}, result.raw.summary));
       const box = el('section', { class: 'handoff-card' }, heading);
       if (asset || video) content.append(media);
       content.append(history);
@@ -1765,6 +2561,10 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       }
       box.append(content);
       right.append(box);
+      // Route rendering stages a detached tree and mounts it after the render promise.
+      // Start the scoped read only after that mount; abandoned trees never make a request.
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => void completion.refresh());
+      else void completion.refresh();
       if (result.binding?.amends_result_id) {
         const oldIndex = task.results.findIndex(row => row.result_id === result.binding?.amends_result_id);
         history.append(el('p', {}, oldIndex >= 0 ? `同轮补件 · 基于返回版本 v${oldIndex + 1} · 旧版不变`
@@ -1804,12 +2604,16 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
             return '未读回';
           };
           const exchange = files.roles.exchange?.state === 'NOT_REGISTERED'
-            ? '未登记；当前没有交换件登记通道，交接说明中的文件名不是已登记文件'
-            : stateText(files.roles.exchange);
-          roleNotice.replaceChildren(el('ul', {},
+            ? '本版本未登记；交接说明中的文件名不是已登记文件'
+            : files.roles.exchange?.state === 'AVAILABLE' ? '登记版本的 PDF 字节可读；PDF/X 未验证' : stateText(files.roles.exchange);
+          const cut = files.roles.dieline;
+          const cutState = cut?.state === 'AVAILABLE' ? '登记版本的 PDF 字节可读；可编辑性未验证'
+            : cut ? stateText(cut) : '本版本未登记';
+          roleNotice.replaceChildren(el('ul', packagingFiles ? { class: 'handoff-fixed-files' } : {},
             el('li', {}, '栅格预览：' + stateText(files.roles.preview)),
             el('li', {}, '可编辑原件：' + stateText(files.roles.editable_original, true)),
-            el('li', {}, '交换件：' + exchange),
+            el('li', {}, '印刷交付 PDF：' + exchange),
+            ...(packagingFiles ? [el('li', {}, '刀线 PDF：' + cutState)] : []),
             ...(result.raw.returnedVideo ? [el('li', {}, '视频原件：' + (files.roles.returned_video?.state === 'AVAILABLE' ? '固定字节可读' : '该版当前不可读'))] : [])),
           el('p', {}, '这里只核对本版本的登记文件，不判定交付要求是否齐全，不代表技术验收或专业签收。'));
         } catch (error) {
@@ -1817,37 +2621,68 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
           throw error;
         }
       }), roleNotice);
+      const cutting = result.raw.returnedDieline;
+      if (cutting) history.append(action('下载此版本刀线 PDF', async () => {
+        const read = await api<{ role: string; asset: LargeOriginal; editability_validation: string; content_state: string }>(
+          '/v1/results/' + result.result_id + '?view=dieline');
+        if (read.role !== 'dieline_template' || read.asset?.id !== cutting.id || read.asset.sha256 !== cutting.sha256
+            || read.asset.attempt_id !== result.attempt_id || read.asset.format !== 'pdf'
+            || read.content_state !== 'REQUIRES_FIXED_RESULT_STREAM')
+          throw new Error('刀线文件不是此版本带回的原件。');
+        await downloadLargeOriginal(result.result_id, read.asset, true);
+        notice.textContent = '固定刀线 PDF 已核对字节并发起下载；未验证可编辑性。';
+      }));
+      const print = result.raw.returnedPrintExport;
+      if (print) history.append(action('下载此版本 PDF 印刷交付档', async () => {
+        const read = await api<{ role: string; asset: LargeOriginal; pdf_x_validation: string; content_state: string }>(
+          '/v1/results/' + result.result_id + '?view=exchange');
+        if (read.role !== 'print_export' || read.asset?.id !== print.id || read.asset.sha256 !== print.sha256
+            || read.asset.attempt_id !== result.attempt_id || read.asset.format !== 'pdf'
+            || read.content_state !== 'REQUIRES_FIXED_RESULT_STREAM')
+          throw new Error('PDF 不是此版本的固定交付档。');
+        await downloadLargeOriginal(result.result_id, read.asset);
+        notice.textContent = '固定 PDF 已核对摘要并发起下载；未做 PDF/X 或专业印刷验收。';
+      }));
       const linked = result.raw.returnedEditableOriginal;
-      if (linked) history.append(action('取回该成果的固定 XCF', async () => {
-        const read = await api<{ role: string; asset: NativeReference & {attempt_id: string};
-          host_validation: string; content_base64: string }>(
+      if (linked) history.append(action(packagingFiles ? '下载此版本可编辑原稿' : '取回该成果的固定原件', async () => {
+        const read = await api<{ role: string; asset: LargeOriginal;
+          host_validation: string; content_base64?: string; content_state?: string }>(
           `/v1/results/${result.result_id}?view=editable-original`);
         if (read.role !== 'editable_original' || read.asset.id !== linked.id || read.asset.sha256 !== linked.sha256
             || read.asset.attempt_id !== result.attempt_id) throw new Error('读回的工程不是该轮绑定原件。');
+        if (!isNativeFormat(read.asset.format)) throw new Error('固定原件格式无法确认。');
+        if (read.content_state === 'REQUIRES_FIXED_RESULT_STREAM' && read.asset.transport === 'FIXED_BINARY_STREAM') {
+          await downloadLargeOriginal(result.result_id, read.asset);
+          notice.textContent = '已核对固定原件完整字节并发起下载。未通过宿主打开验证，不代表可编辑或已验收。';
+          return;
+        }
+        if (typeof read.content_base64 !== 'string') throw new Error('固定原件内容未读回。');
         const content = Uint8Array.from(atob(read.content_base64), b => b.charCodeAt(0));
         const val = new Uint8Array(await crypto.subtle.digest('SHA-256', content));
         const sha = 'sha256:' + Array.from(val, b => b.toString(16).padStart(2, '0')).join('');
         if (sha !== linked.sha256) throw new Error('固定工程的字节核验不符。');
         const url = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
-        const a = el('a', { href: url, download: 'historical-' + linked.id + '.xcf' });
+        const a = el('a', { href: url, download: 'historical-' + linked.id + '.' + read.asset.format });
         document.body.append(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         notice.textContent = '已取回固定原件。未通过宿主打开验证，不代表可编辑或已验收。';
       }));
       if (asset) {
         const preview = el('div');
-        media.append(action('查看原件 · ' + (result.raw.filename || asset.id), async () => {
+        media.append(action((packagingFiles ? '查看本版栅格预览 · ' : '查看原件 · ')
+          + (result.raw.filename || asset.id), async () => {
           preview.replaceChildren();
           const src = await fixedResultImage(result);
           preview.replaceChildren(el('img', { src, alt: result.raw.summary, class: 'handoff-preview' }),
-            el('a', { href: src, download: result.raw.filename || '原件' }, '保存原件'));
+            el('a', { href: src, download: result.raw.filename || (packagingFiles ? '栅格预览' : '原件') },
+              packagingFiles ? '下载本版栅格预览' : '保存原件'));
         }), preview);
       }
       if (video) media.append(video.panel);
       for (const review of result.verifications) {
         const label = review.checks?.revision_requested ? '已退回修改' :
           (review.axis === 'technical' ? (review.checks?.automatic_technical ? '自动技术核验' : '技术核验') : '专业验收')
-          + ' · ' + review.outcome;
+          + ' · 历史记录 ' + review.outcome;
         history.append(el('p', { class: 'handoff-review' }, el('strong', {}, label),
           review.checks?.quality_scoring ? ` · 评分 ${review.checks.quality_scoring.score} 分` : '',
           '　' + (review.detail || ''),

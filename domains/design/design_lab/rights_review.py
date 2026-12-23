@@ -70,6 +70,11 @@ def write_fields() -> frozenset:
     return frozenset(rights_ledger.field_names())
 
 
+def required_write_fields() -> frozenset:
+    """The mandatory keys declared by the same closed rights contract."""
+    return frozenset(rights_ledger.required_field_names())
+
+
 def readback(conn, project_id: str) -> dict:
     """The rights read-back for one project, computed from what is actually stored."""
     if rights_ledger.project_row(conn, project_id) is None:
@@ -166,21 +171,23 @@ class RightsReview:
                     if not (value is None and name in rights_ledger.optional_field_names())}
         payload = json.dumps(document, ensure_ascii=False, sort_keys=True)
         with closing(self._connect()) as conn:
-            existing = conn.execute('SELECT document_json FROM rights_decision'
-                                    ' WHERE decision_id = ?', (decision_id,)).fetchone()
-            if existing is not None:
-                if existing['document_json'] == payload:
-                    # A retry of the same submission is a replay, not a second decision:
-                    # the browser may resend after a lost response, and duplicating an
-                    # attestation would misreport what the human signed.
-                    return json.loads(existing['document_json'])
-                raise RightsReviewError(
-                    409, 'RIGHTS_DECISION_ID_TAKEN',
-                    f'{decision_id} is already filed with different content; a rights decision '
-                    'is append-only, so the correction is a new decision_id that supersedes it')
             try:
-                return rights_ledger.record(conn, project_id=project_id, document=document,
-                                            supersedes=supersedes)
+                with rights_ledger.write_transaction(conn):
+                    existing = conn.execute('SELECT project_id, supersedes, actor_kind, document_json'
+                                            ' FROM rights_decision WHERE decision_id = ?', (decision_id,)).fetchone()
+                    if existing is not None:
+                        if (existing['project_id'] == project_id and existing['supersedes'] == supersedes
+                                and existing['actor_kind'] is None and existing['document_json'] == payload):
+                            # A retry of the same submission is a replay, not a second decision:
+                            # the browser may resend after a lost response, and duplicating an
+                            # attestation would misreport what the human signed.
+                            return json.loads(existing['document_json'])
+                        raise RightsReviewError(
+                            409, 'RIGHTS_DECISION_ID_TAKEN',
+                            f'{decision_id} is already filed with a different request identity; a rights decision '
+                            'is append-only, so the correction is a new decision_id that supersedes it')
+                    return rights_ledger.record(conn, project_id=project_id, document=document,
+                                                supersedes=supersedes)
             except rights_ledger.RightsLedgerError as exc:
                 raise self._map(exc) from None
             except sqlite3.IntegrityError as exc:
@@ -196,6 +203,8 @@ class RightsReview:
         read-back answers 200 with NOT_REVIEWED), the second means a stored row no longer
         satisfies the contract it was written under, which no client can fix by retrying.
         """
+        if isinstance(exc, rights_ledger.RightsWriteBusy):
+            return RightsReviewError(503, exc.code, str(exc))
         if exc.code == 'RIGHTS_PROJECT_NOT_RECORDED':
             return RightsReviewError(404, exc.code, str(exc))
         if exc.code == 'RIGHTS_STORED_RECORD_INVALID':

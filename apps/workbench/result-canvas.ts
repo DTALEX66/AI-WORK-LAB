@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { api, errMsg, PageReadCancelledError } from './workbench.js';
+import { api, errMsg, PageReadCancelledError, WriteOutcomeUnknownError } from './workbench.js';
+import { canvasCoordinate, canvasDigest, canvasPlacementLimit, layoutKey, readCanvasPresentation, writeCanvasPresentation,
+  type CanvasPlacement, type CanvasPresentation, type CanvasReceipt } from './result-canvas-layout.js';
 import { el } from './ui-primitives.js';
 import Panzoom from './vendor/panzoom/panzoom.es.js';
 
@@ -11,17 +13,26 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 const digest = (value: unknown): value is string =>
   typeof value === 'string' && value.length === 71 && /^sha256:[0-9a-f]{64}$/.test(value);
 
-interface Project { project_id: string; display_name: string; source: 'design' | 'work'; data_origin?: unknown }
+interface Project { project_id: string; display_name: string; source: 'design' | 'work'; data_origin?: unknown; root_path?: unknown }
 interface ImageRef { id: string; version_id: string; sha256: string }
+interface VideoRef { role: 'returned_video'; media_type: 'video/mp4'; sha256:string; byte_size:number; duration_ms:number; width:number; height:number; codec:'h264'; inspection:'CONTAINER_PROBED' }
+function validVideoRef(value: unknown): value is VideoRef {
+  const bounded = (n: unknown, min: number, max: number) => typeof n === 'number' && Number.isSafeInteger(n) && n >= min && n <= max;
+  return record(value) && value.role === 'returned_video' && value.media_type === 'video/mp4' && digest(value.sha256)
+    && bounded(value.byte_size,16,8*1024*1024) && bounded(value.duration_ms,1,15*60*1000)
+    && bounded(value.width,1,3840) && bounded(value.height,1,2160) && value.codec === 'h264' && value.inspection === 'CONTAINER_PROBED';
+}
 interface Result {
   id: string;
   task: string;
+  contentHash: string | null;
   title: string;
   version: number;
   label: string;
   summary: string;
   image: ImageRef | null;
   video: boolean;
+  videoRef: VideoRef | null;
   missing: string;
 }
 
@@ -51,6 +62,16 @@ async function readProjects(): Promise<Project[]> {
   if (new Set(value.unified.map(project => project.project_id)).size !== value.unified.length)
     throw new CanvasReadError('refused', '项目编号不唯一，无法确认项目身份。');
   return value.unified;
+}
+
+export async function resolveUnifiedDesignProject(legacyId: string): Promise<string> {
+  if (!id(legacyId)) throw new CanvasReadError('refused','旧项目编号无效。');
+  const projects = await readProjects();
+  const design = projects.filter(p => p.source === 'design');
+  if (design.some(p => !id(p.root_path))) throw new CanvasReadError('failed','设计项目映射不完整。');
+  const matches = design.filter(p => p.root_path === legacyId);
+  if (matches.length !== 1) throw new CanvasReadError('refused', matches.length ? '此项目有重复映射，未打开目标。' : '未找到此项目的统一登记，未切换到其他项目。');
+  return matches[0]!.project_id;
 }
 
 function imageRef(value: unknown): ImageRef | null {
@@ -102,11 +123,13 @@ async function readResults(project: string): Promise<Result[]> {
           throw new CanvasReadError('refused', '成果的任务、执行尝试或固定编号不符。');
         seen.add(row.result_id);
         const image = imageRef(row.raw.returnedAsset);
-        const videoRef = row.raw.returnedVideo;
-        const video = record(videoRef) && videoRef.role === 'returned_video' && digest(videoRef.sha256);
+        const videoRef = validVideoRef(row.raw.returnedVideo) ? row.raw.returnedVideo : null;
+        const video = videoRef !== null;
+        if (image && video) throw new CanvasReadError('refused', '同一固定成果含有冲突的图片与视频原件引用。');
         const title = task.title;
         results.push({ id: row.result_id, task: taskId, title, version: i + 1,
-          label: text(row.raw.filename) || title, summary: text(row.raw.summary), image, video,
+          contentHash: canvasDigest(row.content_sha256) ? row.content_sha256 : null,
+          label: text(row.raw.filename) || title, summary: text(row.raw.summary), image, video, videoRef,
           missing: 'returnedAsset' in row.raw || 'returnedVideo' in row.raw ? '登记的媒体引用不完整。'
             : row.raw.returnedEditableOriginal ? '此版只登记了工程原件，未登记图片或视频预览。'
             : '此版未登记图片或视频原件。' });
@@ -137,7 +160,55 @@ async function readImage(result: string, expected: ImageRef, alt: string, signal
   return image;
 }
 
-const missingPreview = new Set(['RESULT_NOT_FOUND', 'RESULT_PREVIEW_ABSENT', 'RETURNED_ASSET_UNREADABLE']);
+async function readVideoStill(result: string, expected: VideoRef, alt: string, signal: AbortSignal): Promise<HTMLCanvasElement> {
+  const value=await api<unknown>('/v1/results/'+result+'?view=returned-video',undefined,{signal});
+  if (!record(value) || value.result_id!==result || !validVideoRef(value.video) || typeof value.content_base64!=='string'
+      || value.content_base64.length>4*Math.ceil((8*1024*1024)/3)) throw new Error('固定视频响应不完整或身份不符。');
+  const actual=value.video;
+  if (actual.sha256!==expected.sha256 || actual.byte_size!==expected.byte_size || actual.duration_ms!==expected.duration_ms
+      || actual.width!==expected.width || actual.height!==expected.height) throw new Error('视频原件身份与固定版本不符。');
+  const bytes=Uint8Array.from(atob(value.content_base64),byte=>byte.charCodeAt(0));
+  if (bytes.length!==expected.byte_size) throw new Error('视频原件字节数不符。');
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  if ('sha256:'+Array.from(hash,byte=>byte.toString(16).padStart(2,'0')).join('')!==expected.sha256) throw new Error('视频原件字节摘要不符。');
+  if (signal.aborted) throw new Error('此版预览读取已取消。');
+  const player=el('video',{preload:'auto'});player.muted=true;
+  const url=URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}));
+  try {
+    await new Promise<void>((resolve,reject)=>{
+      let timer:ReturnType<typeof setTimeout>;
+      const dispose=()=>{clearTimeout(timer);player.removeEventListener('loadeddata',loaded);player.removeEventListener('error',failed);signal.removeEventListener('abort',aborted)};
+      const loaded=()=>{dispose();resolve()};
+      const failed=()=>{dispose();reject(new Error('浏览器无法解码该版原件。'))};
+      const aborted=()=>{dispose();reject(new Error('此版预览读取已取消。'))};
+      timer=setTimeout(failed,10000);
+      player.addEventListener('loadeddata',loaded,{once:true});
+      player.addEventListener('error',failed,{once:true});
+      signal.addEventListener('abort',aborted,{once:true});
+      if(signal.aborted){aborted();return}
+      player.src=url;if(player.readyState>=2)loaded();
+    });
+    if(signal.aborted || player.readyState<2 || !Number.isFinite(player.duration) || player.duration<=0
+      || player.videoWidth!==expected.width || player.videoHeight!==expected.height) throw new Error('未能核对该版的可解码画面。');
+    // A leading black fade is often a poor board preview. Choose a bounded
+    // source-relative sample timestamp instead of inventing a thumbnail.
+    const sample=Math.min(1.25,player.duration/2);
+    if(sample>0) await new Promise<void>((resolve,reject)=>{
+      let timer:ReturnType<typeof setTimeout>;
+      const cleanup=()=>{clearTimeout(timer);player.removeEventListener('seeked',ready);player.removeEventListener('error',failed);signal.removeEventListener('abort',failed)};
+      const ready=()=>{cleanup();if(!signal.aborted&&player.readyState>=2&&Math.abs(player.currentTime-sample)<.125)resolve();else reject(new Error('指定静帧未读回。'))};
+      const failed=()=>{cleanup();reject(new Error('指定静帧解码失败。'))};
+      timer=setTimeout(failed,10000);player.addEventListener('seeked',ready,{once:true});player.addEventListener('error',failed,{once:true});signal.addEventListener('abort',failed,{once:true});
+      if(signal.aborted){failed();return}try { player.currentTime=sample; } catch { failed(); }
+    });
+    if(signal.aborted || player.seeking || player.readyState<2) throw new Error('指定静帧未读回。');
+    const scale=Math.min(1,480/Math.max(expected.width,expected.height));
+    const canvas=el('canvas',{role:'img','aria-label':alt+' · '+player.currentTime.toFixed(3)+' 秒定位',dataset:{snapshotSeconds:player.currentTime.toFixed(3)},width:Math.max(1,Math.round(expected.width*scale)),height:Math.max(1,Math.round(expected.height*scale))});
+    const ctx=canvas.getContext('2d');if(!ctx)throw new Error('浏览器无法创建固定静帧预览。');
+    ctx.drawImage(player,0,0,canvas.width,canvas.height);return canvas;
+  } finally {player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url)}
+}
+const missingPreview = new Set(['RESULT_NOT_FOUND', 'RESULT_PREVIEW_ABSENT', 'RETURNED_ASSET_UNREADABLE','VIDEO_RETURN_NOT_REGISTERED','VIDEO_RETURN_UNREADABLE']);
 
 function resultCard(project: string, result: Result, select: () => void,
     enqueue: (read: () => Promise<void>) => void, signal: AbortSignal) {
@@ -148,45 +219,46 @@ function resultCard(project: string, result: Result, select: () => void,
     'aria-label': result.label === result.title ? `选择 ${label}` : `选择 ${label} · ${result.title}`,
   });
   const kind = result.image ? '图片' : result.video ? '视频' : '缺少可预览原件';
-  const media = el('div', { class: 'result-canvas-media', dataset: { state: result.image ? 'unread' : result.video ? 'video' : 'missing' } });
+  const media = el('div', { class: 'result-canvas-media', dataset: { state: result.image || result.videoRef ? 'unread' : 'missing', ...(result.image || result.videoRef ? { previewSlot: '' } : {}) } });
   const status = el('p', { role: 'status' }, result.image ? '尚未读取此版图片。'
-    : result.video ? '已登记视频；在固定版本页核验与播放。' : result.missing);
+    : result.video ? '视频待核验；可读取固定静帧或进入审片。' : result.missing);
   const link = el('a', { href: handoffHash(project, result), 'aria-label': `${result.video ? '审片' : '固定成果记录'} · ${name}` },
     result.video ? '进入固定版本审片' : '查看固定成果记录');
   const card = el('article', { class: 'result-canvas-card', 'aria-label': name, dataset: { resultId: result.id } },
-    toggle, el('small', {}, `${result.title} · ${kind}`), media,
-    ...(result.summary ? [el('p', {}, result.summary)] : []), link);
+    toggle, media, el('small', {}, `${result.title} · ${kind}`), link,
+    ...(result.summary ? [el('details', {class:'result-canvas-summary'}, el('summary', {}, '交付说明'), el('p', {}, result.summary))] : []));
   media.append(status);
   let visible = true;
   let release = () => {};
-  if (result.image) {
-    const expected = result.image;
-    const preview = button('读取本版图片', () => {
+  if (result.image || result.videoRef) {
+    const imageRef = result.image, videoRef = result.videoRef;
+    const kindName = imageRef ? '图片' : '视频静帧';
+    const preview = button('读取本版' + kindName, () => {
       if (preview.getAttribute('aria-disabled') === 'true') return;
       preview.setAttribute('aria-disabled', 'true');
       media.dataset.state = 'loading';
       status.textContent = '正在读取并核对此版原件…';
       enqueue(async () => {
         try {
-          const image = await readImage(result.id, expected, `${name}的固定图片`, signal);
+          const image = imageRef ? await readImage(result.id, imageRef, `${name}的固定图片`, signal) : await readVideoStill(result.id, videoRef!, `${name}已核验视频的解码静帧`, signal);
           if (!media.isConnected || signal.aborted) return;
           media.dataset.previewSlot = '';
           media.prepend(image);
           media.dataset.state = 'ready';
-          status.textContent = '已核对图片原件。';
-          setPreviewLabel('本版图片已读取');
+          status.textContent = imageRef ? '已核对图片原件。' : '已核验固定视频；'+image.dataset.snapshotSeconds+' 秒定位预览，非专业验收。';
+          setPreviewLabel('本版' + kindName + '已读取');
           release();
         } catch (error) {
           if (!media.isConnected || signal.aborted) return;
           const missing = missingPreview.has(errMsg(error));
           media.dataset.state = missing ? 'missing' : 'failed';
-          status.textContent = (missing ? '此版登记的图片原件缺失或不可读。' : '此版图片读取或核验失败。')
+          status.textContent = (missing ? '此版登记的媒体原件缺失或不可读。' : '此版媒体读取或核验失败。')
             + ' 未显示替代文件。';
-          setPreviewLabel('重试读取本版图片');
+          setPreviewLabel('重试读取本版' + kindName);
           preview.removeAttribute('aria-disabled');
         }
       });
-    }, { 'data-canvas-action': 'read-image' });
+    }, { 'data-canvas-action': imageRef ? 'read-image' : 'read-video-still' });
     const setPreviewLabel = (value: string) => {
       preview.textContent = value;
       preview.setAttribute('aria-label', `${value} · ${name}`);
@@ -196,19 +268,52 @@ function resultCard(project: string, result: Result, select: () => void,
       const image = media.querySelector('img');
       image?.removeAttribute('src');
       image?.remove();
+      const canvas=media.querySelector('canvas');if(canvas){canvas.width=canvas.height=0;canvas.remove()}
       media.dataset.state = 'released';
-      status.textContent = '已释放视野外的图片；可重新读取并核对。';
-      setPreviewLabel('重新读取本版图片');
+      status.textContent = '已释放视野外的预览；可重新读取并核对。';
+      setPreviewLabel('重新读取本版' + kindName);
       preview.removeAttribute('aria-disabled');
     };
     card.addEventListener('focusout', () => queueMicrotask(release));
-    setPreviewLabel('读取本版图片');
+    setPreviewLabel('读取本版' + kindName);
     media.append(preview);
   }
   return { card, toggle, setVisible: (value: boolean) => { visible = value; release(); } };
 }
 
-function resultBoard(project: string, rows: Result[]): HTMLElement {
+function createResultGroups(rows: Result[]) {
+  const root=el('div',{class:'result-canvas-groups','aria-label':'按所属任务查看固定成果'});
+  const groups=new Map<string,{section:HTMLElement;grid:HTMLElement;count:HTMLElement;total:number}>();
+  for(const row of rows){
+    let g=groups.get(row.task);
+    if(!g){
+      const count=el('span',{class:'result-canvas-group-count'});
+      const grid=el('div',{class:'result-canvas-grid'});
+      const section=el('section',{class:'result-canvas-group',dataset:{taskId:row.task},'aria-label':row.title||'未命名任务'},
+        el('header',{class:'result-canvas-group-head'},el('h3',{},row.title||'未命名任务'),count),grid);
+      g={section,grid,count,total:0};groups.set(row.task,g);root.append(section);
+    }
+    g.total++;
+  }
+  return {root,place(cards:ReadonlyMap<string,HTMLElement>,selected:ReadonlySet<string>,aligned:HTMLElement,alignmentActive:boolean,destination?:(row:Result,card:HTMLElement)=>HTMLElement|null){
+    const remaining=new Map<string,number>();
+    for(const row of rows){
+      const card=cards.get(row.id)!;const g=groups.get(row.task)!;
+      const floating=destination?.(row,card);
+      if(alignmentActive&&selected.has(row.id))aligned.append(card);
+      else if(floating)floating.append(card);
+      else {g.grid.append(card);remaining.set(row.task,(remaining.get(row.task)??0)+1);}
+    }
+    for(const [task,g] of groups){
+      const visible=remaining.get(task)??0;g.section.hidden=visible===0;
+      g.count.textContent=visible===g.total?`${g.total} 个固定版本`:`${visible}/${g.total} 个固定版本 · 其余在${alignmentActive?'对齐区':'固定摆放区'}`;
+      g.section.style.setProperty('--rc-group-cols',String(Math.min(3,Math.max(1,visible))));
+    }
+  }};
+}
+const localCanvasDrafts = new Map<string, { base: number; layout: CanvasPresentation }>();
+
+function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | string): HTMLElement {
   const selected = new Set<string>();
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -227,26 +332,34 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
   const aligned = el('div', { class: 'result-canvas-grid' });
   const alignment = el('section', { class: 'result-canvas-alignment', hidden: '', 'aria-label': '本次临时对齐区' },
     el('h3', {}, '本次临时对齐'), aligned);
-  const grid = el('div', { class: 'result-canvas-grid', 'aria-label': '已读回的固定成果' });
-  const scene = el('div', { class: 'result-canvas-scene' }, alignment, grid);
+  const groups=createResultGroups(rows);
+  const placed = el('div', { class: 'result-canvas-placed', 'aria-label': '固定摆放的成果' });
+  const scene = el('div', { class: 'result-canvas-scene' }, alignment, groups.root, placed);
   const box = el('div', { class: 'result-canvas-box', hidden: '', 'aria-hidden': 'true' });
   const viewport = el('div', { class: 'result-canvas-view', tabindex: 0, role: 'region',
     'aria-label': '项目成果画布视口', 'aria-describedby': 'result-canvas-help', dataset: { mode: 'pan' } }, scene, box);
   const refreshTools = () => {
     selection.textContent = selected.size ? `已选择 ${selected.size} 件` : '未选择成果';
     align.disabled = selected.size < 2;
+    refreshPresentationTools();
   };
   const tiles = rows.map(row => resultCard(project, row, () => {
     if (!selected.delete(row.id)) selected.add(row.id);
     byId.get(row.id)?.toggle.setAttribute('aria-pressed', String(selected.has(row.id)));
     refreshTools();
   }, enqueue, signal));
+  const cards=new Map(rows.map((r,i)=>[r.id,tiles[i]!.card]));
   const byId = new Map(rows.map((row, i) => [row.id, tiles[i]!]));
   const byCard = new Map(tiles.map(tile => [tile.card, tile]));
   const arrange = (alignSelection: boolean) => {
     const active = document.activeElement;
-    rows.forEach((row, index) => {
-      (alignSelection && selected.has(row.id) ? aligned : grid).append(tiles[index]!.card);
+    groups.place(cards,selected,aligned,alignSelection,(row,card)=>{
+      const point=positions.get(row.id);
+      const floating=!alignSelection && Boolean(point && row.contentHash && point.content_sha256===row.contentHash && !unavailable.has(row.id));
+      card.classList.toggle('result-canvas-card-placed',floating);
+      card.style.left=floating&&point?point.x+'px':'';
+      card.style.top=floating&&point?point.y+'px':'';
+      return floating?placed:null;
     });
     alignment.hidden = !alignSelection;
     if (active instanceof HTMLElement && scene.contains(active)) active.focus({ preventScroll: true });
@@ -258,7 +371,7 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
   let camera: ReturnType<typeof Panzoom> | undefined;
   let painted = { x: 0, y: 0, scale: 1 };
   let mapDirty = true, mapFrame = 0;
-  let extent = { width: 1, height: 1 };
+  let extent = { left: 0, top: 0, width: 1, height: 1 };
   const svg = <T extends keyof SVGElementTagNameMap>(tag: T) => document.createElementNS('http://www.w3.org/2000/svg', tag);
   const mapArt = svg('svg'), mapItems = svg('path'), mapWindow = svg('rect');
   mapArt.setAttribute('preserveAspectRatio', 'none');
@@ -278,8 +391,9 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
       if (!viewport.isConnected) return;
       const { x, y, scale: z } = painted;
       if (mapDirty) {
-        extent = { width: Math.max(1, scene.offsetWidth), height: Math.max(1, scene.offsetHeight) };
-        mapArt.setAttribute('viewBox', `0 0 ${extent.width} ${extent.height}`);
+        const s = surfaceBounds();
+        extent = { left: s.left, top: s.top, width: s.right - s.left, height: s.bottom - s.top };
+        mapArt.setAttribute('viewBox', `${extent.left} ${extent.top} ${extent.width} ${extent.height}`);
         const origin = scene.getBoundingClientRect();
         mapItems.setAttribute('d', tiles.map(({ card }) => {
           const r = card.getBoundingClientRect();
@@ -297,9 +411,11 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
     if (!camera) return;
     // Always leave some of the work surface recoverable by dragging, even with extreme zoom.
     const pad = Math.min(48, scene.offsetWidth * z / 2, scene.offsetHeight * z / 2);
-    const bound = (p: number, size: number, space: number) =>
-      Math.max((pad - size * z) / z, Math.min((space - pad) / z, p));
-    camera.pan(bound(x, scene.offsetWidth, viewport.clientWidth), bound(y, scene.offsetHeight, viewport.clientHeight));
+    const surface = surfaceBounds();
+    const bound = (p: number, min: number, max: number, space: number) =>
+      Math.max((pad - max * z) / z, Math.min((space - pad) / z - min, p));
+    camera.pan(bound(x, surface.left, surface.right, viewport.clientWidth),
+      bound(y, surface.top, surface.bottom, viewport.clientHeight));
   };
   const zoomAt = (value: number, px = viewport.clientWidth / 2, py = viewport.clientHeight / 2) => {
     if (!camera) return;
@@ -324,11 +440,12 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
   };
   const fitView = () => {
     if (!camera || !viewport.clientWidth || !viewport.clientHeight) return;
-    const w = scene.offsetWidth, h = scene.offsetHeight;
+    const s = surfaceBounds();
+    const w = s.right - s.left, h = s.bottom - s.top;
     const best = Math.min(1, (viewport.clientWidth - 16) / w, (viewport.clientHeight - 16) / h);
     const z = Math.max(minScale, best);
     camera.zoom(z);
-    panTo((viewport.clientWidth / z - w) / 2, (viewport.clientHeight / z - h) / 2, z);
+    panTo((viewport.clientWidth / z - w) / 2 - s.left, (viewport.clientHeight / z - h) / 2 - s.top, z);
     updateScale();
     actionState.textContent = best < minScale ? '已缩至最小比例；其余成果可用缩略导航定位。' : '已缩放至适合视口。';
   };
@@ -359,9 +476,7 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
     setBoxMode(false);
     actionState.textContent = '已恢复初始排列与 100% 缩放，并清除选择。';
   }, { 'data-canvas-action': 'reset' });
-  arrange(false);
-  refreshTools();
-  updateScale();
+  // Initialize after the presentation controls and their state exist.
 
   const nudge = (dx: number, dy: number) => {
     if (!camera) return;
@@ -419,7 +534,7 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
   };
   viewport.addEventListener('pointerdown', event => {
     if (!camera || drag || event.pointerType !== 'mouse' || event.button !== 0
-        || !(event.target instanceof Element) || event.target.closest('button,a,input,select,textarea,[contenteditable]')) return;
+        || !(event.target instanceof Element) || event.target.closest('button,a,input,select,textarea,summary,[contenteditable]')) return;
     const { x, y } = localPoint(event);
     const view = camera.getPan();
     drag = { id: event.pointerId, x, y, currentX: x, currentY: y, viewX: view.x, viewY: view.y,
@@ -500,17 +615,226 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
     const r = mapArt.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
     const z = camera.getScale();
-    const x = clamp((event.clientX - r.left) / r.width, 1) * extent.width;
-    const y = clamp((event.clientY - r.top) / r.height, 1) * extent.height;
+    const x = extent.left + clamp((event.clientX - r.left) / r.width, 1) * extent.width;
+    const y = extent.top + clamp((event.clientY - r.top) / r.height, 1) * extent.height;
     panTo(viewport.clientWidth / (2 * z) - x, viewport.clientHeight / (2 * z) - y);
   };
   map.addEventListener('keydown', event => { if (keyPan(event, 160)) event.preventDefault(); }, { signal });
 
+  const presentationStatus = el('span', { role: 'status', class: 'result-canvas-layout-state' });
+  const staleSummary = el('p', { hidden: '', class: 'result-canvas-layout-stale' });
+  const positions = new Map<string, CanvasPlacement>();
+  const byResult = new Map(rows.map(row => [row.id, row]));
+  let loaded: CanvasReceipt | null = typeof initial === 'string' ? null : initial;
+  let unavailable = new Set<string>();
+  let pendingLayout = false, conflict = false;
+  let baseline = '';
+  function surfaceBounds() {
+    let left = 0, top = 0, right = Math.max(1, scene.offsetWidth), bottom = Math.max(1, scene.offsetHeight);
+    for (const point of positions.values()) {
+      const card = byId.get(point.result_id)?.card;
+      if (!card?.classList.contains('result-canvas-card-placed')) continue;
+      left = Math.min(left, point.x); top = Math.min(top, point.y);
+      right = Math.max(right, point.x + card.offsetWidth + 16);
+      bottom = Math.max(bottom, point.y + card.offsetHeight + 16);
+    }
+    return { left, top, right, bottom };
+  }
+  function oneSelected(): Result | undefined {
+    return selected.size === 1 ? byResult.get(selected.values().next().value!) : undefined;
+  }
+  function markStatus(message: string): void {
+    presentationStatus.textContent = message;
+  }
+  function paintUnavailable(): void {
+    staleSummary.hidden = !unavailable.size;
+    staleSummary.textContent = unavailable.size ? `${unavailable.size} 个固定位置的原版已不可用；未替换为新版。` : '';
+    dropMissing.hidden = !unavailable.size;
+  }
+  function setPlacements(receipt: CanvasReceipt | null, draft?: CanvasPresentation): void {
+    positions.clear();
+    unavailable = new Set(receipt?.unavailable_placements.map(item => item.result_id) ?? []);
+    for (const point of draft?.placements ?? receipt?.layout.placements ?? []) {
+      positions.set(point.result_id, { ...point });
+      if (byResult.get(point.result_id)?.contentHash !== point.content_sha256) unavailable.add(point.result_id);
+    }
+    paintUnavailable();
+  }
+  function applyCamera(value: CanvasPresentation['camera']): void {
+    if (!camera) return;
+    if (!value) { homeView(); return; }
+    const zoom = value.zoom_bp / 10000;
+    camera.zoom(zoom);
+    panTo(value.x, value.y, zoom);
+    updateScale();
+  }
+  function snapshot(): CanvasPresentation {
+    const view = camera?.getPan() ?? { x: 0, y: 0 };
+    return {
+      camera: { x: canvasCoordinate(view.x), y: canvasCoordinate(view.y),
+        zoom_bp: Math.round((camera?.getScale() ?? 1) * 10000) },
+      placements: Array.from(positions.values()).map(point => ({ ...point })),
+    };
+  }
+  function savedStatus(receipt: CanvasReceipt): string {
+    return receipt.revision ? '已恢复固定布局 · 修订 ' + receipt.revision : '尚未保存固定布局。';
+  }
+  const movePosition = (dx: number, dy: number) => {
+    const row = oneSelected();
+    if (!row?.contentHash) return;
+    const old = positions.get(row.id);
+    if (!old && positions.size >= canvasPlacementLimit) {
+      markStatus('固定位置已达 60 件；先移除一个位置。');
+      return;
+    }
+    const bounds = byId.get(row.id)!.card.getBoundingClientRect();
+    const origin = scene.getBoundingClientRect();
+    const x = old?.x ?? (bounds.left - origin.left) / painted.scale;
+    const y = old?.y ?? (bounds.top - origin.top) / painted.scale;
+    positions.set(row.id, { result_id: row.id, content_sha256: row.contentHash,
+      x: canvasCoordinate(x + dx), y: canvasCoordinate(y + dy) });
+    unavailable.delete(row.id);
+    arrange(false);
+    paintUnavailable();
+    refreshPresentationTools();
+    markStatus('固定位置已改，尚未保存。');
+  };
+  const goLeft = button('左移', () => movePosition(-32, 0), { 'aria-label': '固定位置左移' });
+  const goRight = button('右移', () => movePosition(32, 0), { 'aria-label': '固定位置右移' });
+  const goUp = button('上移', () => movePosition(0, -32), { 'aria-label': '固定位置上移' });
+  const goDown = button('下移', () => movePosition(0, 32), { 'aria-label': '固定位置下移' });
+  const pin = button('固定当前卡位置', () => movePosition(0, 0));
+  const unpin = button('取消固定位置', () => {
+    const row = oneSelected();
+    if (!row) return;
+    positions.delete(row.id);
+    unavailable.delete(row.id);
+    arrange(false); paintUnavailable(); refreshPresentationTools();
+    markStatus('已移除此固定位置，尚未保存。');
+  });
+  const dropMissing = button('移除不可用位置', () => {
+    for (const id of unavailable) positions.delete(id);
+    unavailable.clear();
+    arrange(false); paintUnavailable(); refreshPresentationTools();
+    markStatus('已移除不可用的固定位置，尚未保存。');
+  }, { hidden: '' });
+  const savePresentation = button('保存画布布局', () => { void saveBoard(); });
+  const loadPresentation = button('重新读取已保存布局', () => { void reloadBoard(); });
+  function refreshPresentationTools(): void {
+    const row = oneSelected();
+    for (const control of [pin, goLeft, goRight, goUp, goDown]) control.disabled = !row?.contentHash || pendingLayout;
+    unpin.disabled = !row || !positions.has(row.id) || pendingLayout;
+    reapplyDraft.hidden = !loaded || !remembered || remembered.base === loaded.revision;
+    dropMissing.disabled = pendingLayout;
+    savePresentation.disabled = !loaded || pendingLayout || conflict || unavailable.size > 0;
+    loadPresentation.disabled = pendingLayout;
+  }
+  function startStored(receipt: CanvasReceipt, draft?: CanvasPresentation): void {
+    loaded = receipt;
+    conflict = false;
+    setPlacements(receipt);
+    arrange(false);
+    applyCamera(receipt.layout.camera);
+    baseline = layoutKey(snapshot());
+    if (draft) {
+      setPlacements(receipt, draft);
+      arrange(false);
+      applyCamera(draft.camera);
+      markStatus('已找回本窗口未保存草稿；服务器未被写入。');
+    } else {
+      markStatus(savedStatus(receipt));
+    }
+    refreshPresentationTools();
+  }
+  async function reloadBoard(): Promise<void> {
+    if (pendingLayout) return;
+    if (baseline && layoutKey(snapshot()) !== baseline
+        && !window.confirm('重新读取会舍弃当前未保存的摆放与视角，继续吗？')) return;
+    pendingLayout = true;
+    refreshPresentationTools();
+    try {
+      const receipt = await readCanvasPresentation(project, signal);
+      if (!signal.aborted) { localCanvasDrafts.delete(project); startStored(receipt); }
+    } catch (error) {
+      if (!signal.aborted) markStatus('布局未读回：' + errMsg(error));
+    } finally {
+      pendingLayout = false; refreshPresentationTools();
+    }
+  }
+  async function saveBoard(): Promise<void> {
+    if (!loaded || pendingLayout || conflict || unavailable.size) return;
+    const expected = loaded.revision;
+    const proposed = snapshot();
+    const key = layoutKey(proposed);
+    pendingLayout = true;
+    markStatus('正在保存当前视角与固定成果位置…');
+    refreshPresentationTools();
+    function finish(receipt: CanvasReceipt) {
+      if (layoutKey(receipt.layout) !== key || receipt.revision < expected || receipt.unavailable_placements.length)
+        throw new Error('保存回执内容与本次布局不符。');
+      loaded = receipt;
+      baseline = key;
+      if (!signal.aborted && layoutKey(snapshot()) === key) {
+        localCanvasDrafts.delete(project);
+        markStatus('布局已保存 · 修订 ' + receipt.revision);
+      } else if (!signal.aborted) {
+        markStatus('本次布局已保存；其后还有未保存的更改。');
+      } else if (layoutKey(localCanvasDrafts.get(project)?.layout ?? proposed) === key) {
+        localCanvasDrafts.delete(project);
+      }
+    }
+    try {
+      finish(await writeCanvasPresentation(project, expected, proposed));
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof WriteOutcomeUnknownError) {
+        conflict = true; // No blind retry while the outcome remains pending.
+        try {
+          finish(await readCanvasPresentation(project, signal));
+          conflict = false;
+        } catch {
+          markStatus('保存结果待核对，草稿仍在。请先重新读取，不会自动重发。');
+        }
+      } else {
+        const message = errMsg(error);
+        conflict = message.includes('CANVAS_REVISION_CONFLICT') || message.includes('回执内容');
+        markStatus(conflict ? '布局可能已变化，当前草稿未被覆盖。请先重新读取。' : '未收到成功保存回执：' + message);
+      }
+    } finally {
+      pendingLayout = false; refreshPresentationTools();
+    }
+  }
+  const remembered = localCanvasDrafts.get(project);
+  const startingDraft = remembered && loaded && remembered.base === loaded.revision ? remembered.layout : undefined;
+  const reapplyDraft = button('重新应用本窗口草稿', () => {
+    if (!loaded || !remembered) return;
+    const draft = remembered.layout;
+    if (!window.confirm('把旧草稿应用到当前画布？不会自动保存。')) return;
+    startStored(loaded, draft);
+  }, { hidden: '' });
+  const controls = el('details', { class: 'result-canvas-layout-controls' },
+    el('summary', {}, '固定摆放与保存'), el('div', { class: 'result-canvas-layout-actions' },
+      el('div', { role: 'group', 'aria-label': '所选成果的位置' }, pin, goLeft, goRight, goUp, goDown, unpin),
+      el('div', { role: 'group', 'aria-label': '保存与恢复布局' }, savePresentation, loadPresentation, reapplyDraft, dropMissing)),
+    presentationStatus, staleSummary);
+  setPlacements(loaded, startingDraft);
+  if (loaded) markStatus(savedStatus(loaded));
+  else markStatus('布局未读回，仍可浏览固定成果：' + initial);
+  arrange(false); refreshTools(); updateScale();
+  window.addEventListener('beforeunload', event => {
+    if (!baseline || layoutKey(snapshot()) === baseline) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }, { signal });
+
   const workspace = el('div', { class: 'result-canvas-workspace' }, el('div', {
     class: 'result-canvas-tools', role: 'group', 'aria-label': '画布视图操作',
-  }, selection, smaller, scale, larger, home, fit, boxMode, align, reset), actionState, viewport,
+  }, selection,
+    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '缩放' }, smaller, scale, larger),
+    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '视口定位' }, home, fit),
+    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '选择与视图排列' }, boxMode, align, reset)), actionState, controls, el('div', { class: 'result-canvas-stage' }, viewport, map),
   el('div', { class: 'result-canvas-foot' }, el('p', { id: 'result-canvas-help', class: 'result-canvas-help' },
-    '拖动浏览 · Ctrl + 滚轮缩放 · Shift + 拖动框选。视口聚焦后可用方向键移动、+/− 缩放、Home 回原点；缩略图可点按或用方向键定位。'), map));
+    '拖动浏览 · Ctrl + 滚轮缩放 · Shift + 拖动框选。视口聚焦后可用方向键移动、+/− 缩放、Home 回原点；缩略图可点按或用方向键定位。')));
 
   // The router first renders into a detached stage and commits it before the next frame.
   requestAnimationFrame(() => {
@@ -536,6 +860,8 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
         scheduleMap();
       },
     });
+    if (loaded) startStored(loaded, startingDraft);
+    else baseline = layoutKey(snapshot());
     const sizes = new ResizeObserver(() => { mapDirty = true; scheduleMap(); });
     sizes.observe(scene);
     sizes.observe(viewport);
@@ -544,10 +870,14 @@ function resultBoard(project: string, rows: Result[]): HTMLElement {
     const visibility = new IntersectionObserver(entries => {
       for (const entry of entries) byCard.get(entry.target as HTMLElement)?.setVisible(entry.isIntersecting);
     }, { root: viewport, rootMargin: '160px' });
-    for (const [i, tile] of tiles.entries()) if (rows[i]!.image) visibility.observe(tile.card);
+    for (const [i, tile] of tiles.entries()) if (rows[i]!.image || rows[i]!.videoRef) visibility.observe(tile.card);
     const removed = new MutationObserver(() => {
       if (workspace.isConnected) return;
       stopDrag(false);
+      if (loaded && baseline && layoutKey(snapshot()) !== baseline) {
+        if (localCanvasDrafts.size >= 10) localCanvasDrafts.delete(localCanvasDrafts.keys().next().value!);
+        localCanvasDrafts.set(project, { base: loaded.revision, layout: snapshot() });
+      }
       lifecycle.abort();
       pending.length = 0;
       cancelAnimationFrame(mapFrame);
@@ -569,8 +899,9 @@ export async function renderResultCanvas(target: HTMLElement, hash: string): Pro
   const heading = el('h2', { tabindex: '-1', 'data-route-focus': 'true' }, '项目成果画布');
   const status = el('p', { role: 'status', class: 'view-hint' });
   const page = el('section', { class: 'result-canvas' },
-    el('div', { class: 'page-head' }, el('div', {}, heading,
-      el('p', {}, '只读 · 选择、缩放和对齐仅在本次页面生效，刷新后归位；不修改原件或验收状态。'))), status);
+    el('div', { class: 'page-head creative-canvas-head' }, el('div', {},
+      el('small', { class: 'creative-canvas-kicker' }, '创意制作 / 外部成果'), heading,
+      el('p', {}, '成果保留原版本；临时对齐不会写入，固定摆放和视角需要明确保存。'))), status);
   target.append(page);
   const state = (key: string, message: string) => { page.dataset.state = key; status.textContent = message; };
   const choose = () => el('a', { href: route }, '返回设计项目列表');
@@ -604,13 +935,18 @@ export async function renderResultCanvas(target: HTMLElement, hash: string): Pro
     if (project.source !== 'design') throw new CanvasReadError('refused', '链接指向非设计项目。');
     heading.textContent += ` · ${project.display_name || projectId}`;
     state('loading', '正在读取本项目的任务与固定成果…');
-    page.append(el('nav', { class: 'result-canvas-tools', 'aria-label': '成果画布导航' },
+    page.append(el('nav', { class: 'result-canvas-tools creative-canvas-links', 'aria-label': '成果画布导航' },
       choose(), el('a', { href: handoffHash(projectId) }, '返回本项目交接')));
     const rows = await readResults(projectId);
     const source = project.data_origin === 'test' ? '测试项目 · ' : project.data_origin === 'demo' ? '演示项目 · ' : '';
     state(rows.length ? 'ready' : 'empty', source + (rows.length ? `已读回 ${rows.length} 件固定成果。`
       : '本项目尚无已返回的设计成果。'));
-    if (rows.length) page.append(resultBoard(projectId, rows));
+    const layout = await readCanvasPresentation(projectId).catch((error: unknown) => {
+      if (error instanceof PageReadCancelledError) throw error;
+      return errMsg(error);
+    });
+    if (rows.length || typeof layout !== 'string' && layout.revision > 0) page.append(resultBoard(projectId, rows, layout));
+    else if (typeof layout === 'string') page.append(el('p', { role: 'status' }, '画布布局未读回：' + layout));
   } catch (error) {
     if (error instanceof PageReadCancelledError) return;
     const message = errMsg(error);

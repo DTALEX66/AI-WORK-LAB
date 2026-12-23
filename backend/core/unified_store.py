@@ -231,6 +231,18 @@ def result_digest(raw: dict, vocabulary: str | None) -> str:
     return binding_rules.canonical_digest(raw)
 
 
+def result_digest_matches(result: dict) -> bool:
+    """Only the declared, supported digest vocabulary can certify a current result."""
+    vocabulary = result.get("digest_vocabulary")
+    raw = result.get("raw")
+    if vocabulary not in (DIGEST_V1, DIGEST_V2) or not isinstance(raw, dict):
+        return False
+    try:
+        return result_digest(raw, vocabulary) == result.get("content_sha256")
+    except (TypeError, ValueError, RecursionError):
+        return False
+
+
 def _provenance(row) -> str:
     value = row.get("origin_provenance") if isinstance(row, dict) else None
     return origins.PROVENANCE_ENFORCED if value == origins.PROVENANCE_ENFORCED \
@@ -265,7 +277,9 @@ class UnifiedStore:
             # A gate must not be able to migrate the database it is auditing. An
             # old store is read as it is and its gaps are reported, never repaired
             # by opening it for write.
-            self.conn = sqlite3.connect("file:" + str(path).replace("\\", "/") + "?mode=ro",
+            # as_uri() percent-encodes native path fragments (e.g. '#' in a
+            # Windows workspace) instead of treating them as SQLite URI syntax.
+            self.conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro",
                                         uri=True, check_same_thread=False)
         else:
             self.conn = sqlite3.connect(str(path), check_same_thread=False)
@@ -283,6 +297,8 @@ class UnifiedStore:
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.execute("PRAGMA foreign_keys=ON")
             self.conn.executescript(_SCHEMA)
+            from backend.core.project_canvas import SCHEMA as CANVAS_LAYOUT_SCHEMA
+            self.conn.execute(CANVAS_LAYOUT_SCHEMA)
             self._add_missing_columns()
             self.conn.commit()
 
@@ -384,6 +400,20 @@ class UnifiedStore:
         task["results"] = self.list_results(task_id=task_id)
         return task
 
+    def read_task_snapshot(self, task_id: str) -> dict | None:
+        """Read a complete committed task from a private connection and one WAL snapshot.
+
+        Keep get_task on the caller connection for write paths that need their
+        uncommitted state. HTTP GETs must not share the mutable writer cursor.
+        """
+        reader = self.open_readonly(self.path)
+        try:
+            reader.conn.execute("BEGIN")
+            return reader.get_task(task_id)
+        finally:
+            reader.conn.rollback()
+            reader.close()
+
     def list_tasks(self, project_id: str | None = None) -> list[dict]:
         if project_id:
             rows = self.conn.execute(
@@ -415,6 +445,9 @@ class UnifiedStore:
                 raise StoreError("TASK_NOT_FOUND")
             if expected_revision is not None and expected_revision != row["revision"]:
                 raise StoreError("TASK_REVISION_CONFLICT store revision is " + repr(row["revision"]))
+            if (row["lifecycle"] == "ARCHIVED" and lifecycle != "ARCHIVED"
+                    or row["lifecycle"] == "CANCELLED" and lifecycle not in ("CANCELLED", "ARCHIVED")):
+                raise StoreError("TASK_NOT_OPEN")
             if current_attempt_id is not None:
                 attempt = self.get_attempt(current_attempt_id)
                 if attempt is None or attempt["task_id"] != task_id:
@@ -439,36 +472,72 @@ class UnifiedStore:
     def create_attempt(self, task_id: str, *, idempotency_key: str, execution_mode: str,
                        base_fingerprint: str = "", executor_ref: str | None = None,
                        data_origin: str | None = None,
-                       candidate_version: str = "") -> tuple[dict, bool]:
+                       candidate_version: str = "",
+                       strict_design_handoff: bool = False) -> tuple[dict, bool]:
         """(attempt, created). Idempotent on (task_id, idempotency_key)."""
         if execution_mode not in EXECUTION_MODES:
             raise StoreError(_unknown("EXECUTION_MODE_UNKNOWN", execution_mode, EXECUTION_MODES))
         clean_key = str(idempotency_key or "").strip()
         if not clean_key:
             raise StoreError("IDEMPOTENCY_KEY_REQUIRED")
-        existing = self.conn.execute(
-            "SELECT * FROM attempts WHERE task_id=? AND idempotency_key=?",
-            (task_id, clean_key)).fetchone()
-        if existing is not None:
-            return dict(existing), False
-        task = self.conn.execute(
-            "SELECT * FROM tasks WHERE task_id=?",
-            (task_id,)).fetchone()
-        if task is None:
-            raise StoreError("TASK_NOT_FOUND")
-        if task["lifecycle"] in ("COMPLETED", "CANCELLED", "ARCHIVED"):
-            raise StoreError("TASK_NOT_OPEN lifecycle " + repr(task["lifecycle"]) + " accepts no new attempts")
-        # An attempt inherits its task's origin. A caller may add a *less*
-        # authoritative origin, never a more authoritative one.
-        effective = origins.combine(data_origin, task["data_origin"])
-        attempt_id = _id()
-        now = _now()
-        self.conn.execute(
-            "INSERT INTO attempts(attempt_id, task_id, base_fingerprint, execution_mode, executor_ref, execution_state, idempotency_key, candidate_version, data_origin, origin_provenance, started_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (attempt_id, task_id, base_fingerprint, execution_mode, executor_ref, "PREPARED",
-             clean_key, candidate_version, effective, origins.PROVENANCE_ENFORCED, now, now, now))
-        self.conn.commit()
-        return self.get_attempt(attempt_id), True
+        with self._tx, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            existing = self.conn.execute(
+                "SELECT * FROM attempts WHERE task_id=? AND idempotency_key=?",
+                (task_id, clean_key)).fetchone()
+            if existing is not None:
+                if strict_design_handoff and (existing["base_fingerprint"] != base_fingerprint
+                                              or existing["execution_mode"] != execution_mode):
+                    raise StoreError("DESIGN_RETRY_IDEMPOTENCY_CONFLICT")
+                return dict(existing), False
+            task = self.conn.execute(
+                "SELECT * FROM tasks WHERE task_id=?",
+                (task_id,)).fetchone()
+            if task is None:
+                raise StoreError("TASK_NOT_FOUND")
+            if task["lifecycle"] in ("COMPLETED", "CANCELLED", "ARCHIVED"):
+                raise StoreError("TASK_NOT_OPEN lifecycle " + repr(task["lifecycle"]) + " accepts no new attempts")
+            if strict_design_handoff:
+                if task["kind"] != "design":
+                    raise StoreError("DESIGN_RETRY_BASIS_REQUIRED")
+                self._check_design_retry_basis(task, base_fingerprint)
+            # An attempt inherits its task's origin and cannot promote it.
+            effective = origins.combine(data_origin, task["data_origin"])
+            attempt_id = _id()
+            now = _now()
+            self.conn.execute(
+                "INSERT INTO attempts(attempt_id, task_id, base_fingerprint, execution_mode, executor_ref, execution_state, idempotency_key, candidate_version, data_origin, origin_provenance, started_at, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (attempt_id, task_id, base_fingerprint, execution_mode, executor_ref, "PREPARED",
+                 clean_key, candidate_version, effective, origins.PROVENANCE_ENFORCED, now, now, now))
+            if strict_design_handoff:
+                self.conn.execute(
+                    "UPDATE tasks SET lifecycle='ACTIVE', current_attempt_id=?, revision=revision+1, updated_at=?"
+                    " WHERE task_id=?", (attempt_id, now, task_id))
+            return self.get_attempt(attempt_id), True
+
+    def _check_design_retry_basis(self, task, base):
+        latest = self.conn.execute(
+            "SELECT result_id, attempt_id, content_sha256 FROM results WHERE task_id=? ORDER BY rowid DESC LIMIT 1",
+            (task["task_id"],)).fetchone()
+        if latest is None:
+            if base:
+                raise StoreError("DESIGN_RETRY_BASIS_REQUIRED")
+            return
+        if not base or latest["attempt_id"] != task["current_attempt_id"]:
+            raise StoreError("DESIGN_RETRY_BASIS_REQUIRED")
+        verdicts = self.conn.execute(
+            "SELECT * FROM verifications WHERE result_id=? AND axis='professional' ORDER BY rowid DESC",
+            (latest["result_id"],))
+        for verdict in verdicts:
+            checks = _json_column(dict(verdict), "checks", {})
+            if not isinstance(checks, dict) or checks.get("revision_requested") is not True:
+                continue
+            if (verdict["verification_id"] == base and verdict["outcome"] == "PENDING"
+                    and verdict["subject_fingerprint"] == latest["content_sha256"]
+                    and (verdict["detail"] or "").strip()):
+                return
+            break
+        raise StoreError("DESIGN_RETRY_BASIS_REQUIRED")
 
     def get_attempt(self, attempt_id: str) -> dict | None:
         row = self.conn.execute(
@@ -575,6 +644,12 @@ class UnifiedStore:
                     raise StoreError("ATTEMPT_REVISION_CONFLICT")
                 if attempt["execution_state"] != "HANDOFF_DECLARED":
                     raise StoreError("ATTEMPT_STATE")
+                owner = self.conn.execute("SELECT kind,lifecycle,current_attempt_id FROM tasks WHERE task_id=?",
+                                          (attempt["task_id"],)).fetchone()
+                if owner is None or owner["lifecycle"] in ("COMPLETED", "CANCELLED", "ARCHIVED"):
+                    raise StoreError("TASK_NOT_OPEN")
+                if owner["kind"] == "design" and owner["current_attempt_id"] != attempt_id:
+                    raise StoreError("DESIGN_ATTEMPT_NOT_CURRENT")
                 if self.conn.execute("SELECT 1 FROM results WHERE attempt_id=? LIMIT 1",
                                      (attempt_id,)).fetchone() is not None:
                     # Older installations may already hold an interrupted result.
@@ -588,6 +663,29 @@ class UnifiedStore:
                         self.conn, project_id=binding["project_id"], task_id=fields["task_id"],
                         attempt_id=attempt_id, binding_sha256=fields["subject_fingerprint"],
                         artifact_id=ref["id"], sha256=ref["sha256"], require_current=True)
+                if "print_export_ref" in binding:
+                    from .native_upload_stage import read_print_in_tx
+                    ref = binding["print_export_ref"]
+                    read_print_in_tx(self.conn, project_id=binding["project_id"], task_id=fields["task_id"],
+                        attempt_id=attempt_id, binding_sha256=fields["subject_fingerprint"],
+                        artifact_id=ref["id"], sha256=ref["sha256"], require_current=True)
+                if "dieline_ref" in binding:
+                    from . import binding as binding_rules
+                    from .native_upload_stage import read_print_in_tx
+                    ref = binding["dieline_ref"]
+                    task = self.get_task(fields["task_id"])
+                    acceptance = (task or {}).get("acceptance") or {}
+                    fixed = acceptance.get("handoff_contract_snapshot")
+                    pack = attempt["pack_ref"] or {}
+                    if (not isinstance(fixed, dict) or fixed != pack.get("handoff_contract_snapshot")
+                            or (pack.get("binding") or {}).get("acceptanceRefDigest")
+                            != binding_rules.canonical_digest(acceptance)):
+                        raise StoreError("DIELINE_REQUIRES_FIXED_PACKAGING_CONTRACT")
+                    if (binding.get("print_export_ref") or {}).get("sha256") == ref["sha256"]:
+                        raise StoreError("DIELINE_MUST_DIFFER_FROM_PRINT_EXPORT")
+                    read_print_in_tx(self.conn, project_id=binding["project_id"], task_id=fields["task_id"],
+                        attempt_id=attempt_id, binding_sha256=fields["subject_fingerprint"],
+                        artifact_id=ref["id"], sha256=ref["sha256"], require_current=True, dieline=True)
                 result_id = self._insert_result(**fields)
                 if video_bytes is not None:
                     self.conn.execute("INSERT INTO result_video_returns(result_id, bytes) VALUES(?,?)",
@@ -620,15 +718,25 @@ class UnifiedStore:
             base = amendment_base(self.conn, attempt_id, base_result_id, attempt["binding_sha256"])
             record = self.get_result(base_result_id)
             binding = record["binding"]
-            if "returnedVideo" in record["raw"]:
-                raise StoreError("VIDEO_RESULT_NATIVE_AMENDMENT_UNSUPPORTED")
             artifact, _ = NativeReturnStore.read_in_transaction(
                 self.conn, project_id=binding.get("project_id"), task_id=base["task_id"],
                 attempt_id=attempt_id, binding_sha256=base["subject_fingerprint"],
                 artifact_id=ref["id"], sha256=ref["sha256"], require_current=True,
-                current_state="RESULT_RECEIVED")
+                current_state="RESULT_RECEIVED", expected_amend_result_id=base_result_id)
             if origins.combine(artifact["data_origin"], base["data_origin"]) != base["data_origin"]:
                 raise StoreError("NATIVE_RETURN_AMENDMENT_ORIGIN_MISMATCH")
+            if "print_export_ref" in binding:
+                from .native_upload_stage import read_print_in_tx
+                print_ref = binding["print_export_ref"]
+                read_print_in_tx(self.conn, project_id=binding["project_id"], task_id=base["task_id"],
+                                 attempt_id=attempt_id, binding_sha256=base["subject_fingerprint"],
+                                 artifact_id=print_ref["id"], sha256=print_ref["sha256"])
+            if "dieline_ref" in binding:
+                from .native_upload_stage import read_print_in_tx
+                dieline = binding["dieline_ref"]
+                read_print_in_tx(self.conn, project_id=binding["project_id"], task_id=base["task_id"],
+                                 attempt_id=attempt_id, binding_sha256=base["subject_fingerprint"],
+                                 artifact_id=dieline["id"], sha256=dieline["sha256"], dieline=True)
             raw = {**record["raw"], "returnedEditableOriginal": ref, "amendsResultId": base_result_id}
             new_id = self._insert_result(
                 task_id=base["task_id"], attempt_id=attempt_id, pack_id=base["pack_id"],
@@ -838,6 +946,25 @@ class UnifiedStore:
         elif results and task["current_attempt_id"] is None:
             problems.append("ORPHAN_RESULTS results exist under a task with no current attempt")
 
+        fixed_result_validity = None
+        if subject is not None and (attempt.get("pack_ref") or {}).get("flavor") == "design_task_pack":
+            if result_digest_matches(subject):
+                fixed_result_validity = "CURRENT"
+            else:
+                fixed_result_validity = "UNVERIFIABLE"
+                problems.append("RESULT_FIXED_DIGEST_MISMATCH current fixed result content does not match its stored digest")
+
+        video_validity = None
+        if subject is not None and "returnedVideo" in subject["raw"]:
+            from . import video_return
+            try:
+                video_return.verify_fixed_result(subject, attempt, self.read_result_video_bytes)
+            except video_return.VideoReturnError as exc:
+                video_validity = "UNVERIFIABLE"
+                problems.append(exc.code + " current fixed video evidence is unreadable")
+            else:
+                video_validity = "CURRENT"
+
         if technical is not None:
             if technical["outcome"] not in SUPPORTING_OUTCOMES:
                 problems.append("LATEST_TECHNICAL_VERDICT_NOT_PASS the newest technical verdict is "
@@ -890,6 +1017,10 @@ class UnifiedStore:
             "professional_outcome": professional["outcome"] if professional else None,
             "professional_identity_state": professional.get("identity_state") if professional else None,
         }
+        if fixed_result_validity is not None:
+            chain["fixed_result_validity"] = fixed_result_validity
+        if video_validity is not None:
+            chain["returned_video_validity"] = video_validity
         return {"supported": not problems, "problems": problems, "chain": chain,
                 "historical_fact": historical}
 

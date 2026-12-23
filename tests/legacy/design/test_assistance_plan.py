@@ -835,6 +835,21 @@ class AssistancePlanTests(unittest.TestCase):
         self.assertEqual({'kind': 'KNOWLEDGE', 'id': entry_id, 'revision': 2,
                           'sha256': second['content_sha256']}, pinned)
         self.assertEqual('Edited local text', made['plan']['neutral_creative'])
+        replacement, _, _ = self._knowledge(entry_type='PROMPT', source=source,
+                                             title='independent reviewed fixture replacement')
+        status, source_state = self._call(
+            'POST', f'/api/knowledge-entries/{entry_id}/judgements',
+            {'kind': 'SOURCE_STATE', 'revision': None, 'value': 'INVALID',
+             'replaced_by': replacement, 'reason': 'fixture source permission no longer valid',
+             'recorded_by': 'fixture reviewer', 'recorded_by_kind': 'HUMAN'})
+        self.assertEqual(201, status, source_state)
+        status, refused = self._call('POST', path, plan_body(references=[attempted]))
+        self.assertEqual(409, status, refused)
+        self.assertEqual('ASSISTANCE_PLAN_PROMPT_REUSE_UNAVAILABLE', refused['error'])
+        retained, _ = self._plan_reference(made['plan']['plan_id'])
+        self.assertEqual(pinned, retained, 'withdrawal must not rewrite the historical pin')
+        self.assertEqual(1, len(self._call('GET', path)[1]['plans']))
+
         self._knowledge_revise(entry_id, 2, body='new library material',
                                entry_type='PROMPT', source=source)
         still, changed = self._plan_reference(made['plan']['plan_id'])

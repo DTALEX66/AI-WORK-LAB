@@ -141,6 +141,20 @@ def validate_record(record: dict[str, Any], *, allow_usage_tokens: bool) -> None
         raise ValueError(f"auth token field(s) not allowed here: {sorted(auth_hits)}")
 
 
+class _UsageIntegerSum:
+    """Exact read aggregate. SQLite cannot return Python integers beyond int64."""
+
+    def __init__(self) -> None:
+        self.total: int | None = None
+
+    def step(self, value: object) -> None:
+        if type(value) is int and value >= 0:
+            self.total = (self.total or 0) + value
+
+    def finalize(self) -> str | None:
+        return None if self.total is None else str(self.total)
+
+
 class CanonicalStore:
     """Thread-safe canonical SQLite WAL store with migrations and readback."""
 
@@ -690,6 +704,14 @@ class CanonicalStore:
 
     def record_usage_sample(self, sample: dict[str, Any]) -> str:
         validate_record(sample, allow_usage_tokens=True)
+        # SQLite integer affinity converts bool, numeric strings and integral floats
+        # into integers on INSERT. Validate before arithmetic and before the upsert,
+        # otherwise a later observer can mistake coerced tokens for measured usage.
+        integer_max = (1 << 63) - 1
+        for field in sorted(USAGE_TOKEN_ALLOWLIST):
+            value = sample.get(field)
+            if value is not None and (type(value) is not int or not 0 <= value <= integer_max):
+                raise ValueError(f"{field} must be a non-negative SQLite integer or null")
         latency = sample.get("latency_ms")
         if latency is not None and not valid_usage_latency(latency):
             raise ValueError("latency_ms must be a finite non-negative number")
@@ -707,6 +729,8 @@ class CanonicalStore:
             if inp is None and out is None
             else (inp or 0) + (out or 0)
         )
+        if total_tokens is not None and total_tokens > integer_max:
+            raise ValueError("derived total_tokens exceeds the SQLite integer range")
         with self._lock:
             self._conn.execute(
                 """
@@ -722,7 +746,24 @@ class CanonicalStore:
                     provider=excluded.provider,
                     model=excluded.model,
                     lane=excluded.lane,
-                    observed_at=excluded.observed_at,
+                    observed_at=CASE WHEN ?
+                        AND usage_samples.project_id IS excluded.project_id
+                        AND usage_samples.provider IS excluded.provider
+                        AND usage_samples.model IS excluded.model
+                        AND usage_samples.source_ref IS excluded.source_ref
+                        AND usage_samples.window_start IS excluded.window_start
+                        AND usage_samples.window_end IS excluded.window_end
+                        AND usage_samples.input_tokens IS excluded.input_tokens
+                        AND usage_samples.output_tokens IS excluded.output_tokens
+                        AND usage_samples.cache_read_tokens IS excluded.cache_read_tokens
+                        AND usage_samples.cache_write_tokens IS excluded.cache_write_tokens
+                        AND usage_samples.reasoning_tokens IS excluded.reasoning_tokens
+                        AND usage_samples.tool_tokens IS excluded.tool_tokens
+                        AND usage_samples.subagent_tokens IS excluded.subagent_tokens
+                        AND usage_samples.total_tokens IS excluded.total_tokens
+                        AND usage_samples.billing_type IS excluded.billing_type
+                        AND usage_samples.quality IS excluded.quality
+                        THEN usage_samples.observed_at ELSE excluded.observed_at END,
                     window_start=excluded.window_start,
                     window_end=excluded.window_end,
                     input_tokens=excluded.input_tokens,
@@ -763,6 +804,10 @@ class CanonicalStore:
                     str(sample.get("quality", "UNKNOWN")),
                     sample.get("source_ref"),
                     latency,
+                    # The file collector has only an observation time, not a
+                    # verified event timestamp. Keeping the first observation
+                    # of the same evidence prevents a rescan from repricing it.
+                    sample.get("preserve_file_observation") is True,
                 ),
             )
             self._conn.commit()
@@ -1392,20 +1437,23 @@ class CanonicalStore:
 
     def projection(self) -> dict[str, Any]:
         with self._lock:
+            # A valid group can exceed a single SQLite row's int64 limit.
+            # Keep exact integer arithmetic and NULL coverage, not REAL/TOTAL().
+            self._conn.create_aggregate("usage_integer_sum", 1, _UsageIntegerSum)
             telemetry_count = self._conn.execute("SELECT COUNT(*) FROM telemetry_events").fetchone()[0]
             task_counts: dict[str, int] = {}
             for row in self._conn.execute("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status"):
                 task_counts[row["status"]] = row["n"]
             usage = self._conn.execute(
                 "SELECT provider, model, COUNT(*) AS samples, "
-                "SUM(total_tokens IS NOT NULL) AS samples_with_tokens, "
-                "SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, "
-                "SUM(total_tokens) AS tokens, MAX(observed_at) AS observed_at, "
+                "SUM(typeof(total_tokens) = 'integer' AND total_tokens >= 0) AS samples_with_tokens, "
+                "usage_integer_sum(input_tokens) AS input_tokens, usage_integer_sum(output_tokens) AS output_tokens, "
+                "usage_integer_sum(total_tokens) AS tokens, MAX(observed_at) AS observed_at, "
                 "SUM(quality = 'EXACT_SOURCE') AS exact_source_samples, "
                 "SUM(quality = 'UNKNOWN') AS unknown_quality_samples, "
-                "SUM(CASE WHEN quality = 'EXACT_SOURCE' THEN total_tokens END) AS measured_tokens, "
-                "SUM(CASE WHEN quality = 'UNKNOWN' THEN total_tokens END) AS unattributed_tokens, "
-                "SUM(CASE WHEN quality IS NULL OR quality NOT IN ('EXACT_SOURCE','UNKNOWN') "
+                "usage_integer_sum(CASE WHEN quality = 'EXACT_SOURCE' THEN total_tokens END) AS measured_tokens, "
+                "usage_integer_sum(CASE WHEN quality = 'UNKNOWN' THEN total_tokens END) AS unattributed_tokens, "
+                "usage_integer_sum(CASE WHEN quality IS NULL OR quality NOT IN ('EXACT_SOURCE','UNKNOWN') "
                 "THEN total_tokens END) AS other_quality_tokens, "
                 "SUM(cost_reconciled IS NOT NULL) AS samples_with_reconciled_cost, "
                 "SUM(cost_estimate IS NOT NULL) AS samples_with_estimated_cost, "
@@ -1421,6 +1469,10 @@ class CanonicalStore:
             usage_summary = []
             for row in usage:
                 item = dict(row)
+                for key in ("input_tokens", "output_tokens", "tokens", "measured_tokens",
+                            "unattributed_tokens", "other_quality_tokens"):
+                    if item[key] is not None:
+                        item[key] = int(item[key])
                 samples, with_tokens = item["samples"], item["samples_with_tokens"]
                 item["token_coverage"] = (
                     "NONE" if not with_tokens else "FULL" if with_tokens == samples else "PARTIAL"

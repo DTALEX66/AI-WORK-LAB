@@ -47,6 +47,7 @@ TARGET_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TARGET_ROOT / "scripts"))
 
 from build_task_acceptance_register import _resolve  # noqa: E402
+from build_requirement_traceability import route_counts  # noqa: E402
 
 PACK_DIR = TARGET_ROOT / "docs/acceptance/20261029"
 A_SOURCE = PACK_DIR / "03_CODEX_独立审计提示词.txt"
@@ -290,10 +291,10 @@ ROWS: dict[str, dict] = {
               "/api/v1/tools 与两域代表接口；scripts/boot_probe.py 逐路由执行",
         unverified="不代表所有 WORK 旧接口已完成融合；兼容面 89 条按 migration/route-surface.csv 单独判定",
         cmd=BOOT_CMD, log="migration/route-surface.csv（逐路由实测判定）",
-        claim=dict(kind="register", target="migration/route-surface.csv#166"),
+        claim=dict(kind="register", target=f"migration/route-surface.csv#{sum(route_counts())}"),
         receipt_key="boot_probe",
         limit="独立复审=NOT_RUN；本轮新增：/api/health 在未构建 UI 的检出里不再谎报 store 故障"
-              "（test_v24 三个用例双向钉住）"),
+              "（test_v24 三个用例双向钉住）；活路由行数按本树计算，历史启动收据仍只属于其原受测版本。"),
     "A02": dict(
         result="PASS", kinds="测试(合成维护场景) + 重启读回",
         root="待核假设：测试事件可能被当成真实用户交接。",

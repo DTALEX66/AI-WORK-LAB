@@ -368,6 +368,9 @@ def collect_usage_files(store: CanonicalStore, project_id: str, search_root: Pat
                         "provider": provider,
                         "model": model,
                         "observed_at": _now(),
+                        # Only local collector output sets this, independent of
+                        # any fields claimed by the scanned document.
+                        "preserve_file_observation": True,
                         "quality": "EXACT_SOURCE",
                         "source_ref": _sanitize_path(source_ref),
                         "sample_id": _stable_id("usage", project_id, source_ref, sample_identity),

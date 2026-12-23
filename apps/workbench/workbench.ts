@@ -212,8 +212,10 @@ export async function api<T>(path: string, body?: Record<string, unknown>,
     // leave the page with a code and nothing the operator can fix.
     const failure = new Error(value.error || 'SERVICE_ERROR') as Error & {
       serviceEnvelope?: Record<string, unknown>;
+      httpStatus?: number;
     };
     failure.serviceEnvelope = value;
+    failure.httpStatus = response.status;
     throw failure;
   }
   return value as T;
@@ -588,8 +590,36 @@ export async function sendImport() {
   }
 }
 
+let deferredLegacyProjectRead = false;
+function fixedToolsAtConnect(): boolean {
+  const hash = typeof window !== 'undefined' ? window.location?.hash : '';
+  if (typeof hash !== 'string' || hash.split('?')[0] !== '#/tools') return false;
+  const params = new URLSearchParams(hash.split('?')[1]);
+  return params.has('tool') || params.has('connection');
+}
+function hydrateLegacyProject(retryIfDeferred = false): void {
+  const generation = connectGeneration;
+  const owner = project;
+  void Promise.all([refresh(), loadDesignSystems(), refreshDesign()]).catch((error) => {
+    if (generation !== connectGeneration || owner !== project || !connected) return;
+    if (retryIfDeferred && error instanceof PageReadCancelledError) {
+      deferredLegacyProjectRead = true;
+      const hash = window.location.hash.split('?')[0];
+      if (hash === '' || hash === '#/compatibility') resumeDeferredLegacyProject();
+      return;
+    }
+    setStatus(`已连接，项目读回失败：${errMsg(error)}`, true);
+  });
+}
+export function resumeDeferredLegacyProject(): void {
+  if (!deferredLegacyProjectRead || !connected || !token || !project) return;
+  deferredLegacyProjectRead = false;
+  hydrateLegacyProject(true);
+}
+
 export async function connectLocalService(submittedToken = ''): Promise<void> {
   const generation = ++connectGeneration;
+  deferredLegacyProjectRead = false;
   if (!submittedToken) {
     setStatus('正在连接本机设计服务…');
     try {
@@ -619,12 +649,13 @@ export async function connectLocalService(submittedToken = ''): Promise<void> {
     byId<HTMLDivElement>('workspace').hidden = false;
     byId<HTMLSpanElement>('connection').textContent = '本机已连接';
     setStatus('选择或新建项目。');
+    const fixed = fixedToolsAtConnect();
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function')
       window.dispatchEvent(new Event('hashchange'));
     if (project) {
       resetProject();
-      void Promise.all([refresh(), loadDesignSystems(), refreshDesign()])
-        .catch((error) => setStatus(`已连接，项目读回失败：${errMsg(error)}`, true));
+      if (fixed) deferredLegacyProjectRead = true;
+      else hydrateLegacyProject();
     }
   } catch (error) {
     if (generation !== connectGeneration || token !== submittedToken) return;
@@ -643,6 +674,7 @@ byId<HTMLFormElement>('connect-form').onsubmit = async (event) => {
 
 byId<HTMLButtonElement>('disconnect').onclick = () => {
   connectGeneration += 1;
+  deferredLegacyProjectRead = false;
   token = '';
   connected = false;
   project = '';

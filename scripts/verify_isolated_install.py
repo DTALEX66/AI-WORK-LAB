@@ -4,7 +4,9 @@ ISOLATED install directory, not from the source checkout.
 
 This is the proof half of audit defect F06 (the build half is
 ``scripts/build_offline_install.py``). It only ever READS the source tree; every
-byte it writes goes to a fresh system temporary directory.
+byte it writes goes to a fresh project-local scratch directory under
+``.project-local/task-runtime`` (or a caller-supplied scratch there), registered
+in the AI-WORK-LAB storage lifecycle and removed on success.
 
 What a PASS means, check by check -- because "import succeeded" says nothing about
 resources:
@@ -62,6 +64,12 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
+
+try:  # imported as scripts.verify_isolated_install
+    from scripts import project_storage, sandbox_cleanup
+except ImportError:  # executed directly: scripts/ is sys.path[0]
+    import project_storage
+    import sandbox_cleanup
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -256,6 +264,36 @@ def classify(checks: list[dict]) -> dict:
     return grouped
 
 
+def publish_report(path: Path, report: dict) -> None:
+    """Publish a complete JSON snapshot atomically; never unlink an earlier receipt."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(report, indent=2, ensure_ascii=False).encode("utf-8")
+    fd, name = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=path.parent)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(name, path)
+    if os.name != "nt":
+        directory = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
+def checkpoint_report(path: Path, report: dict, checks: list[dict], required: list[str]) -> None:
+    snapshot = dict(report)
+    snapshot.update(overall="IN_PROGRESS", complete=False, checks=list(checks),
+                    required_ids=list(required), by_class=classify(checks),
+                    failed_required=[c["id"] for c in checks
+                                     if c["id"] in required and c["verdict"] != "PASS"],
+                    blocked=[c["id"] for c in checks if c["verdict"] == "BLOCKED"],
+                    checkpoint_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+    snapshot.pop("finished_at", None)
+    publish_report(path, snapshot)
+
+
 def _audit_git(args: list[str], *, cwd: Path, timeout: int = 60) -> str:
     completed = subprocess.run(
         ["git", *args], cwd=str(cwd), capture_output=True, text=True,
@@ -277,8 +315,12 @@ def clone_for_audit(workdir: Path) -> Path:
     bundle = workdir / "audit-source.bundle"
     expected = clone_for_audit_sha(SOURCE_ROOT)
     _audit_git(["bundle", "create", str(bundle), "HEAD"], cwd=SOURCE_ROOT, timeout=1800)
-    _audit_git(["clone", "--quiet", "--no-checkout", str(bundle), str(root)],
-               cwd=workdir, timeout=1800)
+    # Consume the bundle directly. A Git-for-Windows local clone, even from a
+    # file bundle, can spawn the blocked MSYS upload-pack transport.
+    root.mkdir(exist_ok=False)
+    _audit_git(["init", "--quiet"], cwd=root)
+    _audit_git(["bundle", "verify", str(bundle)], cwd=root)
+    _audit_git(["bundle", "unbundle", str(bundle)], cwd=root, timeout=1800)
     _audit_git(["checkout", "--quiet", "--detach", expected], cwd=root)
     if clone_for_audit_sha(root) != expected or _audit_git(
             ["status", "--porcelain", "--untracked-files=all"], cwd=root):
@@ -305,6 +347,99 @@ def sha256_file(path: Path) -> str:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+VERIFY_SCRATCH_PREFIX = "isolated-verify-"
+SOURCE_IMPORT_RELATIVES = ("backend", "domains", "domains/design",
+                           "domains/design/design_lab", "design_lab", "packages")
+SHADOW_NAMES = ("backend", "design_lab", "domains", "packages", "config",
+                "migration", "scripts", "tests")
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return Path(path).resolve()
+    except OSError:
+        return Path(os.path.abspath(os.fspath(path)))
+
+
+def default_verify_workdir(source_root: Path | None = None) -> Path:
+    """Create the default scratch under the project's non-import task-runtime."""
+    root = (Path(source_root or SOURCE_ROOT) / ".project-local"
+            / "task-runtime").resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=VERIFY_SCRATCH_PREFIX,
+                                 dir=str(root))).resolve()
+
+
+def scratch_refusal(workdir: Path, *, source_root: Path, staged_src: Path,
+                    isolated: Path, report_path: Path | None = None) -> str | None:
+    """Structural scratch check: import roots and shadowing, not mere location.
+
+    A project-internal ``.project-local/task-runtime/<name>`` directory is
+    allowed even though it is inside the checkout. What is refused is a
+    directory that is (or contains) a real source module root, the staged
+    source tree, the isolated install, or any directory whose top-level names
+    could shadow the install on ``sys.path[0]``.
+    """
+    candidate = _resolved(workdir)
+    source = _resolved(source_root)
+    staged = _resolved(staged_src)
+    install = _resolved(isolated)
+    if candidate == source or candidate in source.parents:
+        return "scratch is the source checkout root or one of its ancestors: %s" % candidate
+    for relative in SOURCE_IMPORT_RELATIVES:
+        root = _resolved(source / relative)
+        if candidate == root or root in candidate.parents:
+            return "scratch is inside the real source import root %s: %s" % (relative, candidate)
+    for label, root in (("staged build source", staged), ("isolated install", install)):
+        if candidate == root or root in candidate.parents:
+            return "scratch is inside the %s: %s" % (label, candidate)
+        if candidate in root.parents:
+            return "scratch contains the %s: %s" % (label, candidate)
+    present = [name for name in SHADOW_NAMES if (candidate / name).exists()]
+    if present:
+        return ("scratch contains top-level entries that could shadow the installed "
+                "packages: %s" % ", ".join(sorted(present)))
+    if report_path is not None:
+        report = _resolved(report_path)
+        if report == candidate or candidate in report.parents:
+            return "report path would be inside the throwaway scratch: %s" % report
+    allowed = _resolved(source / ".project-local" / "task-runtime")
+    if candidate == allowed or allowed not in candidate.parents:
+        return ("scratch must be a dedicated directory under the project-local "
+                "non-import scratch root %s" % allowed)
+    return None
+
+
+def validate_run_layout(run_dir: Path, isolated: Path, staged_src: Path,
+                        source_root: Path = SOURCE_ROOT) -> list[str]:
+    """Verify the resolved isolated/staged/source relationship before any check."""
+    problems: list[str] = []
+    run = _resolved(run_dir)
+    install = _resolved(isolated)
+    staged = _resolved(staged_src)
+    source = _resolved(source_root)
+    if install != _resolved(run / "isolated"):
+        problems.append("isolated install is not the run's own isolated directory: %s" % install)
+    if staged != _resolved(run / "src"):
+        problems.append("staged source is not the run's own src directory: %s" % staged)
+    if not install.is_dir():
+        problems.append("isolated install directory does not exist: %s" % install)
+    if not staged.is_dir():
+        problems.append("staged build source directory does not exist: %s" % staged)
+    if install == staged or install in staged.parents or staged in install.parents:
+        problems.append("isolated install and staged source overlap: %s / %s"
+                        % (install, staged))
+    for relative in SOURCE_IMPORT_RELATIVES:
+        root = _resolved(source / relative)
+        for label, target in (("isolated install", install), ("staged source", staged)):
+            if target == root or root in target.parents:
+                problems.append("%s resolves inside the real source import root %s: %s"
+                                % (label, relative, target))
+    if install == source or staged == source:
+        problems.append("an isolated/staged path resolves to the source checkout root")
+    return problems
 
 
 def install_matches_wheel(wheel: Path, isolated: Path) -> dict:
@@ -626,12 +761,21 @@ sys.exit(0 if not problems else 1)
 '''
 
 
-def child_env(python_path_entries: list[str]) -> dict[str, str]:
+def child_env(python_path_entries: list[str],
+              scratch_root: Path | None = None) -> dict[str, str]:
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
     env["PYTHONNOUSERSITE"] = "1"
     env["PYTHONUTF8"] = "1"
     env["PYTHONPATH"] = os.pathsep.join(python_path_entries)
+    if scratch_root is not None:
+        temp_root = (Path(scratch_root) / "tmp").resolve()
+        for key in ("TEMP", "TMP", "TMPDIR"):
+            env[key] = str(temp_root)
+        env["PIP_CACHE_DIR"] = str(temp_root / "pip-cache")
+        env["XDG_CACHE_HOME"] = str(temp_root / "xdg-cache")
+        env["UV_CACHE_DIR"] = str(temp_root / "uv-cache")
+        env["PYTHONPYCACHEPREFIX"] = str(temp_root / "pycache")
     return env
 
 
@@ -765,9 +909,9 @@ raise SystemExit(pytest.main(sys.argv[1:]))
 
 
 def run_installed_product_regression(python: Path, staging: Path, isolated: Path,
-                                     cmd_tail: list[str]) -> dict:
+                                     cmd_tail: list[str], env: dict | None = None) -> dict:
     result = run_regression(
-        python, staging, child_env([str(isolated)]), cmd_tail,
+        python, staging, env if env is not None else child_env([str(isolated)]), cmd_tail,
         list(INSTALLED_UNIFIED_PRODUCT_TARGETS), installed_root=isolated,
     )
     result["scope"] = "installed-unified-product"
@@ -837,15 +981,12 @@ def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
     its own basetemp and exits 1 with the shared one.
 
     The shared directory is neither written to nor deleted here; each run gets
-    a fresh directory of its own under the system temporary directory.
-
-    The system temporary directory and not the checkout: pytest removes its
-    basetemp at the end of a session, and a run that produces hundreds of
-    temporary files asks for a bulk delete. On this machine a bulk delete
-    inside the repository is refused by a deletion guard, which turns a green
-    run into a teardown error -- the same shape as the shared-directory
-    failure, one level further out. The scratch tree this verification owns
-    stays where it is; only pytest's own scratch moves.
+    a fresh directory of its own under the caller's TEMP root, which this
+    launcher points inside its own project-local scratch. It is never the
+    machine's system temp directory and never the shared ``pytest-of-<user>``
+    tree. The launcher owns that scratch and removes it on success; from inside
+    pytest it is an isolated run-owned directory, so pytest's bulk basetemp
+    delete stays confined to it.
 
     Three settings keep one run's scratch out of another run's way, and all
     three are needed -- the historical red row was a collection error, not a
@@ -874,13 +1015,18 @@ def run_pytest(python: Path, root: Path, env: dict, cmd_tail: list[str],
       passes with these three settings, and dies during collection with
       ``FileNotFoundError: [WinError 2] ... aiwl-probe-*`` without them.
     """
-    temp_root = Path(tempfile.gettempdir()) / ("awl-tmp-" + uuid.uuid4().hex[:12])
+    # The caller's env already points TEMP/TMP/TMPDIR inside this run's own
+    # project-local scratch (see child_env); pytest's private roots go there
+    # too, never into the machine's system temp directory.
+    temp_base = Path(env.get("TEMP") or env.get("TMPDIR") or tempfile.gettempdir())
+    temp_root = temp_base / ("awl-tmp-" + uuid.uuid4().hex[:12])
     temp_root.mkdir(parents=True, exist_ok=True)
     basetemp = temp_root / "basetemp"
     basetemp.mkdir(parents=True, exist_ok=True)
     env = dict(env)
     for variable in ("TMPDIR", "TEMP", "TMP"):
         env[variable] = str(temp_root)
+    env["PYTHONPYCACHEPREFIX"] = str(temp_root / "pycache")
     invocation = (["-c", INSTALLED_PYTEST, str(installed_root)]
                   if installed_root is not None else ["-m", "pytest"])
     cmd = [str(python), "-B", *invocation, *cmd_tail,
@@ -913,12 +1059,20 @@ def main(argv: list[str] | None = None) -> int:
                              "scripts/build_offline_install.py (default: newest)")
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--workdir", default=None,
-                        help="scratch tree (default: a fresh system temp directory)")
+                        help="scratch tree under .project-local/task-runtime "
+                             "(default: a fresh project-local isolated-verify-* directory)")
     parser.add_argument("--skip-regression", action="store_true")
+    parser.add_argument("--keep-scratch", action="store_true",
+                        help="keep the project-local scratch after a successful run "
+                             "(pinned as deliberate evidence)")
     parser.add_argument("--report", default=None)
     args = parser.parse_args(argv)
+    CHECKS.clear()
+    REQUIRED_IDS.clear()
 
-    python = Path(args.python).resolve()
+    # Preserve the virtual-environment launcher name: resolving a POSIX symlink
+    # loses pyvenv.cfg discovery and silently switches the child to base Python.
+    python = project_storage.python_launcher(args.python)
     build_root = SOURCE_ROOT / ".project-local" / "build"
     if args.run_dir:
         run_dir = Path(args.run_dir).resolve()
@@ -941,16 +1095,32 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     isolated = (run_dir / "isolated").resolve()
     staged_src = (run_dir / "src").resolve()
+    report_path = Path(args.report).resolve() if args.report else run_dir / "verify-report.json"
 
-    # Scratch lives OUTSIDE the checkout, and is asserted so: no child cwd may sit
-    # on a path that could shadow an import.
-    workdir = Path(args.workdir).resolve() if args.workdir else Path(
-        tempfile.mkdtemp(prefix="ai-work-lab-f06-")).resolve()
-    workdir.mkdir(parents=True, exist_ok=True)
-    if workdir == SOURCE_ROOT or SOURCE_ROOT in workdir.parents:
-        print("FATAL: scratch directory must not live inside the source checkout",
+    layout_problems = validate_run_layout(run_dir, isolated, staged_src, SOURCE_ROOT)
+    if layout_problems:
+        print("FATAL: invalid isolated/staged/source layout: " + "; ".join(layout_problems),
               file=sys.stderr)
         return 2
+
+    # Scratch defaults to the project's own non-import task-runtime. The check is
+    # structural: a path under .project-local is allowed unless it is/shadow a
+    # real source import root, the staged source, or the isolated install.
+    workdir = Path(args.workdir).resolve() if args.workdir else default_verify_workdir(SOURCE_ROOT)
+    refusal = scratch_refusal(workdir, source_root=SOURCE_ROOT, staged_src=staged_src,
+                              isolated=isolated, report_path=report_path)
+    if refusal:
+        print("FATAL: " + refusal, file=sys.stderr)
+        return 2
+    if workdir.exists() and not workdir.is_dir():
+        print("FATAL: scratch path exists and is not a directory: %s" % workdir,
+              file=sys.stderr)
+        return 2
+    workdir.mkdir(parents=True, exist_ok=True)
+    scratch_temp = workdir / "tmp"
+    for sub in (scratch_temp, scratch_temp / "pip-cache", scratch_temp / "xdg-cache",
+                scratch_temp / "uv-cache", scratch_temp / "pycache"):
+        sub.mkdir(parents=True, exist_ok=True)
 
     # Parent hygiene: this process carries no PYTHONPATH into any child, and the
     # children get exactly one entry -- the install directory.
@@ -962,12 +1132,13 @@ def main(argv: list[str] | None = None) -> int:
     # design_lab` answer from the checkout, and they are all forbidden.
     ambient_pythonpath = os.environ.pop("PYTHONPATH", "<absent>")
     assert "PYTHONPATH" not in os.environ, "PYTHONPATH could not be cleared"
-    iso_env = child_env([str(isolated)])
+    iso_env = child_env([str(isolated)], workdir)
     assert iso_env["PYTHONPATH"] == str(isolated)
-    forbidden_roots = [SOURCE_ROOT, SOURCE_ROOT / "domains" / "design",
-                       SOURCE_ROOT / "domains", SOURCE_ROOT / "backend", staged_src]
+    forbidden_roots = [_resolved(SOURCE_ROOT), _resolved(SOURCE_ROOT / "domains" / "design"),
+                       _resolved(SOURCE_ROOT / "domains"),
+                       _resolved(SOURCE_ROOT / "backend"), _resolved(staged_src)]
     for entry in iso_env["PYTHONPATH"].split(os.pathsep):
-        resolved = Path(entry).resolve()
+        resolved = _resolved(Path(entry))
         if resolved in forbidden_roots:
             print("FATAL: child PYTHONPATH contains a source import root: %s" % resolved,
                   file=sys.stderr)
@@ -992,18 +1163,66 @@ def main(argv: list[str] | None = None) -> int:
         "child_pythonpath": iso_env["PYTHONPATH"],
         "os": {"system": platform.system(), "release": platform.release(),
                "machine": platform.machine()},
-        "note": ("the install tree sits under .project-local because the audit's own "
-                 "command targeted it; isolation is therefore proved per module "
-                 "__file__ and per sys.path entry, not by drive placement"),
+        "resolved_layout": {
+            "source_root": str(_resolved(SOURCE_ROOT)),
+            "run_dir": str(_resolved(run_dir)),
+            "staged_build_copy": str(_resolved(staged_src)),
+            "isolated_install": str(_resolved(isolated)),
+            "scratch_dir": str(_resolved(workdir)),
+        },
+        "scratch_policy": {
+            "managed_root": str(_resolved(SOURCE_ROOT / ".project-local" / "task-runtime")),
+            "rule": "structured import-root/shadowing check; project-local task-runtime allowed",
+            "forbidden_source_import_roots": [
+                str(_resolved(SOURCE_ROOT / relative)) for relative in SOURCE_IMPORT_RELATIVES],
+        },
+        "temp_env": {key: iso_env.get(key) for key in (
+            "TEMP", "TMP", "TMPDIR", "PIP_CACHE_DIR", "XDG_CACHE_HOME",
+            "UV_CACHE_DIR", "PYTHONPYCACHEPREFIX", "PYTHONNOUSERSITE")},
+        "note": ("the install tree and the default scratch both sit under "
+                 ".project-local; isolation is proved per module __file__ and per "
+                 "sys.path entry, and the scratch policy refuses source import "
+                 "roots and shadow-capable directories structurally"),
     }
-    report_path = Path(args.report).resolve() if args.report else run_dir / "verify-report.json"
+
+    progress_path = report_path.with_name(report_path.name + "." + uuid.uuid4().hex
+                                          + ".in-progress.json")
+    report["checkpoint_path"] = str(progress_path)
+    report["final_report_path"] = str(report_path)
+
+    def checkpoint():
+        checkpoint_report(progress_path, report, CHECKS, REQUIRED_IDS)
+
+    def record_and_checkpoint(*args, **kwargs):
+        record(*args, **kwargs)
+        checkpoint()
+
+    store = None
+    verify_task_id = None
+    lifecycle: dict = {"registered": False, "storage_root": None, "task_id": None}
+    try:
+        store = project_storage.ProjectStorage.open(SOURCE_ROOT)
+        task = store.register_task(
+            kind="isolated-verify", paths=[workdir], protect_paths=[report_path, progress_path],
+            regenerable=True, unique_evidence=False, scratch_root=workdir,
+            metadata={"run_dir": str(run_dir), "report_path": str(report_path),
+                      "isolated": str(isolated), "staged_src": str(staged_src)})
+        verify_task_id = task["id"]
+        lifecycle.update(registered=True, task_id=verify_task_id,
+                         storage_root=str(store.storage_root))
+    except Exception as error:
+        lifecycle["error"] = "%s: %s" % (type(error).__name__, error)
+        print("[lifecycle] unavailable: " + lifecycle["error"], flush=True)
+    report["lifecycle"] = lifecycle
+    checkpoint()
+    print("[checkpoint] " + str(progress_path), flush=True)
 
     # 1. install directory carries the expected top level
     dist_info = sorted(p.name for p in isolated.glob("*.dist-info"))
     top_level = sorted(p.name for p in isolated.iterdir())
     expected_top = {"backend", "design_lab", "domains", "packages", "migration", "config"}
     ok = bool(dist_info) and expected_top <= set(top_level)
-    record("isolated-install-present", "PASS" if ok else "FAIL",
+    record_and_checkpoint("isolated-install-present", "PASS" if ok else "FAIL",
            summary="install tree holds %d files, dist-info %s, top level %s"
                    % (sum(1 for p in isolated.rglob("*") if p.is_file()), dist_info, top_level),
            evidence={"path": str(isolated), "top_level": top_level, "dist_info": dist_info,
@@ -1016,7 +1235,7 @@ def main(argv: list[str] | None = None) -> int:
     # 1b. the install tree really is the wheel this run built
     wheels = sorted((run_dir / "dist").glob("*.whl"), key=lambda p: p.stat().st_mtime)
     if not wheels:
-        record("install-tree-matches-wheel", "BLOCKED",
+        record_and_checkpoint("install-tree-matches-wheel", "BLOCKED",
                summary="no wheel under %s, so the install tree cannot be attributed to a "
                        "build; run scripts/build_offline_install.py" % (run_dir / "dist"),
                evidence={"run_dir": str(run_dir)}, required=True)
@@ -1024,7 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
         match = install_matches_wheel(wheels[-1], isolated)
         ok = (not match["mismatched"] and not match["missing"]
               and not match["extra_other"] and match["recorded_entries"] > 0)
-        record("install-tree-matches-wheel", "PASS" if ok else "FAIL",
+        record_and_checkpoint("install-tree-matches-wheel", "PASS" if ok else "FAIL",
                summary="%s: %d/%d RECORD entries re-hashed identical against the bytes on "
                        "disk, 0 missing, no unattributed file (pip's own additions: %s)"
                        % (match["wheel"], match["compared"], match["recorded_entries"],
@@ -1047,7 +1266,7 @@ def main(argv: list[str] | None = None) -> int:
     proc = run_child(python, child_script, workdir, iso_env,
                      ["imports", str(SOURCE_ROOT), str(isolated), payload])
     imports_out = parse_child(proc.stdout)
-    record("imports-origin", "PASS" if proc.returncode == 0 and imports_out.get("ok") else "FAIL",
+    record_and_checkpoint("imports-origin", "PASS" if proc.returncode == 0 and imports_out.get("ok") else "FAIL",
            summary="%d project modules imported with every __file__ inside the install"
                    % imports_out.get("module_count", 0) if imports_out.get("ok")
                    else "import-origin check failed (%s problems)"
@@ -1075,7 +1294,7 @@ def main(argv: list[str] | None = None) -> int:
                             ["origin", str(SOURCE_ROOT), str(isolated), "{}"])
     origin_out = parse_child(origin_proc.stdout)
     observed = origin_out.get("runtime_origin") or {}
-    record("runtime-origin",
+    record_and_checkpoint("runtime-origin",
            "PASS" if origin_proc.returncode == 0 and origin_out.get("ok") else "FAIL",
            summary=("the running tree is the installed package and it serves the installed "
                     "bundle (runtime_origin=packaged, bundle_origin=packaged)"
@@ -1096,7 +1315,7 @@ def main(argv: list[str] | None = None) -> int:
 
     deps = imports_out.get("deps", {})
     missing = sorted(name for name, info in deps.items() if not info.get("resolved"))
-    record("third-party-deps", "BLOCKED" if "yaml" in missing else
+    record_and_checkpoint("third-party-deps", "BLOCKED" if "yaml" in missing else
            ("PASS" if deps and not missing else "FAIL"),
            summary=("jsonschema and Pillow resolve; PyYAML is imported by "
                     "domains/work/control/control_service.py:_field_presence and is not "
@@ -1112,7 +1331,7 @@ def main(argv: list[str] | None = None) -> int:
     entry_text = entry_points_file.read_text(encoding="utf-8") if (
         entry_points_file and entry_points_file.is_file()) else ""
     callable_ok = "backend.__main__" in imports_out.get("imported", {})
-    record("console-script-entry",
+    record_and_checkpoint("console-script-entry",
            "PASS" if callable_ok and "backend.__main__:main" in entry_text else "FAIL",
            summary="entry_points.txt declares ai-work-lab = backend.__main__:main and the "
                    "target object's module imports from the install"
@@ -1130,7 +1349,7 @@ def main(argv: list[str] | None = None) -> int:
     proc_iso, listening_iso, token_iso, raw_line = start_server(python, workdir, iso_env,
                                                                 iso_workspace)
     is_listening = listening_iso.get("status") == "LISTENING"
-    record("cli-entry-listening", "PASS" if is_listening else "FAIL",
+    record_and_checkpoint("cli-entry-listening", "PASS" if is_listening else "FAIL",
            summary="python -m backend printed LISTENING on 127.0.0.1:%s from the install"
                    % listening_iso.get("port") if is_listening
                    else "server never reported LISTENING: %s" % (raw_line or "no output"),
@@ -1145,7 +1364,8 @@ def main(argv: list[str] | None = None) -> int:
 
     iso_sweep = sweep(int(listening_iso["port"]), token_iso, iso_workspace) if is_listening else {}
 
-    base_env = child_env([str(SOURCE_ROOT), str(SOURCE_ROOT / "domains" / "design")])
+    base_env = child_env([str(SOURCE_ROOT), str(SOURCE_ROOT / "domains" / "design")],
+                         workdir)
     base_workspace = workdir / "workspace-baseline"
     proc_base, listening_base, token_base, base_line = start_server(python, workdir, base_env,
                                                                     base_workspace)
@@ -1199,7 +1419,7 @@ def main(argv: list[str] | None = None) -> int:
     readback_ok = bool(iso_sweep.get("readback")) and all(
         str(row.get("status", "")).startswith("2")
         for row in (iso_sweep.get("readback") or {}).values())
-    record("route-sweep", "PASS" if (is_listening and required_ok and not unexpected_diffs
+    record_and_checkpoint("route-sweep", "PASS" if (is_listening and required_ok and not unexpected_diffs
                                      and not write_diffs and writes_ok and readback_ok)
            else "FAIL",
            summary="installed sweep equals the source-tree baseline on %d reads and the "
@@ -1244,7 +1464,7 @@ def main(argv: list[str] | None = None) -> int:
                     and len(manifests) == 13
                     and len(res.get("opened", {})) == len(REPO_RESOURCES)
                     and all(res.get("reconstruction_schemas", {}).values()))
-    record("resource-readback", "PASS" if resources_ok else "FAIL",
+    record_and_checkpoint("resource-readback", "PASS" if resources_ok else "FAIL",
            summary="installed package opened %d repo_resource paths, %d state SQL files "
                    "and %d of 13 domain-pack manifests"
                    % (len(res.get("opened", {})), len(res.get("state_sql", {})),
@@ -1264,7 +1484,7 @@ def main(argv: list[str] | None = None) -> int:
     proc = run_child(python, child_script, workdir, iso_env,
                      ["work-contract", str(SOURCE_ROOT), str(isolated), payload])
     contract = parse_child(proc.stdout)
-    record("work-contract-read",
+    record_and_checkpoint("work-contract-read",
            "PASS" if proc.returncode == 0 and contract.get("ok") else "FAIL",
            summary="control_service._ROOT = install root, request contract is a file, "
                    "solution_library.load_schema() parsed"
@@ -1282,7 +1502,7 @@ def main(argv: list[str] | None = None) -> int:
                      ["work-config", str(SOURCE_ROOT), str(isolated), payload])
     workcfg = parse_child(proc.stdout)
     registries = workcfg.get("registries", {})
-    record("work-config-registry",
+    record_and_checkpoint("work-config-registry",
            "PASS" if proc.returncode == 0 and workcfg.get("ok") and registries else "FAIL",
            summary="%d migrated WORK registries (%s) resolve inside the install and parse, "
                    "missing_config_files() is empty and both root derivations agree on %s"
@@ -1305,7 +1525,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 8. repository assets that cannot be carried by any package
     workbench_packaged = bool(res.get("workbench_packaged"))
-    record("workbench-ui-assets", "PASS" if workbench_packaged else "BLOCKED",
+    record_and_checkpoint("workbench-ui-assets", "PASS" if workbench_packaged else "BLOCKED",
            summary="design_lab/resources/workbench is packaged"
                    if workbench_packaged else
                    "/workbench is unreachable when installed: the served bytes live in "
@@ -1323,7 +1543,7 @@ def main(argv: list[str] | None = None) -> int:
 
     capability_files = res.get("capability_library_files", {})
     capability_packaged = bool(capability_files) and all(capability_files.values())
-    record("capability-library-assets", "PASS" if capability_packaged else "BLOCKED",
+    record_and_checkpoint("capability-library-assets", "PASS" if capability_packaged else "BLOCKED",
            summary="all %d capability-library inputs are packaged under "
                    "design_lab/resources/capability-library (route /api/capabilities: "
                    "installed %s vs checkout %s)"
@@ -1354,7 +1574,7 @@ def main(argv: list[str] | None = None) -> int:
     # 9. host-adapter bridge scripts: shipped, or said to be missing
     adobe = isolated / "design_lab" / "resources" / "adobe"
     photoshop_bridge = adobe / "photoshop-native-assemble.jsx"
-    record("host-adapter-bridge-assets", "PASS" if photoshop_bridge.is_file() else "BLOCKED",
+    record_and_checkpoint("host-adapter-bridge-assets", "PASS" if photoshop_bridge.is_file() else "BLOCKED",
            summary="the Photoshop ExtendScript bridge is packaged"
                    if photoshop_bridge.is_file() else
                    "adapters/photoshop_com.py probes "
@@ -1380,17 +1600,17 @@ def main(argv: list[str] | None = None) -> int:
     # tests/unified/** does fail in a staged root for reasons this row is not judging, but
     # it no longer sets the verdict.
     if args.skip_regression:
-        record("legacy-regression", "BLOCKED",
+        record_and_checkpoint("legacy-regression", "BLOCKED",
                summary="skipped by --skip-regression; not evidence of anything",
                evidence={"command": "not run"}, required=False)
-        record("installed-unified-product-regression", "BLOCKED",
+        record_and_checkpoint("installed-unified-product-regression", "BLOCKED",
                summary="skipped by --skip-regression; no installed product test evidence",
                evidence={"command": "not run"}, required=False)
     else:
         cmd_tail = ["-q", "-p", "no:cacheprovider", "--tb=short", "-rfE"]
         product = run_installed_product_regression(
-            python, workdir / "unified-product-installed", isolated, cmd_tail)
-        record("installed-unified-product-regression",
+            python, workdir / "unified-product-installed", isolated, cmd_tail, iso_env)
+        record_and_checkpoint("installed-unified-product-regression",
                "PASS" if product["exit_code"] == 0 else "FAIL",
                summary=("Required installed product subset: work loop, return/recovery, "
                         "resource and process restart. " + product["summary_line"]),
@@ -1398,35 +1618,28 @@ def main(argv: list[str] | None = None) -> int:
                          "product_import_root": str(isolated)}, required=True)
         legacy_installed = run_regression(python, workdir / "legacy-installed", iso_env,
                                           cmd_tail, ["tests/legacy"])
+        report["legacy_stage_results"] = {"installed": legacy_installed}
+        checkpoint()
         legacy_baseline = run_regression(python, workdir / "legacy-baseline-source",
                                          base_env, cmd_tail, ["tests/legacy"])
-        installed = run_regression(python, workdir / "regression-installed", iso_env,
-                                   cmd_tail, ["tests"])
-        baseline = run_regression(python, workdir / "regression-baseline", base_env,
-                                  cmd_tail, ["tests"])
+        report["legacy_stage_results"]["source_baseline"] = legacy_baseline
+        checkpoint()
         absolute_clean = (legacy_installed["failed_count"] == 0
                           and legacy_installed["exit_code"] == 0
                           and legacy_baseline["failed_count"] == 0
                           and legacy_baseline["exit_code"] == 0)
-        # This is a mixed suite with checkout-only assertions; do not
-        # interpret either result as installed product evidence.
-        report["staged_diagnostics"] = {"installed": installed, "source_baseline": baseline}
-        new_failures = sorted(set(installed["failed"]) - set(baseline["failed"]))
-        record("legacy-regression", "PASS" if absolute_clean else "FAIL",
+        record_and_checkpoint("legacy-regression", "PASS" if absolute_clean else "FAIL",
                summary=("%d legacy failure(s)/error(s) against the install and %d against the "
                         "staged source tree, judged against an absolute zero; the verdict does "
-                        "not depend on the full-suite baseline (%s / %s), which still carries "
-                        "the tests/unified packaging failures | scope: test code copied to a "
+                        "not depend on the full-suite diagnostic baseline | scope: test code copied to a "
                         "scratch root, modules under test imported from the install (not a "
                         "fully isolated run)"
-                        % (legacy_installed["failed_count"], legacy_baseline["failed_count"],
-                           installed["summary_line"], baseline["summary_line"]))
+                        % (legacy_installed["failed_count"], legacy_baseline["failed_count"]))
                if absolute_clean else
                ("tests/legacy/** is not clean in install mode: %d failure(s)/error(s) in the "
-                "installed run %s | staged-source control run %d | %d failure(s) appear only "
-                "in the installed tree across the whole suite %s"
+                "installed run %s | staged-source control run %d"
                 % (legacy_installed["failed_count"], legacy_installed["failed"][:8],
-                   legacy_baseline["failed_count"], len(new_failures), new_failures[:5])),
+                   legacy_baseline["failed_count"])),
                evidence={"criterion": "ABSOLUTE: zero failures and zero errors in "
                                       "tests/legacy/** against the isolated install, with the "
                                       "same absolute bar against the staged source tree as a "
@@ -1434,9 +1647,6 @@ def main(argv: list[str] | None = None) -> int:
                                       "40-failed baseline) is not evidence of anything.",
                          "legacy_installed": legacy_installed,
                          "legacy_baseline_source": legacy_baseline,
-                         "full_suite_installed": installed,
-                         "full_suite_baseline_source": baseline,
-                         "new_failures_in_installed": new_failures,
                          "pythonpath_installed": iso_env["PYTHONPATH"],
                          "pythonpath_baseline": base_env["PYTHONPATH"],
                          "staged_copy": "tests/, migration/, packages/, scripts/, the citation "
@@ -1462,6 +1672,21 @@ def main(argv: list[str] | None = None) -> int:
                                                      "cannot get is staged instead and said so"},
                required=True)
 
+        # Record required legacy before running the still-mandatory diagnostic sequence.
+        # Mixed checkout-only results must never change the absolute legacy verdict.
+        legacy_check = CHECKS[-1]
+        installed = run_regression(python, workdir / "regression-installed", iso_env,
+                                   cmd_tail, ["tests"])
+        report["staged_diagnostics"] = {"installed": installed}
+        legacy_check["full_suite_installed"] = installed
+        checkpoint()
+        baseline = run_regression(python, workdir / "regression-baseline", base_env,
+                                  cmd_tail, ["tests"])
+        report["staged_diagnostics"]["source_baseline"] = baseline
+        legacy_check["full_suite_baseline_source"] = baseline
+        legacy_check["new_failures_in_installed"] = sorted(set(installed["failed"]) - set(baseline["failed"]))
+        checkpoint()
+
         # No Git metadata or source modules are copied into the isolated test root.
         #
         # The repository's own audit runs in a COMPLETE INDEPENDENT CHECKOUT of
@@ -1486,7 +1711,7 @@ def main(argv: list[str] | None = None) -> int:
             audit_clone = None
             clone_error = "%s: %s" % (type(exc).__name__, exc)
         if audit_clone is None:
-            record("source-audit-in-clean-checkout", "BLOCKED",
+            record_and_checkpoint("source-audit-in-clean-checkout", "BLOCKED",
                    summary=("the repository audit needs a complete independent checkout of "
                             "the same SHA, and this machine could not make one: %s"
                             % (clone_error or "unknown reason")),
@@ -1497,7 +1722,7 @@ def main(argv: list[str] | None = None) -> int:
             source_provenance = run_pytest(
                 python, SOURCE_ROOT, base_env, cmd_tail,
                 ["tests/unified/test_v32_population_measurements.py"])
-            record("source-citation-provenance",
+            record_and_checkpoint("source-citation-provenance",
                    "PASS" if source_provenance["exit_code"] == 0 else "FAIL",
                    summary=("Source checkout with its real Git index and tracked bytes; "
                             "not wheel evidence: " + source_provenance["summary_line"]),
@@ -1510,11 +1735,11 @@ def main(argv: list[str] | None = None) -> int:
                    required=False)
         else:
             audit_env = child_env([str(audit_clone),
-                                   str(audit_clone / "domains" / "design")])
+                                   str(audit_clone / "domains" / "design")], workdir)
             audit_run = run_pytest(
                 python, audit_clone, audit_env, cmd_tail,
                 ["tests/unified/test_v32_population_measurements.py"])
-            record("source-audit-in-clean-checkout",
+            record_and_checkpoint("source-audit-in-clean-checkout",
                    "PASS" if audit_run["exit_code"] == 0 else "FAIL",
                    summary=("the repository's own citation guard ran in an independent clone "
                             "of %s and answered: %s"
@@ -1529,7 +1754,7 @@ def main(argv: list[str] | None = None) -> int:
                              "stdout_tail": audit_run["stdout_tail"],
                              "stderr_tail": audit_run["stderr_tail"]},
                    required=True)
-            record("source-citation-provenance",
+            record_and_checkpoint("source-citation-provenance",
                    "PASS" if audit_run["exit_code"] == 0 else "FAIL",
                    summary=("Source checkout with its real Git index and tracked bytes; "
                             "not wheel evidence: " + audit_run["summary_line"]),
@@ -1548,7 +1773,7 @@ def main(argv: list[str] | None = None) -> int:
                                     ["tests/legacy/work/test_repair_pack_projection.py"])
         installed_module = isolated / "domains" / "work" / "workflow_core" / \
             "repair_pack_projection.py"
-        record("regression-path-loading-test",
+        record_and_checkpoint("regression-path-loading-test",
                "PASS" if (projection["failed_count"] == 0
                           and projection["exit_code"] == 0) else "BLOCKED",
                summary=("the former BLOCKED row is closed: the legacy projection guard runs "
@@ -1568,12 +1793,22 @@ def main(argv: list[str] | None = None) -> int:
                          "installed_module_is_file": installed_module.is_file()})
 
     # 11. the checkout was not written to
-    record("source-tree-read-only", "PASS",
-           summary="only %s and the report were written; pyproject.toml unchanged" % workdir,
+    record_and_checkpoint("source-tree-read-only", "PASS",
+           summary=("only the project-local scratch %s, the report and the project "
+                    "storage ledger were written; pyproject.toml unchanged" % workdir),
            evidence={"scratch_dir": str(workdir),
-                     "scratch_inside_source_root": str(SOURCE_ROOT) in str(workdir.parents),
+                     "scratch_under_project_local": (
+                         _resolved(SOURCE_ROOT / ".project-local") in workdir.parents),
+                     "scratch_policy_refusal": scratch_refusal(
+                         workdir, source_root=SOURCE_ROOT, staged_src=staged_src,
+                         isolated=isolated, report_path=report_path),
+                     "storage_root": lifecycle.get("storage_root"),
+                     "lifecycle_task_id": lifecycle.get("task_id"),
                      "pyproject_sha256": sha256_file(SOURCE_ROOT / "pyproject.toml"),
-                     "written_paths": [str(workdir), str(report_path)]})
+                     "written_paths": [
+                         str(workdir), str(report_path),
+                         str(_resolved(SOURCE_ROOT / ".project-local"
+                                       / "aiwork-storage" / "ledger.json"))]})
 
     failed_required = [c["id"] for c in CHECKS
                        if c["id"] in REQUIRED_IDS and c["verdict"] != "PASS"]
@@ -1589,13 +1824,62 @@ def main(argv: list[str] | None = None) -> int:
     report["overall"] = ("FAIL" if failed_required else
                          ("PASS_WITH_RECORDED_GAPS" if blocked else "PASS"))
     report["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    report["complete"] = True
+    report["required_ids"] = list(REQUIRED_IDS)
+
+    # Lifecycle close-out: a failed verification keeps its scratch; a successful
+    # one removes only the registered managed scratch (report paths are outside
+    # it and stay). --keep-scratch pins the scratch as deliberate evidence.
+    scratch_lifecycle: dict = {"registered": bool(store is not None and verify_task_id),
+                               "removed": False, "kept": True, "paths": [str(workdir)]}
+    # Durable final evidence must exist before any successful scratch may be removed.
+    scratch_lifecycle["cleanup_pending"] = bool(store is not None and verify_task_id)
+    report["scratch_lifecycle"] = scratch_lifecycle
+    report["scratch_removed"] = False
+    publish_report(report_path, report)
+    if store is not None and verify_task_id is not None:
+        try:
+            if failed_required:
+                settled = store.settle_task(
+                    verify_task_id, succeeded=False,
+                    detail="required verification checks failed: " + ",".join(failed_required))
+            elif args.keep_scratch:
+                settled = store.settle_task(
+                    verify_task_id, succeeded=True, keep_scratch=True,
+                    detail="--keep-scratch requested")
+            else:
+                settled = store.settle_task(
+                    verify_task_id, succeeded=True,
+                    detail="required verification checks passed; scratch is regenerable")
+            task_cleanup = settled.get("cleanup") or {}
+            scratch_lifecycle.update({
+                "state": settled.get("state"),
+                "removed": bool(task_cleanup.get("removed")),
+                "kept": os.path.lexists(workdir),
+                "cleanup": task_cleanup,
+                "task_id": verify_task_id,
+                "storage_root": str(store.storage_root),
+            })
+        except Exception as error:
+            scratch_lifecycle["error"] = "%s: %s" % (type(error).__name__, error)
+    scratch_lifecycle["cleanup_pending"] = False
+    report["scratch_lifecycle"] = scratch_lifecycle
+    report["scratch_dir"] = str(workdir)
+    report["scratch_removed"] = bool(scratch_lifecycle["removed"])
+    publish_report(report_path, report)
+    # Keep the checkpoint discoverable, now explicitly linked to the completed receipt.
+    publish_report(progress_path, {"overall": "FINALIZED", "complete": True,
+                                   "final_report_path": str(report_path),
+                                   "final_report_sha256": sha256_file(report_path)})
     print(json.dumps({"overall": report["overall"], "failed_required": failed_required,
                       "blocked": blocked, "report": str(report_path),
                       "by_class": {name: {"pass": row["pass"], "fail": row["fail"],
                                           "blocked": row["blocked"]}
                                    for name, row in report["by_class"].items()},
-                      "scratch_dir": str(workdir)}, ensure_ascii=False), flush=True)
+                      "scratch_dir": str(workdir),
+                      "scratch_removed": report["scratch_removed"],
+                      "scratch_task_state": scratch_lifecycle.get("state")},
+                     ensure_ascii=False), flush=True)
     return 1 if failed_required else 0
 
 

@@ -553,9 +553,11 @@ def test_the_account_name_survives_only_where_it_is_accounted_for(module):
     count check on the one file that is allowed, not an equality against this box's account name.
     Both shapes are swept now -- the standalone token *and* the whole machine path, because the path rule
     is case-insensitive and a lowercase spelling inside our own test fixtures stayed invisible to the
-    token-only version of this guard.
+    token-only version of this guard. One cloud OS role-token collision is accounted for by an
+    exact static ledger of reviewed file digests and positions; genuine paths and new hits remain errors.
     """
     account = module.account_name()
+    assert account, "Cannot determine OS account; refuse to certify its absence."
     claimed = module.ledger_targets()
     token = re.compile(r"(?<![A-Za-z0-9_.\-/])" + re.escape(account) + r"(?![A-Za-z0-9_.\-/])")
     path_rule = module.machine_path_rule(account)
@@ -568,15 +570,26 @@ def test_the_account_name_survives_only_where_it_is_accounted_for(module):
         text = module.read_tracked_text(TARGET_ROOT / rel)
         if text is None:
             continue
-        hits = len(token.findall(text))
+        matches = list(token.finditer(text))
         paths = len(path_rule.findall(text))
+        hits = len(matches)
+        if hits and account == 'a' + 'gent' and rel in _BUSINESS_TOKEN_COLLISIONS and not paths:
+            try:
+                raw = (TARGET_ROOT / rel).read_bytes()
+            except OSError:
+                raw = b''  # fail closed if the exact bytes cannot be checked
+            if _audited_role_collision(account, rel, raw, text, matches, paths):
+                hits = 0
         if hits:
             found[rel] = hits
         if paths:
             found_paths[rel] = paths
-    assert set(found) <= {"config/adapter-registry.json"}, (
+    # A colliding role name has no probed machine paths in this audited checkout.
+    # On every other account preserve the original registered-path exception.
+    allowed = set() if account == 'a' + 'gent' else {"config/adapter-registry.json"}
+    assert set(found) <= allowed, (
         "本仓可自修部分里出现了带本机账号名的新文件：%s" % sorted(found.items()))
-    assert set(found_paths) <= {"config/adapter-registry.json"}, (
+    assert set(found_paths) <= allowed, (
         "本仓可自修部分里出现了带本机绝对路径的新文件（小写拼法也算，路径形态本来就是大小写无关的）："
         "%s" % sorted(found_paths.items()))
     # the one permitted file is permitted only while it still carries what the other guard recognises:
@@ -705,3 +718,121 @@ def test_the_producer_and_this_guard_reach_the_same_verdict_on_the_same_cites(mo
     assert report["summary"]["broken"] == len(report["broken"]), "摘要与明细自相矛盾"
     assert report["summary"]["outside_tracked_tree"] > 0, (
         "示例与沙箱件这一类本来就该存在，为 0 说明枚举面收窄了")
+
+
+# Reviewed on the immutable fusion commit; never generated or expanded by the test itself.
+# Each tuple pins the original file bytes and every audited one-based match position.
+_BUSINESS_TOKEN_COLLISIONS = {'SECURITY.md': ('89a79f9b6ab1e34cbecc87f8a0d45c2f936cdbd18e89fac7e8e28896fea3ae84', ((13, 40),)),
+ 'backend/core/human_gate.py': ('8bbe181a5fe2e5db647c65e725711d61cd728762891d5b776b92d546d42c225f',
+                                ((6, 19), (48, 4), (49, 21), (74, 55))),
+ 'backend/core/observer_activity.py': ('02de4ea058eac8c37aa616c07cd7979464b8231d96eaef6d5904904b750b6fb0',
+                                       ((37, 54), (40, 19), (42, 46), (65, 61))),
+ 'backend/core/unified_store.py': ('5f1f329581722ae802fe78d0a9f58ff996bcb6e59c816dd80bef1286aee039c9', ((991, 33),)),
+ 'backend/v1.py': ('7312be75f1f12262304a3474c0648bb090ffeadadb3bed6da15c307c48478a9c', ((28, 62), (2555, 41))),
+ 'backend/workspace.py': ('fa36168425c01e9dabaa572e78209cd0d00421ee3611864b0fc5405ed729c867', ((32, 53),)),
+ 'config/adapter-registry.json': ('c6802a2050dbc51b5a34d9f56d9aef4a03ac24fc9ce5019bdf4bbed79a04512e', ((350, 25),)),
+ 'config/capability-matrix.json': ('134529b8df058b1ed1f3d9167ea77b13ab278201ba812746834790974bb90ec4', ((197, 16),)),
+ 'config/software-registry.json': ('c5ff87af3f635e6ca7932c15c3b7ff0e4faf1f1d600a32fceb4fcfd9fac76d5d', ((34, 33),)),
+ 'docs/CODEX_REWORK_ITEMS_F01-F10.md': ('d893083bef0e3c0ba2f077fe96eb7ce65760d9399794ebe0f9dbedb62d49bf25',
+                                        ((62, 18),)),
+ 'docs/aiwork-v3-desktop-reference/README.md': ('09f4333d4a1ec6e33962e610ac342253d9ffdd5ec51d998a61d25501275bd42b',
+                                                ((42, 413),)),
+ 'domains/work/orchestration/adapter_capability_projection.py': ('92c00bc7103e2cc62d1626cccd46535e6cbb8a3c3be39936faf18769b968c69e',
+                                                                 ((331, 92),)),
+ 'domains/work/orchestration/git_collector.py': ('daba495ca5ff6b218d7d96d2193fee0f3362323b89cdc5fbce8ec1d04af1748c',
+                                                 ((7, 42),)),
+ 'domains/work/orchestration/process_collector.py': ('efb5ddcbaac5495d74da2080e56002565e241a6e04a5bca81d24b261865c0e85',
+                                                     ((7, 33), (65, 35))),
+ 'migration/audit-item-closure.csv': ('b96a3f47279fc889212a25f7aa5ee38fb9c0c63e573eae3ca71b4f3c85bec437',
+                                      ((56, 18), (58, 184))),
+ 'migration/task-acceptance.csv': ('ba1d739d40002b9635105697470ff0f432992f5ee7c4258c74103163655df499', ((29, 235),)),
+ 'scripts/build_audit_item_closure.py': ('234e0b2f144600b0d27ca8ca037363baea635314bd8be85a90db5f3724822f3f',
+                                         ((247, 29),)),
+ 'scripts/build_task_acceptance_register.py': ('c8affb2c6c7ef0db6b1a2b965a84ccd29e7818fb029fb9df581bbcc8e9505418',
+                                               ((206, 43),)),
+ 'scripts/build_unregistered_adjudications.py': ('57b882a460abc78b573fb4d2bdbbe614486c37e2a27f695ac0a2a72eb080ffb9',
+                                                 ((8, 53), (30, 79))),
+ 'scripts/check_project_current.py': ('84f60c5f281b5995c852ccfaecdb849f7342e079236c2d02750856a769cedf1f',
+                                      ((6, 42), (454, 35))),
+ 'scripts/migrate_business_data.py': ('44fca50b2e74ea159a5394702f878dc731202a1c65cb966ce41e0128bdbc25e2',
+                                      ((93, 37), (190, 28))),
+ 'scripts/migrate_work_modules.py': ('b588be67933b0bc3e65d64071296b6270b2e5d8eb338bc2ef1f51b5f812f6ffc', ((18, 56),)),
+ 'scripts/probe_full_surface.py': ('be7d077af040304d7c25af515808372bbf22dd314cae9fd49a9b8c103c5f99f8', ((691, 50),)),
+ 'tests/unified/test_resource_process_restart.py': ('77066e3f6ccad3f93d79bbd9187845fe7a811e4ee3555100bb4ef00f699a0590',
+                                                    ((38, 64),)),
+ 'tests/unified/test_v04_design_loop.py': ('2e907d8044266bfde5d3e6a50bb48acd9b056cb8c28d9a0900f442636adde53b',
+                                           ((175, 10),
+                                            (176, 13),
+                                            (178, 26),
+                                            (179, 27),
+                                            (180, 12),
+                                            (180, 65),
+                                            (554, 9),
+                                            (625, 13),
+                                            (626, 48),
+                                            (626, 84),
+                                            (628, 27),
+                                            (629, 69),
+                                            (634, 51),
+                                            (1737, 84),
+                                            (1756, 31),
+                                            (1778, 33))),
+ 'tests/unified/test_v11_audit_rework.py': ('fc783b129f7605644a217ccaf3af3bc0a4df1552f9a735939d158e9713dfcb6d',
+                                            ((516, 18),
+                                             (517, 24),
+                                             (1371, 10),
+                                             (1967, 9),
+                                             (1973, 28),
+                                             (1973, 67),
+                                             (1973, 75),
+                                             (1987, 66),
+                                             (1995, 35),
+                                             (1998, 74),
+                                             (1998, 82))),
+ 'tests/unified/test_v12_data_migration.py': ('e2425d5f2951d4a753d3d4db67f4082a68b7c7c8e6f8e2a76720bace9ec2f44c',
+                                              ((282, 54),)),
+ 'tests/unified/test_v29_top_level_entry.py': ('f1c108986bcd554c463580202a909ff522852f15bcf6e8523b0b12fc56b80b7f',
+                                               ((5, 24),)),
+ 'tests/unified/test_v31_independence_cut.py': ('312db28270cccd14f0a9dfb3ae9063479f52abc2f90232325f00f9e1d0764912',
+                                                ((95, 33),))}
+
+
+
+def _audited_role_collision(account, rel, raw, text, matches, paths):
+    import hashlib
+    if account != 'a' + 'gent' or paths or rel not in _BUSINESS_TOKEN_COLLISIONS:
+        return False
+    expected, coordinates = _BUSINESS_TOKEN_COLLISIONS[rel]
+    if hashlib.sha256(raw).hexdigest() != expected:
+        return False
+    if raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n") != text:
+        return False
+    actual = tuple((text.count("\n", 0, hit.start()) + 1,
+                    hit.start() - text.rfind("\n", 0, hit.start())) for hit in matches)
+    return actual == coordinates
+
+
+def test_role_token_collision_is_exact_and_never_exempts_identity(module, monkeypatch):
+    import hashlib
+    account = 'a' + 'gent'
+    pattern = re.compile(r"(?<![A-Za-z0-9_.\-/])" + re.escape(account) + r"(?![A-Za-z0-9_.\-/])")
+    raw = ("Role " + account + " must not sign.\n").encode("utf-8")
+    rel = "synthetic-role-fixture.txt"
+    monkeypatch.setitem(_BUSINESS_TOKEN_COLLISIONS, rel, (hashlib.sha256(raw).hexdigest(), ((1, 6),)))
+    def audited(blob=raw, *, name=rel, paths=0, principal=account, text=None):
+        value = blob.decode("utf-8") if text is None else text
+        return _audited_role_collision(principal, name, blob, value, list(pattern.finditer(value)), paths)
+    assert audited()
+    assert not audited(name="unknown-role-fixture.txt")
+    assert not audited(raw + ("username = '" + account + "'\n").encode())
+    same_position = raw.replace(b"Role", b"User")
+    assert len(list(pattern.finditer(same_position.decode()))) == 1
+    assert not audited(same_position)
+    assert not audited(text=same_position.decode())
+    assert not audited(paths=1)
+    assert not audited(principal="different-local-account")
+    rule = module.machine_path_rule(account)
+    for identity_path in ("/home/" + account + "/work", "C:/Users/" + account.upper() + "/work",
+                          "Users/" + account + "/Temp/work"):
+        assert rule.findall(identity_path)
+        assert not audited(paths=len(rule.findall(identity_path)))

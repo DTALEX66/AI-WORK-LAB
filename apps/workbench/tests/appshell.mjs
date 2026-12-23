@@ -3797,7 +3797,7 @@ console.log('ok: ㉑ D06 截止与取消：读超时（无副作用、可重试�
   detailReads[0].resolve(response({
     schemaVersion: 'design-lab/knowledge-entry-detail/v1',
     knowledge_entry_id: 'kentry-1', status: 'ACTIVE', latest_revision: 2,
-    recommended_revision: 1, current: entryView(), recommended: entryView({ revision: 1 }),
+    recommended_revision: 1, current: entryView(), recommended: entryView({ revision: 1, content_sha256: 'sha256:' + 'c'.repeat(64) }),
     superseded_by: null,
     recommendation_basis: 'written-flag', recommendation_judgement: null,
     source_state: null, judgements: [],
@@ -3836,7 +3836,7 @@ console.log('ok: ㉑ D06 截止与取消：读超时（无副作用、可重试�
     knowledge_entry_id: 'kentry-2', status: 'ACTIVE', latest_revision: 2,
     recommended_revision: 2,
     current: entryView({ knowledge_entry_id: 'kentry-2', entry_type: 'PROMPT',
-      title: '粒子光效提示词模板' }),
+      content_sha256: 'sha256:' + 'b'.repeat(64), title: '粒子光效提示词模板' }),
     recommended: null, superseded_by: null,
     recommendation_basis: 'written-flag', recommendation_judgement: null,
     source_state: null, judgements: [],
@@ -4045,7 +4045,7 @@ console.log('ok: ㉑ D06 截止与取消：读超时（无副作用、可重试�
   reviseWrites[0].resolve(response({
     schemaVersion: 'design-lab/knowledge-write/v1', status: 'WRITTEN', stored: true,
     revision: 2, entry: entryView({ knowledge_entry_id: NEW_ID, revision: 2,
-      body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
+      content_sha256: 'sha256:' + 'b'.repeat(64), body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
     claims_not_made: ['保存不等于核验'],
   }));
   await flush();
@@ -4065,9 +4065,9 @@ console.log('ok: ㉑ D06 截止与取消：读超时（无副作用、可重试�
     knowledge_entry_id: NEW_ID, status: 'ACTIVE', latest_revision: 2,
     recommended_revision: 2,
     current: entryView({ knowledge_entry_id: NEW_ID, revision: 2,
-      body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
+      content_sha256: 'sha256:' + 'b'.repeat(64), body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
     recommended: entryView({ knowledge_entry_id: NEW_ID, revision: 2,
-      body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
+      content_sha256: 'sha256:' + 'b'.repeat(64), body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
     superseded_by: null,
     recommendation_basis: 'written-flag', recommendation_judgement: null,
     source_state: null, judgements: [],
@@ -4096,7 +4096,7 @@ console.log('ok: ㉑ D06 截止与取消：读超时（无副作用、可重试�
     knowledge_entry_id: NEW_ID, status: 'ACTIVE', latest_revision: 2,
     recommended_revision: 1,
     current: entryView({ knowledge_entry_id: NEW_ID, revision: 2,
-      body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
+      content_sha256: 'sha256:' + 'b'.repeat(64), body: '先定机位，再定景别，最后核对轴线与视线高度。' }),
     recommended: entryView({ knowledge_entry_id: NEW_ID, revision: 1,
       body: '先定机位，再定景别。' }),
     superseded_by: null,
@@ -4219,6 +4219,20 @@ console.log('ok: ㉑ D06 截止与取消：读超时（无副作用、可重试�
 
   // A5 的最后一格：复制。屏上的正文必须逐字进剪贴板；剪贴板被拒时，拒的就是那段正文，
   // 而不是页面另拼一份。这里量的是回退面（沙箱里没有 clipboard），真实 clipboard 由浏览器走查量。
+  const oldVersion = byElementId(view, 'kb-view-recommended');
+  if (!oldVersion) throw new Error('㉓ 未保留固定推荐版本入口');
+  oldVersion.onclick();
+  const oldBody = '先定机位，再定景别。';
+  byElementId(view, 'kb-copy-body').onclick();
+  const oldFallback = findIn(byElementId(view, 'kb-copy-status'), node =>
+    String(node?.className ?? '').includes('as-copy-fallback'));
+  if (oldFallback?.value !== oldBody)
+    throw new Error('㉓ 旧推荐正文错复制为其他版本');
+  if (findIn(byElementId(view, 'kb-detail'), node =>
+      node?.tagName === 'BUTTON' && node.textContent === '修订为新版本'))
+    throw new Error('㉓ 旧推荐版不应提供以最新版起稿的操作');
+  expectQuiet('固定推荐版本复制');
+  byElementId(view, 'kb-view-latest').onclick();
   const copiedBody = '先定机位，再定景别，最后核对轴线与视线高度。';
   byElementId(view, 'kb-copy-body').onclick();
   const copyStatus = byElementId(view, 'kb-copy-status');

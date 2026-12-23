@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Opaque, attempt-bound registration for one manually returned GIMP XCF.
+"""Opaque, attempt-bound registration for one manually returned XCF or PSD.
 
 A recognized header and exact stored bytes are not host, content, rights, or
 professional validation. This module has no pathname or URL from the sender.
@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import struct
 import uuid
 
 from . import binding as binding_rules, origins
@@ -22,7 +23,8 @@ from . import binding as binding_rules, origins
 
 MAX_NATIVE_RETURN_BYTES = 8 * 1024 * 1024
 NATIVE_RETURN_ROLE = "editable_original"
-NATIVE_RETURN_FORMAT = "xcf"
+NATIVE_RETURN_FORMATS = {"xcf": "NATIVE_RETURN_XCF_HEADER_REQUIRED",
+                         "psd": "NATIVE_RETURN_PSD_HEADER_REQUIRED"}
 NATIVE_RETURN_VALIDATION = "HEADER_RECOGNIZED_BYTES_VERIFIED"
 _ID = re.compile(r"[0-9a-f]{32}")
 _ARTIFACT = re.compile(r"native-return-[0-9a-f]{32}")
@@ -42,7 +44,7 @@ CREATE TABLE IF NOT EXISTS manual_native_returns (
     attempt_id TEXT NOT NULL REFERENCES attempts(attempt_id),
     binding_sha256 TEXT NOT NULL CHECK(length(binding_sha256) = 64),
     role TEXT NOT NULL CHECK(role = 'editable_original'),
-    file_format TEXT NOT NULL CHECK(file_format = 'xcf'),
+    file_format TEXT NOT NULL CHECK(file_format IN ('xcf', 'psd')),
     sha256 TEXT NOT NULL CHECK(length(sha256) = 71),
     byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 15 AND 8388608),
     body BLOB NOT NULL CHECK(typeof(body) = 'blob' AND length(body) = byte_size),
@@ -75,6 +77,65 @@ def _check_scope(project_id, task_id, attempt_id, binding_sha256) -> None:
 
 def _has_xcf_tag(data: bytes) -> bool:
     return len(data) > 14 and _XCF_TAG.fullmatch(data[:14]) is not None and data[9:13] != b"v000"
+
+
+def _has_psd_envelope(data: bytes) -> bool:
+    # Adobe PSD v1 only. Read the fixed header and top-level section boundaries;
+    # never interpret image resources, layers, or compressed bytes.
+    if len(data) < 41:
+        return False
+    signature, version, reserved, channels, height, width, depth, mode = struct.unpack_from(
+        ">4sH6sHIIHH", data)
+    if (signature != b"8BPS" or version != 1 or reserved != bytes(6)
+            or not 1 <= channels <= 56 or not 1 <= height <= 30000 or not 1 <= width <= 30000
+            or depth not in (1, 8, 16, 32) or mode not in (0, 1, 2, 3, 4, 7, 8, 9)):
+        return False
+    offset = 26
+    for section in range(3):
+        if offset + 4 > len(data):
+            return False
+        length = struct.unpack_from(">I", data, offset)[0]
+        if section == 0 and ((mode == 2 and length != 768)
+                             or (mode not in (2, 8) and length != 0)):
+            return False
+        offset += 4 + length
+    if offset + 2 >= len(data):
+        return False
+    compression = struct.unpack_from(">H", data, offset)[0]
+    remaining = len(data) - offset - 2
+    if compression == 0:
+        return remaining == channels * height * ((width * depth + 7) // 8)
+    return compression in (1, 2, 3)
+
+
+def _recognized(file_format: str, data: bytes) -> bool:
+    if file_format == "xcf":
+        return _has_xcf_tag(data)
+    return file_format == "psd" and _has_psd_envelope(data)
+
+
+def _allow_psd(conn) -> None:
+    """Preserve the original XCF slots/id/bytes in the same transaction."""
+    schema = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='manual_native_returns'"
+    ).fetchone()
+    if schema is None:
+        conn.execute(_SCHEMA)
+        return
+    sql = schema["sql"]
+    if "CHECK(file_format IN ('xcf', 'psd'))" in sql:
+        return
+    if "CHECK(file_format = 'xcf')" not in sql:
+        raise NativeReturnError(503, "NATIVE_RETURN_STORE_UNAVAILABLE")
+    # No FK references the native slot table: result refs remain exact id+digest.
+    # Specify every column instead of relying on the legacy table's physical order.
+    columns = ("artifact_id,project_id,task_id,attempt_id,binding_sha256,role,file_format,"
+               "sha256,byte_size,body,data_origin,registered_at")
+    conn.execute("ALTER TABLE manual_native_returns RENAME TO legacy_manual_native_returns")
+    conn.execute(_SCHEMA)
+    conn.execute(f"INSERT INTO manual_native_returns({columns}) "
+                 f"SELECT {columns} FROM legacy_manual_native_returns")
+    conn.execute("DROP TABLE legacy_manual_native_returns")
 
 
 def _object(value) -> dict:
@@ -139,6 +200,11 @@ def amendment_base(conn, attempt_id, result_id, binding_sha256):
     if row is None or row["result_id"] != result_id:
         raise NativeReturnError(409, "NATIVE_RETURN_AMENDMENT_BASE_STALE")
     binding, raw = _object(row["binding"]), _object(row["raw"])
+    # The original supplement flow is for image/design outputs. A video result owns
+    # a separate immutable BLOB not carried by this registration.
+    # Refuse during staging, not just on final attachment after that slot is occupied.
+    if "returnedVideo" in raw:
+        raise NativeReturnError(409, "VIDEO_RESULT_NATIVE_AMENDMENT_UNSUPPORTED")
     if ("editable_original_ref" in binding or "returnedEditableOriginal" in raw
             or "amendsResultId" in raw):
         raise NativeReturnError(409, "NATIVE_RETURN_AMENDMENT_NOT_MISSING")
@@ -149,15 +215,16 @@ def amendment_base(conn, attempt_id, result_id, binding_sha256):
     if any(_object(review["checks"]).get("revision_requested") is True for review in conn.execute(
             "SELECT checks FROM verifications WHERE result_id=? AND axis='professional'", (result_id,))):
         raise NativeReturnError(409, "NATIVE_RETURN_AMENDMENT_REVISION_REQUESTED")
+    if "returnedVideo" in raw:
+        raise NativeReturnError(409, "VIDEO_RESULT_NATIVE_AMENDMENT_UNSUPPORTED")
     return row
 
 
 def _readback(row) -> tuple[dict, bytes]:
     body = row["body"]
     if not (isinstance(body, bytes) and row["role"] == NATIVE_RETURN_ROLE
-            and row["file_format"] == NATIVE_RETURN_FORMAT
             and len(body) == row["byte_size"] <= MAX_NATIVE_RETURN_BYTES
-            and _has_xcf_tag(body) and _digest(body) == row["sha256"]):
+            and _recognized(row["file_format"], body) and _digest(body) == row["sha256"]):
         raise NativeReturnError(409, "NATIVE_RETURN_BYTES_UNVERIFIED")
     return {
         "id": row["artifact_id"], "project_id": row["project_id"], "task_id": row["task_id"],
@@ -206,14 +273,15 @@ class NativeReturnStore:
                  amend_result_id: str | None = None) -> tuple[dict, bool]:
         """Persist one immutable slot, or return its already-committed receipt."""
         _check_scope(project_id, task_id, attempt_id, binding_sha256)
-        if file_format != NATIVE_RETURN_FORMAT:
+        if not isinstance(file_format, str) or file_format not in NATIVE_RETURN_FORMATS:
             raise NativeReturnError(415, "NATIVE_RETURN_FORMAT_UNSUPPORTED")
+        format_error = NATIVE_RETURN_FORMATS[file_format]
         if not isinstance(data, bytes):
-            raise NativeReturnError(400, "NATIVE_RETURN_XCF_HEADER_REQUIRED")
+            raise NativeReturnError(400, format_error)
         if len(data) > MAX_NATIVE_RETURN_BYTES:
             raise NativeReturnError(413, "NATIVE_RETURN_TOO_LARGE")
-        if not _has_xcf_tag(data):
-            raise NativeReturnError(400, "NATIVE_RETURN_XCF_HEADER_REQUIRED")
+        if not _recognized(file_format, data):
+            raise NativeReturnError(400, format_error)
         digest = _digest(data)
         if expected_sha256 is not None:
             if not _matches(_SHA, expected_sha256):
@@ -230,6 +298,9 @@ class NativeReturnStore:
                         or row["lifecycle"] != "ACTIVE" or row["current_attempt_id"] != attempt_id):
                     raise NativeReturnError(409, "NATIVE_RETURN_AMENDMENT_STATE_CONFLICT")
                 amendment_base(conn, attempt_id, amend_result_id, binding_sha256)
+            from .native_upload_stage import has_registered
+            if has_registered(conn, attempt_id):
+                raise NativeReturnError(409, "NATIVE_RETURN_SLOT_OCCUPIED")
             has_table = _has_table(conn)
             existing = conn.execute(
                 "SELECT * FROM manual_native_returns WHERE attempt_id=? AND role=?",
@@ -240,7 +311,7 @@ class NativeReturnStore:
                         existing["data_origin"]) != (project_id, task_id, binding_sha256, origin):
                     raise NativeReturnError(409, "NATIVE_RETURN_SCOPE_MISMATCH")
                 record, stored = _readback(existing)
-                if record["sha256"] != digest or stored != data:
+                if record["format"] != file_format or record["sha256"] != digest or stored != data:
                     raise NativeReturnError(409, "NATIVE_RETURN_SLOT_OCCUPIED")
                 conn.rollback()  # Exact replay: no mutation or updated timestamp.
                 return record, False
@@ -255,7 +326,9 @@ class NativeReturnStore:
                         "SELECT 1 FROM results WHERE attempt_id=? LIMIT 1", (attempt_id,)).fetchone())):
                 raise NativeReturnError(409, "NATIVE_RETURN_STATE_CONFLICT")
 
-            if not has_table:
+            if file_format == "psd":
+                _allow_psd(conn)
+            elif not has_table:
                 conn.execute(_SCHEMA)
             artifact_id = "native-return-" + uuid.uuid4().hex
             registered_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -264,7 +337,7 @@ class NativeReturnStore:
                 "binding_sha256,role,file_format,sha256,byte_size,body,data_origin,registered_at)"
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (artifact_id, project_id, task_id, attempt_id, binding_sha256, NATIVE_RETURN_ROLE,
-                 NATIVE_RETURN_FORMAT, digest, len(data), data, origin, registered_at),
+                 file_format, digest, len(data), data, origin, registered_at),
             )
             record, _ = _readback(conn.execute(
                 "SELECT * FROM manual_native_returns WHERE artifact_id=?", (artifact_id,)
@@ -278,11 +351,20 @@ class NativeReturnStore:
             conn.execute("BEGIN")
             return self.read_in_transaction(conn, **scope)
 
+    @contextmanager
+    def open_verified_stream(self, **scope):
+        with self._connect(write=False) as conn:
+            conn.execute("BEGIN")
+            record, data = self.read_in_transaction(conn, **scope, stream=True)
+            yield record, (iter((data,)) if isinstance(data, bytes) else data)
+
     @staticmethod
     def read_in_transaction(conn, *, project_id: str, task_id: str, attempt_id: str,
                             binding_sha256: str, artifact_id: str, sha256: str,
                             require_current: bool = False,
-                            current_state: str = "HANDOFF_DECLARED") -> tuple[dict, bytes]:
+                            current_state: str = "HANDOFF_DECLARED", stream: bool = False,
+                            expected_amend_result_id: str | None = None,
+                            verify_amendment_binding: bool = False):
         """Use the caller's SQL transaction for scope and opaque byte readback."""
         _check_scope(project_id, task_id, attempt_id, binding_sha256)
         if not (_matches(_ARTIFACT, artifact_id) and _matches(_SHA, sha256)):
@@ -292,6 +374,16 @@ class NativeReturnStore:
                                 or scope["lifecycle"] != "ACTIVE"
                                 or scope["execution_state"] != current_state):
             raise NativeReturnError(409, "NATIVE_RETURN_STATE_CONFLICT")
+        from .native_upload_stage import registered_in_tx
+        registered = registered_in_tx(conn, project_id=project_id, task_id=task_id, attempt_id=attempt_id,
+                                      binding_sha256=binding_sha256, artifact_id=artifact_id,
+                                      sha256=sha256, origin=origin)
+        if registered:
+            record, blocks = registered
+            if ((require_current or verify_amendment_binding)
+                    and record.get("amend_result_id") != expected_amend_result_id):
+                raise NativeReturnError(409, "NATIVE_RETURN_AMENDMENT_BASE_STALE")
+            return record, (blocks if stream else None)
         if not _has_table(conn):
             raise NativeReturnError(404, "NATIVE_RETURN_NOT_FOUND")
         row = conn.execute(

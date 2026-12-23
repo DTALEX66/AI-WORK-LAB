@@ -33,3 +33,11 @@
 - 「制作与交付」里可看脚本、分镜、素材与交付规格。用户选取的本地演示视频或音频通过浏览器临时播放，受浏览器编码支持限制。重新打开后只保留文件名，工程文件不解析。未生成真实代理、母版或竖版，未接剪辑软件。请只使用虚构样例。
 
 [视频交互记录](output/playwright/video.json) 对应 work/video.cjs，额外的文件选择测试使用压缩包自带的 cut1.mp4。
+
+正式工程手动回收边界：[PSD/XCF 固定原件保全](NATIVE-ORIGINAL-PRESERVATION.md)。这不是原型功能、Photoshop 接入或验收回执。
+
+## Phase 3 candidate: native return and Observer read boundaries
+
+- Native originals: [PSD v1 / XCF fixed-byte manual return](NATIVE-ORIGINAL-PRESERVATION.md). The same attempt/result endpoints are retained. A registered PSD is an opaque, size-bounded, fixed original; its validated PNG/JPEG preview is separate. The package does not open any creative host or certify professional editability.
+- Observer client activity is the read-only `client_activity` projection of the existing Observer snapshot. A locally approved project, registered observe-capable client, and fresh exact source are required. Stale terminal history does not mask current valid evidence; unresolved old execution remains `STALE`. `UNKNOWN`, `UNAUTHORIZED`, and unavailable evidence must not become an actual zero. No new routes or agent control are added.
+- Reproduction: the native return browser/three-start protocol is listed above; `tests/unified/test_v11_audit_rework.py` checks Observer freshness and scope using the actual loopback route. Keep browser source, packaged behavior, and committed-artifact attestations separate. An independent candidate is neither a release nor professional acceptance.

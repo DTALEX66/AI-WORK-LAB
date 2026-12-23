@@ -35,14 +35,22 @@ import hashlib
 import json
 import os
 import platform
+import secrets
 import shutil
+import struct
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 import tomllib
 import zipfile
 from pathlib import Path
+
+try:  # imported as scripts.build_offline_install
+    from scripts import project_storage
+except ImportError:  # executed directly: scripts/ is sys.path[0]
+    import project_storage
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 BUILD_ROOT = SOURCE_ROOT / ".project-local" / "build"
@@ -105,6 +113,236 @@ def sha256_file(path: Path) -> str:
 
 def now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def isolated_child_env(scratch: Path) -> dict[str, str]:
+    """Every temp/cache root for a child points into this run's own scratch."""
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
+    for key in ("TEMP", "TMP", "TMPDIR"):
+        env[key] = str(scratch)
+    env["PIP_CACHE_DIR"] = str(scratch / "pip-cache")
+    env["XDG_CACHE_HOME"] = str(scratch / "xdg-cache")
+    env["UV_CACHE_DIR"] = str(scratch / "uv-cache")
+    env["PYTHONPYCACHEPREFIX"] = str(scratch / "pycache")
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+def directory_inventory(root: Path) -> dict:
+    """Digest of every staged build-input file, keyed by relative path."""
+    entries: list[list[str]] = []
+    root = Path(root)
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            entries.append([path.relative_to(root).as_posix(), sha256_file(path)])
+    blob = json.dumps(entries, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return {"sha256": hashlib.sha256(blob).hexdigest(), "file_count": len(entries)}
+
+
+LOCKFILE_NAMES = ("uv.lock", "poetry.lock", "pdm.lock", "Pipfile.lock",
+                  "requirements.lock", "requirements.txt", "constraints.txt")
+
+
+def lockfile_digests(source_root: Path) -> dict[str, str]:
+    return {name: sha256_file(Path(source_root) / name)
+            for name in LOCKFILE_NAMES
+            if (Path(source_root) / name).is_file()}
+
+
+_ABI_SNIPPET = (
+    "import json,platform,struct,sys,sysconfig;"
+    "print(json.dumps({"
+    "'version':sys.version,'version_info':list(sys.version_info[:3]),"
+    "'implementation':platform.python_implementation(),"
+    "'cache_tag':sys.implementation.cache_tag,"
+    "'soabi':sysconfig.get_config_var('SOABI'),"
+    "'platform':sys.platform,'machine':platform.machine(),"
+    "'pointer_bits':struct.calcsize('P')*8,"
+    "'sysconfig_platform':sysconfig.get_platform()}))"
+)
+
+
+def interpreter_abi(python: Path) -> dict:
+    """Python ABI identity of the *target* interpreter, not of this script."""
+    try:
+        proc = subprocess.run([str(python), "-B", "-c", _ABI_SNIPPET],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"probe_error": "%s: %s" % (type(error).__name__, error)}
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return {"probe_error": (proc.stderr or proc.stdout or "no output")[-500:]}
+    try:
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except json.JSONDecodeError as error:
+        return {"probe_error": "invalid ABI probe output: %s" % error}
+
+
+def platform_descriptor() -> dict:
+    return {"system": platform.system(), "release": platform.release(),
+            "version": platform.version(), "machine": platform.machine(),
+            "platform": sys.platform,
+            "pointer_bits": struct.calcsize("P") * 8,
+            "sysconfig_platform": sysconfig.get_platform()}
+
+
+def build_command_descriptor() -> dict:
+    """The wheel command's parameters, with run-specific paths made placeholders."""
+    return {"python_flags": ["-B"], "pip_global": list(PIP_GLOBAL),
+            "action": "wheel", "pip_offline": list(PIP_OFFLINE),
+            "flags": ["--no-deps", "--no-build-isolation",
+                      "--wheel-dir", "<run>/dist", "<run>/src"]}
+
+
+def setuptools_version(python: Path, borrowed: Path | None, scratch: Path) -> str:
+    env = isolated_child_env(scratch)
+    if borrowed is not None:
+        env["PYTHONPATH"] = str(borrowed)
+    try:
+        proc = subprocess.run(
+            [str(python), "-B", "-c", "import setuptools;print(setuptools.__version__)"],
+            cwd=str(scratch), env=env, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return "UNKNOWN"
+    return proc.stdout.strip() or "UNKNOWN"
+
+
+def compose_build_identity(*, source_dir: Path, source_root: Path, python_abi: dict,
+                           setuptools_version_value: str,
+                           platform_info: dict | None = None,
+                           command_parameters: dict | None = None) -> dict:
+    """The complete build identity and the inputs it was derived from."""
+    source_dir = Path(source_dir)
+    pyproject = source_dir / "pyproject.toml"
+    pyproject_sha = sha256_file(pyproject) if pyproject.is_file() else None
+    build_requires: list[str] = []
+    try:
+        with pyproject.open("rb") as handle:
+            document = tomllib.load(handle)
+        build_requires = list(document.get("build-system", {}).get("requires", []))
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    inventory = directory_inventory(source_dir)
+    inputs = {
+        "schema": "aiwork-offline-build-identity/v1",
+        "source_stage": inventory,
+        "pyproject_sha256": pyproject_sha,
+        "lockfiles": lockfile_digests(source_root),
+        "python_abi": python_abi,
+        "platform": platform_info or platform_descriptor(),
+        "build_command": command_parameters or build_command_descriptor(),
+        "build_backend": {"requires": build_requires,
+                          "setuptools_version": setuptools_version_value},
+        "stage_includes": list(STAGE_INCLUDES),
+    }
+    encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False).encode("utf-8")
+    return {"identity": hashlib.sha256(encoded).hexdigest(), "inputs": inputs}
+
+
+def wheel_record_integrity(wheel: Path) -> dict:
+    """Check the archive's CRC and re-hash every RECORD entry inside the wheel."""
+    import base64
+    import csv
+    import io
+
+    wheel = Path(wheel)
+    out: dict = {"ok": False, "wheel": wheel.name, "sha256": sha256_file(wheel),
+                 "record_entries": 0, "checked": 0, "problems": []}
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            bad = archive.testzip()
+            if bad is not None:
+                out["problems"].append("zip CRC mismatch: %s" % bad)
+                return out
+            names = {name.replace("\\", "/") for name in archive.namelist()
+                     if not name.endswith("/")}
+            record_name = next((name for name in archive.namelist()
+                                if name.endswith(".dist-info/RECORD")), None)
+            if record_name is None:
+                out["problems"].append("no .dist-info/RECORD in wheel")
+                return out
+            rows = list(csv.reader(io.StringIO(archive.read(record_name).decode("utf-8"))))
+            for row in rows:
+                if len(row) < 2 or not row[1].startswith("sha256="):
+                    continue
+                relative = row[0].replace("\\", "/")
+                wanted = row[1].split("=", 1)[1]
+                if relative not in names:
+                    out["problems"].append("RECORD entry absent from archive: %s" % relative)
+                    continue
+                out["record_entries"] += 1
+                got = base64.urlsafe_b64encode(
+                    hashlib.sha256(archive.read(relative)).digest()).rstrip(b"=").decode("ascii")
+                if got != wanted:
+                    out["problems"].append("RECORD digest mismatch: %s" % relative)
+                else:
+                    out["checked"] += 1
+        out["ok"] = not out["problems"] and out["record_entries"] > 0
+    except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError, ValueError) as error:
+        out["problems"].append("%s: %s" % (type(error).__name__, error))
+    return out
+
+
+def cached_wheel_for_identity(store, identity: str, dist: Path) -> tuple[dict | None, dict]:
+    """Return a verified cached wheel for this identity, or (None, miss info).
+
+    A hit is never trusted on the index alone: the CAS blob is re-hashed on
+    read and the wheel's own RECORD is re-verified before it is placed in the
+    new run's dist directory. Any failure invalidates the cache entry and is
+    recorded, so the caller performs a real build.
+    """
+    info: dict = {"status": "MISS", "identity": identity}
+    entry = store.cache_lookup(identity)
+    if entry is None:
+        return None, info
+    filename = entry.get("filename")
+    if (entry.get("schema") != project_storage.BUILD_CACHE_SCHEMA
+            or entry.get("identity") != identity
+            or not isinstance(filename, str) or not filename.endswith(".whl")
+            or Path(filename).name != filename or "/" in filename or "\\" in filename):
+        store.cache_invalidate(identity, reason="cache entry metadata invalid")
+        info.update(status="INVALIDATED", reason="cache entry metadata invalid")
+        return None, info
+    try:
+        blob = store.cas.get_bytes(entry["sha256"])
+    except (project_storage.MissingObject, project_storage.CorruptObject,
+            project_storage.StorageError, ValueError) as error:
+        store.cache_invalidate(identity, reason="%s: %s" % (type(error).__name__, error))
+        info.update(status="INVALIDATED",
+                    reason="cached object unusable: %s" % type(error).__name__)
+        if isinstance(error, project_storage.CorruptObject):
+            info["quarantine_path"] = error.quarantine_path
+        return None, info
+    if hashlib.sha256(blob).hexdigest() != entry["sha256"]:
+        store.cache_invalidate(identity, reason="cache blob hash mismatch")
+        info.update(status="INVALIDATED", reason="cache blob hash mismatch")
+        return None, info
+    dist = Path(dist)
+    dist.mkdir(parents=True, exist_ok=True)
+    wheel_path = dist / filename
+    temporary = dist / (filename + ".tmp-" + secrets.token_hex(4))
+    temporary.write_bytes(blob)
+    os.replace(temporary, wheel_path)
+    integrity = wheel_record_integrity(wheel_path)
+    if not integrity["ok"]:
+        try:
+            wheel_path.unlink()
+        except OSError:
+            pass
+        store.cache_invalidate(identity,
+                               reason="cached wheel RECORD integrity failed: %s"
+                                      % "; ".join(integrity["problems"][:3]))
+        info.update(status="INVALIDATED",
+                    reason="cached wheel failed RECORD verification",
+                    integrity=integrity)
+        return None, info
+    info.update(status="HIT", sha256=entry["sha256"], filename=filename,
+                bytes=len(blob), wheel_record=integrity)
+    return entry, info
 
 
 def run(cmd: list[str], cwd: Path, env: dict[str, str], *, label: str,
@@ -247,9 +485,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="interpreter that carries pip (the project .venv by default)")
     parser.add_argument("--setuptools-root", default=None,
                         help="directory containing a setuptools tree to borrow for the build")
+    parser.add_argument("--no-cache", action="store_true",
+                        help="diagnostic bypass: neither read nor write the wheel build cache")
+    parser.add_argument("--force-rebuild", action="store_true",
+                        help="diagnostic bypass: skip a cache hit, rebuild the wheel, then store it")
     args = parser.parse_args(argv)
 
-    python = Path(args.python).resolve()
+    # Preserve the virtual-environment launcher name: resolving a POSIX symlink
+    # loses pyvenv.cfg discovery and silently switches the child to base Python.
+    python = project_storage.python_launcher(args.python)
     if (not args.run_id or args.run_id in (".", "..")
             or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
                    for char in args.run_id)):
@@ -266,14 +510,20 @@ def main(argv: list[str] | None = None) -> int:
     isolated = run_dir / "isolated"
     for path in (dist, isolated):
         path.mkdir(parents=True, exist_ok=True)
-    # Pip adds a deeply nested wheel-cache path on Windows.
-    scratch = Path(tempfile.mkdtemp(prefix="pip-", dir=BUILD_ROOT.parent))
+    # Pip's scratch belongs to this run. TEMP/TMP/TMPDIR and the pip/uv/XDG
+    # caches all point here, so no anonymous sibling of BUILD_ROOT (and no
+    # system temp directory) is used by the build.
+    scratch = run_dir / "tmp" / "pip-scratch"
+    for sub in (scratch, scratch / "pip-cache", scratch / "xdg-cache",
+                scratch / "uv-cache", scratch / "pycache"):
+        sub.mkdir(parents=True, exist_ok=True)
 
     record: dict = {
         "purpose": "offline wheel build + isolated install (audit F06)",
         "run_dir": str(run_dir),
         "source_root": str(SOURCE_ROOT),
         "status": "IN_PROGRESS",
+        "started": now(),
         "os": {"system": platform.system(), "release": platform.release(),
                "machine": platform.machine(), "python_version": interpreter_version(python)},
         "interpreter": {"path": str(python),
@@ -284,26 +534,104 @@ def main(argv: list[str] | None = None) -> int:
         "gaps": [],
     }
     report_path = run_dir / "build-report.json"
+    manifest_path = run_dir / "run-manifest.json"
     record["report_path"] = str(report_path)
+    record["run_manifest_path"] = str(manifest_path)
     record["pip_scratch_dir"] = str(scratch)
+    record["pip_scratch_inside_run_dir"] = bool(
+        scratch.resolve().is_relative_to(run_dir.resolve()))
 
-    base_env = dict(os.environ)
-    base_env.pop("PYTHONPATH", None)
-    for key in ("TEMP", "TMP", "TMPDIR"):
-        base_env[key] = str(scratch)
-    base_env["PYTHONNOUSERSITE"] = "1"
-    base_env["PYTHONUTF8"] = "1"
+    base_env = isolated_child_env(scratch)
+    record["temp_env"] = {key: base_env.get(key) for key in (
+        "TEMP", "TMP", "TMPDIR", "PIP_CACHE_DIR", "XDG_CACHE_HOME",
+        "UV_CACHE_DIR", "PYTHONPYCACHEPREFIX", "PYTHONNOUSERSITE")}
+
+    identity: str | None = None
+    identity_inputs: dict | None = None
+    python_abi: dict | None = None
+    run_task_id: str | None = None
+    scratch_task_id: str | None = None
+    store = None
+    lifecycle: dict = {"registered": False, "run_task_id": None,
+                       "scratch_task_id": None, "storage_root": None}
+    try:
+        store = project_storage.ProjectStorage.open(SOURCE_ROOT)
+        run_task = store.register_task(
+            kind="offline-build-run", paths=[run_dir], protect_paths=[run_dir],
+            regenerable=False, unique_evidence=True,
+            metadata={"run_id": args.run_id, "report_path": str(report_path),
+                      "manifest_path": str(manifest_path)})
+        run_task_id = run_task["id"]
+        scratch_task = store.register_task(
+            kind="offline-build-scratch", paths=[scratch],
+            scratch_root=run_dir / "tmp", regenerable=True,
+            references=[run_task_id],
+            metadata={"run_id": args.run_id, "purpose": "pip TEMP/cache scratch"})
+        scratch_task_id = scratch_task["id"]
+        lifecycle.update(registered=True, run_task_id=run_task_id,
+                         scratch_task_id=scratch_task_id,
+                         storage_root=str(store.storage_root))
+    except Exception as error:  # protective lifecycle, not a reason to hide a build outcome
+        record["gaps"].append("project storage lifecycle unavailable: %s: %s"
+                              % (type(error).__name__, error))
+        lifecycle["error"] = "%s: %s" % (type(error).__name__, error)
+    record["lifecycle"] = lifecycle
 
     def write_report() -> None:
         report_path.write_text(json.dumps(record, indent=2, ensure_ascii=False),
                                encoding="utf-8")
 
-    if not python.is_file():
-        record["status"] = "FAIL"
-        record["gaps"].append(f"interpreter not found: {python}")
+    def write_manifest() -> None:
+        if identity is None or identity_inputs is None:
+            return
+        manifest = {
+            "schema": "aiwork-offline-build-manifest/v1",
+            "purpose": record.get("purpose"),
+            "identity": identity,
+            "identity_inputs": identity_inputs,
+            "run_id": args.run_id,
+            "run_dir": str(run_dir),
+            "started": record.get("started"),
+            "finished": record.get("finished"),
+            "status": record.get("status"),
+            "source_root": str(SOURCE_ROOT),
+            "staged_source": record.get("staged_source"),
+            "build_backend": record.get("build_backend"),
+            "cache": record.get("cache"),
+            "wheel": record.get("artifacts", {}).get("wheel"),
+            "isolated_install": record.get("artifacts", {}).get("isolated_install"),
+            "platform": platform_descriptor(),
+            "python_abi": python_abi,
+            "command": build_command_descriptor(),
+        }
+        project_storage.atomic_write_json(manifest_path, manifest)
+
+    def finish_failed(status: str, message: str) -> int:
+        record["status"] = status
+        record["finished"] = now()
+        record["pip_scratch_kept"] = scratch.exists()
+        lifecycle["outcome"] = status
+        if store is not None:
+            try:
+                if scratch_task_id is not None:
+                    settled = store.settle_task(scratch_task_id, succeeded=False,
+                                                detail=message)
+                    lifecycle["scratch_task_state"] = settled.get("state")
+                if run_task_id is not None:
+                    store.finish_task(run_task_id, state="failed", detail=message,
+                                      needs_review=True)
+                    lifecycle["run_task_state"] = "failed"
+            except Exception as error:
+                record["gaps"].append("lifecycle finalize failed: %s: %s"
+                                      % (type(error).__name__, error))
+        write_manifest()
         write_report()
-        print(f"FATAL: interpreter not found: {python}", file=sys.stderr)
+        print(message, file=sys.stderr)
         return 1
+
+    if not python.is_file():
+        record["gaps"].append(f"interpreter not found: {python}")
+        return finish_failed("FAIL", f"FATAL: interpreter not found: {python}")
 
     # 1. Environment before anything runs. `global.index-url` / `extra-index-url` are
     #    read WITHOUT --isolated (see PIP_CONFIG_READ) so the record can show what the
@@ -343,15 +671,12 @@ def main(argv: list[str] | None = None) -> int:
         build_env["PYTHONPATH"] = str(borrowed)
 
     if borrowed is None and not note.startswith("importable without PYTHONPATH ("):
-        record["status"] = "BLOCKED"
         record["gaps"].append(
             "no setuptools available offline: the project .venv has none and no local "
             "setuptools tree was found. Minimal fix: point --setuptools-root at a "
             "directory containing setuptools>=68 (pure-python, copyable), or add "
             "setuptools to a venv from a local wheel. Not fixed by reaching online here.")
-        write_report()
-        print("BLOCKED: no offline setuptools for the build backend", file=sys.stderr)
-        return 1
+        return finish_failed("BLOCKED", "BLOCKED: no offline setuptools for the build backend")
 
     # 3. Stage, then build the wheel from the staged copy.
     src, absent_stage_includes = stage_source(run_dir)
@@ -364,17 +689,71 @@ def main(argv: list[str] | None = None) -> int:
             + ", ".join(absent_stage_includes)
             + " -- any package-dir mapping onto them will ship nothing")
 
-    wheel_step = run(offline_pip_command(python, "wheel", "--wheel-dir", str(dist), str(src)),
-                     cwd=src, env=build_env, label="pip-wheel", record=record)
-    wheels = sorted(dist.glob("*.whl"))
-    if wheel_step.returncode != 0 or not wheels:
-        record["status"] = "FAIL"
-        record["gaps"].append("pip wheel failed; stderr kept in steps[pip-wheel].stderr")
-        write_report()
-        print("FAIL: wheel build did not produce a wheel", file=sys.stderr)
-        return 1
-    wheel = wheels[0]
+    # 3b. Full build identity + manifest. A cache hit is only a shortcut for the
+    #     pure wheel build step: the cached bytes are re-hashed, the wheel's own
+    #     RECORD is re-verified, and the install into a fresh isolated directory
+    #     still runs for real below. Verification never re-signs old evidence.
+    python_abi = interpreter_abi(python)
+    identity_doc = compose_build_identity(
+        source_dir=src, source_root=SOURCE_ROOT, python_abi=python_abi,
+        setuptools_version_value=setuptools_version(python, borrowed, scratch))
+    identity = identity_doc["identity"]
+    identity_inputs = identity_doc["inputs"]
+    record["identity"] = identity
+    record["identity_inputs"] = identity_inputs
+    record["run_manifest_path"] = str(manifest_path)
+
+    cache_info: dict = {"identity": identity, "lookup": "MISS", "status": "MISS",
+                        "no_cache": bool(args.no_cache),
+                        "force_rebuild": bool(args.force_rebuild)}
+    record["cache"] = cache_info
+    cached_entry = None
+    if store is not None and args.no_cache:
+        cache_info.update(lookup="DISABLED", status="BYPASS",
+                          reason="--no-cache diagnostic bypass")
+    elif store is not None and args.force_rebuild:
+        cache_info.update(lookup="BYPASSED", status="FORCED_REBUILD",
+                          reason="--force-rebuild diagnostic bypass")
+    elif store is not None:
+        try:
+            cached_entry, cache_info = cached_wheel_for_identity(store, identity, dist)
+            cache_info["identity"] = identity
+        except Exception as error:
+            cache_info = {"identity": identity, "lookup": "MISS",
+                          "reason": "cache lookup error: %s: %s"
+                                    % (type(error).__name__, error)}
+        record["cache"] = cache_info
+
+    if cached_entry is None:
+        wheel_step = run(
+            offline_pip_command(python, "wheel", "--wheel-dir", str(dist), str(src)),
+            cwd=src, env=build_env, label="pip-wheel", record=record)
+        wheels = sorted(dist.glob("*.whl"))
+        if wheel_step is None or wheel_step.returncode != 0 or not wheels:
+            record["gaps"].append("pip wheel failed; stderr kept in steps[pip-wheel].stderr")
+            return finish_failed("FAIL", "FAIL: wheel build did not produce a wheel")
+        wheel = wheels[0]
+        if store is not None and not args.no_cache:
+            try:
+                stored_entry = store.cache_store(
+                    identity, wheel, filename=wheel.name,
+                    manifest={"identity": identity, "inputs": identity_inputs})
+                object_check = store.cas.verify_digest(stored_entry["sha256"])
+                cache_info["stored"] = {
+                    "sha256": stored_entry["sha256"],
+                    "filename": stored_entry["filename"],
+                    "verified": bool(object_check["valid"]),
+                }
+            except Exception as error:
+                record["gaps"].append(
+                    "build cache store failed (the real build itself is unaffected): "
+                    "%s: %s" % (type(error).__name__, error))
+        record["cache"] = cache_info
+    else:
+        wheel = dist / cached_entry["filename"]
+        record["cache"] = cache_info
     record["artifacts"]["wheel"] = wheel_inventory(wheel)
+    write_manifest()
 
     # 4. Install into the isolated directory. PYTHONPATH is dropped on purpose:
     #    the installed tree must not depend on the borrowed setuptools or on the
@@ -398,11 +777,8 @@ def main(argv: list[str] | None = None) -> int:
                        cwd=run_dir, env=install_env, label="pip-install-target",
                        record=record)
     if install_step.returncode != 0:
-        record["status"] = "FAIL"
         record["gaps"].append("pip install --target failed; stderr kept in steps")
-        write_report()
-        print("FAIL: isolated install failed", file=sys.stderr)
-        return 1
+        return finish_failed("FAIL", "FAIL: isolated install failed")
     if "already exists" in (install_step.stdout or "") + (install_step.stderr or ""):
         record["gaps"].append(
             "pip reported an 'already exists' target directory during the --upgrade "
@@ -427,8 +803,46 @@ def main(argv: list[str] | None = None) -> int:
     record["pip_config_unchanged"] = (record["pip_config_before"]["setting_names"]
                                       == record["pip_config_after"]["setting_names"])
 
+    # 6. Close the lifecycle: the successful pip scratch is removed through
+    #    sandbox_cleanup; the run directory (report, manifest, wheel, isolated
+    #    install) is unique evidence and is never a GC candidate. A refused
+    #    removal is reported and leaves the scratch for `project_storage.py plan`.
+    cleanup: dict = {"requested": True, "removed": False, "kept": True}
+    lifecycle["outcome"] = "OK"
+    if store is not None and scratch_task_id is not None:
+        try:
+            settled = store.settle_task(
+                scratch_task_id, succeeded=True,
+                detail="offline build succeeded; pip scratch is regenerable")
+            task_cleanup = settled.get("cleanup") or {}
+            cleanup.update({
+                "removed": bool(task_cleanup.get("removed")),
+                "kept": not bool(task_cleanup.get("removed")),
+                "state": settled.get("state"),
+                "failed": task_cleanup.get("failed", []),
+            })
+            lifecycle["scratch_task_state"] = settled.get("state")
+        except Exception as error:
+            cleanup["error"] = "%s: %s" % (type(error).__name__, error)
+            record["gaps"].append("scratch lifecycle cleanup failed: " + cleanup["error"])
+    else:
+        ok, reason = project_storage.remove_scratch_path(scratch, run_dir / "tmp")
+        cleanup.update({"removed": bool(ok), "kept": not bool(ok)})
+        if reason:
+            cleanup["reason"] = reason
+    if store is not None and run_task_id is not None:
+        try:
+            store.finish_task(run_task_id, state="finished",
+                              detail="offline build + isolated install succeeded")
+            lifecycle["run_task_state"] = "finished"
+        except Exception as error:
+            record["gaps"].append("run lifecycle finish failed: %s: %s"
+                                  % (type(error).__name__, error))
+    record["scratch_cleanup"] = cleanup
+    record["pip_scratch_removed"] = cleanup["removed"]
     record["status"] = "OK"
     record["finished"] = now()
+    write_manifest()
     write_report()
     print(json.dumps({"status": "OK", "wheel": wheel.name,
                       "sha256": record["artifacts"]["wheel"]["sha256"],
@@ -437,6 +851,9 @@ def main(argv: list[str] | None = None) -> int:
                       "config_registry_count": record["artifacts"]["wheel"]["config_registry_count"],
                       "capability_library_files": len(
                           record["artifacts"]["wheel"]["capability_library_files"]),
+                      "cache": record.get("cache", {}).get("status", "MISS"),
+                      "identity": identity,
+                      "pip_scratch_removed": cleanup["removed"],
                       "run_id": args.run_id}, ensure_ascii=False))
     return 0
 

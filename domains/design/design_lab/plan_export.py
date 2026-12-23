@@ -415,6 +415,12 @@ class PlanExport:
             raise PlanExportError(
                 409, 'PLAN_EXPORT_REVISION_CONFLICT',
                 '方案已修订，未导出其他版本。请重新读回页面确认。')
+        for reference in readback['reference_status']:
+            if reference['kind'] == 'KNOWLEDGE' and reference.get('recorded_integrity') != 'VERIFIED':
+                raise PlanExportError(
+                    409, 'PLAN_EXPORT_KNOWLEDGE_PIN_UNAVAILABLE',
+                    '方案的固定知识版本无法核验。请恢复该版本的原始记录，'
+                    '或另存明确选择了可核验引用的新方案版本；不会自动改引其他版本。')
         if fmt == 'storyboard_csv' and not (document.get('shots') or []):
             raise PlanExportError(
                 409, 'PLAN_EXPORT_NO_SHOTS',

@@ -127,25 +127,46 @@ class KnowledgeLibraryError(ValueError):
         self.detail = detail
 
 
+def _is_database_busy(exc: sqlite3.OperationalError) -> bool:
+    # Include extended result codes (BUSY_SNAPSHOT, LOCKED_SHAREDCACHE).
+    code = getattr(exc, 'sqlite_errorcode', 0) or 0
+    return (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
+def _busy_error() -> KnowledgeLibraryError:
+    return KnowledgeLibraryError(
+        503, 'KNOWLEDGE_STORE_BUSY',
+        'the knowledge database is busy; retry after the other operation finishes')
+
+
 def connect(db_path, *, project_root=None) -> sqlite3.Connection:
     """Open the shared state database with the knowledge-library tables present."""
     from .runtime.asset_store import connect as connect_assets
 
-    connection = connect_assets(db_path, project_root=project_root)
-    connection.row_factory = sqlite3.Row
     try:
+        connection = connect_assets(db_path, project_root=project_root)
+    except sqlite3.OperationalError as exc:
+        if _is_database_busy(exc):
+            raise _busy_error() from exc
+        raise
+    try:
+        connection.row_factory = sqlite3.Row
         connection.executescript(_STATE.read_text(encoding='utf-8'))
         connection.executescript(_JUDGEMENT_STATE.read_text(encoding='utf-8'))
-    except sqlite3.OperationalError as exc:
-        # The derived index needs FTS5 with the trigram tokenizer. A build without it must not
-        # degrade into "search silently returns the whole library": no index, no Chinese search,
-        # and the honest answer is to refuse the route and name the missing capability.
-        raise KnowledgeLibraryError(
-            500, 'KNOWLEDGE_INDEX_UNAVAILABLE',
-            f'the state database could not create the FTS5 trigram index: {exc}. Chinese search '
-            'cannot be served without it, so the library refuses rather than answering an '
-            'unindexed list as if it were a search') from None
-    connection.commit()
+        connection.commit()
+    except BaseException as exc:
+        connection.close()
+        if isinstance(exc, sqlite3.OperationalError):
+            if _is_database_busy(exc):
+                raise _busy_error() from exc
+            if str(exc).casefold() in ('no such module: fts5', 'no such tokenizer: trigram'):
+                # Genuine index capability failures must not degrade into an unindexed list.
+                raise KnowledgeLibraryError(
+                    500, 'KNOWLEDGE_INDEX_UNAVAILABLE',
+                    f'the state database could not create the FTS5 trigram index: {exc}. Chinese '
+                    'search cannot be served without it, so the library refuses rather than '
+                    'answering an unindexed list as if it were a search') from exc
+        raise
     return connection
 
 
@@ -467,26 +488,100 @@ def _index_state(conn):
             'rebuilt_at': receipt['rebuilt_at'] if receipt is not None else None}
 
 
-def _readings(conn):
-    """Every entry's current revision, parsed, newest revision per entry.
+def _read_current_document(row):
+    """Lightweight fixed-content verification for the high-volume browse/search path."""
+    try:
+        d = json.loads(row['document_json'])
+        if not isinstance(d, dict) or d.get('schemaVersion') != ENTRY_VERSION:
+            return None
+        if (d.get('knowledge_entry_id') != row['entry_id']
+            or type(d.get('revision')) is not int or d['revision'] != row['revision']
+            or d.get('recommended') is not bool(row['recommended'])
+            or d.get('supersedes') != row['supersedes']
+            or any(d.get(key) != row[key] for key in ('entry_type','title','summary','created_at','created_by','content_sha256'))
+            or _content_digest(d) != row['content_sha256']):
+            return None
+        if any(not isinstance(d[key], str) or not d[key] for key in ('body','applicability','limits')):
+            return None
+        if any(not isinstance(d[key], list) or not d[key]
+               or any(not isinstance(v, str) or not v for v in d[key])
+               for key in ('domain_tags','task_tags','target_tools')):
+            return None
+        source = d['source']
+        if (not isinstance(source, dict)
+            or any(not isinstance(source.get(key),str) or not source[key] for key in SOURCE_KEYS)
+            or source['licenseStatus'] not in LICENSE_STATES or source['verification'] != 'UNVERIFIED'
+            or (source['license'] == UNKNOWN and source['licenseStatus'] != 'unknown')):
+            return None
+        return d
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
 
-    Unreadable rows are counted and skipped: a row whose JSON cannot be parsed is still a row, so
-    it must not make the library look empty -- the count is what says it happened.
+
+def _readings(conn, *, full_schema=False):
+    """Keep canonical history addressable even if the newest document is damaged.
+
+    Only trusted ledger metadata enters a recovery row. Never index or return
+    corrupted text/labels/permission, or substitute an older revision.
     """
     rows = conn.execute(
-        'SELECT r.entry_id, r.revision, r.entry_type, r.title, r.content_sha256, r.recommended,'
-        ' r.created_at, r.created_by, r.document_json FROM knowledge_entry_revision r'
-        ' WHERE r.revision = (SELECT MAX(x.revision) FROM knowledge_entry_revision x'
-        '                     WHERE x.entry_id = r.entry_id)').fetchall()
+        'SELECT r.entry_id, r.revision, r.entry_type, r.title, r.summary, r.content_sha256, r.recommended,'
+        ' r.created_at, r.created_by, r.document_json, e.supersedes FROM knowledge_entry_revision r'
+        ' JOIN knowledge_entry e ON e.entry_id=r.entry_id'
+        ' WHERE r.revision=(SELECT MAX(x.revision) FROM knowledge_entry_revision x WHERE x.entry_id=r.entry_id)').fetchall()
     documents, unreadable = {}, 0
     for row in rows:
-        try:
-            document = json.loads(row['document_json'])
-        except (TypeError, ValueError):
+        d = _read_current_document(row)
+        if d is not None and full_schema:
+            try:
+                _check(d, ENTRY_SCHEMA_PATH, 'knowledge entry revision')
+            except KnowledgeLibraryError as exc:
+                if exc.code != 'KNOWLEDGE_CONTRACT_VIOLATION':
+                    raise
+                d = None
+        if d is None:
             unreadable += 1
-            continue
-        documents[row['entry_id']] = document
+            d = dict(_unreadable=True, revision=row['revision'],entry_type=row['entry_type'],title=row['title'],
+                summary='固定版本不可读；打开条目检查历史。未展示正文、标签或来源许可。',
+                domain_tags=[],task_tags=[],target_tools=[],body='',created_at=row['created_at'],
+                content_sha256=row['content_sha256'],
+                source=dict(license=UNKNOWN, licenseStatus='unknown',sourceId=UNKNOWN, version=UNKNOWN))
+        documents[row['entry_id']] = d
     return documents, unreadable
+
+
+def _read_import_history(conn, entry_id, source):
+    """Check the actual historical identity before classifying an import.
+
+    An unreadable row's source/version cannot be safely proven unrelated; refuse
+    without replacing or writing, and name the affected record for recovery.
+    """
+    siblings, same_version, existing = set(), set(), None
+    rows = conn.execute(
+        'SELECT r.entry_id,r.revision,r.entry_type,r.title,r.summary,r.content_sha256,r.recommended,'
+        'r.created_at,r.created_by,r.document_json,e.supersedes FROM knowledge_entry_revision r'
+        ' JOIN knowledge_entry e ON e.entry_id=r.entry_id ORDER BY r.entry_id,r.revision')
+    for row in rows:
+        document = _read_current_document(row)
+        if document is None:
+            raise KnowledgeLibraryError(409, 'KNOWLEDGE_IMPORT_HISTORY_UNREADABLE',
+                f'{row["entry_id"]} r{row["revision"]} cannot be verified; no import was written.')
+        related = document['source']['sourceId'] == source['sourceId']
+        if row['entry_id'] == entry_id or related:
+            try:
+                _check(document, ENTRY_SCHEMA_PATH, 'knowledge import history revision')
+            except KnowledgeLibraryError as exc:
+                if exc.code != 'KNOWLEDGE_CONTRACT_VIOLATION':
+                    raise
+                raise KnowledgeLibraryError(409, 'KNOWLEDGE_IMPORT_HISTORY_UNREADABLE',
+                    f'{row["entry_id"]} r{row["revision"]} cannot be verified; no import was written.') from None
+        if row['entry_id'] == entry_id:
+            existing = document
+        elif related:
+            siblings.add(row['entry_id'])
+            if document['source']['version'] == source['version']:
+                same_version.add(row['entry_id'])
+    return sorted(siblings), sorted(same_version), existing
 
 
 def _superseded_detail(supersedes, taken):
@@ -539,21 +634,24 @@ class KnowledgeLibrary:
 
     @contextmanager
     def _write_transaction(self, conn):
-        """Take the write lock BEFORE the caller reads, because every guard here is read-then-write.
+        """Take the write lock before reading the state used to decide a write.
 
-        With the default deferred transaction, two writers can both run `_supersedes_guard`, both
-        see no successor, and both insert. BEGIN IMMEDIATE serialises them, so the loser waits
-        (15 s busy timeout) and then sees the winner's row. The trigger in the state schema is
-        still what protects a writer that never calls this.
+        In particular, the expected revision and the FTS rebuild snapshot must be read
+        under the same lock that protects canonical and index writes. SQLite serialises
+        connections (including other processes) and retains the configured busy timeout.
         """
-        conn.execute('BEGIN IMMEDIATE')
+        started = False
         try:
+            conn.execute('BEGIN IMMEDIATE')
+            started = True
             yield
+        except sqlite3.OperationalError as exc:
+            if _is_database_busy(exc):
+                raise _busy_error() from exc
+            raise
         finally:
-            if conn.in_transaction:
-                # Only reached on a path that returned without committing -- the duplicate-import
-                # read. Nothing was written, but holding the lock until the connection closes would
-                # stall every other writer for nothing.
+            if started and conn.in_transaction:
+                # Uncommitted work must not escape on either an error or a read-only return.
                 conn.rollback()
 
     # -- the one writer -----------------------------------------------------------
@@ -641,27 +739,30 @@ class KnowledgeLibrary:
                 'expected_revision must be the revision this write was prepared against; without '
                 'it a second writer silently overwrites the first one\'s correction')
         with closing(self._connect()) as conn:
-            entry = conn.execute('SELECT supersedes FROM knowledge_entry WHERE entry_id=?',
-                                 (entry_id,)).fetchone()
-            if entry is None:
-                raise KnowledgeLibraryError(404, 'KNOWLEDGE_ENTRY_NOT_FOUND')
-            current = conn.execute(
-                'SELECT MAX(revision) AS top FROM knowledge_entry_revision WHERE entry_id=?',
-                (entry_id,)).fetchone()['top']
-            if current is None:
-                raise KnowledgeLibraryError(404, 'KNOWLEDGE_ENTRY_NOT_FOUND')
-            if expected != current:
-                raise KnowledgeLibraryError(
-                    409, 'KNOWLEDGE_ENTRY_REVISION_CONFLICT',
-                    f'the entry is at revision {current}, not {expected}; re-read it and write '
-                    'against the revision you actually saw')
-            document = self._write_revision(conn, entry_id, current + 1, fields,
-                                            created_by=created_by, supersedes=entry['supersedes'])
-            conn.commit()
-        return _check({'schemaVersion': WRITE_VERSION,
-                       'status': 'KNOWLEDGE_ENTRY', 'stored': True, 'entry': document,
-                       'revision': current + 1, 'claims_not_made': list(CLAIMS_NOT_MADE)},
-                      _WRITE_SCHEMA_PATH, 'knowledge entry write', registry=_ref_registry())
+            with self._write_transaction(conn):
+                entry = conn.execute('SELECT supersedes FROM knowledge_entry WHERE entry_id=?',
+                                     (entry_id,)).fetchone()
+                if entry is None:
+                    raise KnowledgeLibraryError(404, 'KNOWLEDGE_ENTRY_NOT_FOUND')
+                current = conn.execute(
+                    'SELECT MAX(revision) AS top FROM knowledge_entry_revision WHERE entry_id=?',
+                    (entry_id,)).fetchone()['top']
+                if current is None:
+                    raise KnowledgeLibraryError(404, 'KNOWLEDGE_ENTRY_NOT_FOUND')
+                if expected != current:
+                    raise KnowledgeLibraryError(
+                        409, 'KNOWLEDGE_ENTRY_REVISION_CONFLICT',
+                        f'the entry is at revision {current}, not {expected}; re-read it and write '
+                        'against the revision you actually saw')
+                document = self._write_revision(conn, entry_id, current + 1, fields,
+                                                created_by=created_by, supersedes=entry['supersedes'])
+                response = _check({'schemaVersion': WRITE_VERSION,
+                                   'status': 'KNOWLEDGE_ENTRY', 'stored': True, 'entry': document,
+                                   'revision': current + 1, 'claims_not_made': list(CLAIMS_NOT_MADE)},
+                                  _WRITE_SCHEMA_PATH, 'knowledge entry write',
+                                  registry=_ref_registry())
+                conn.commit()
+        return response
 
     def import_entry(self, value) -> dict:
         fields = _fields(value, for_revision=False)
@@ -677,24 +778,9 @@ class KnowledgeLibrary:
                 'cannot be told from a new version of the same source -- every import would look '
                 'new, and acceptance A4 asks for the opposite')
         entry_id = _import_id(source['sourceId'], source['version'])
-        with closing(self._connect()) as conn:
-            siblings = [row['entry_id'] for row in conn.execute(
-                'SELECT DISTINCT entry_id FROM knowledge_entry_revision WHERE entry_id <> ?'
-                ' AND json_extract(document_json, "$.source.sourceId") = ?',
-                (entry_id, source['sourceId']))]
-            # A sibling from the same source is only "another version" when its version differs.
-            # An entry a person typed by hand can carry the same source and version under a
-            # different id; calling that VERSIONED would claim a new version exists when the
-            # library actually holds two records of one version.
-            same_version = [row['entry_id'] for row in conn.execute(
-                'SELECT DISTINCT entry_id FROM knowledge_entry_revision WHERE entry_id <> ?'
-                ' AND json_extract(document_json, "$.source.sourceId") = ?'
-                ' AND json_extract(document_json, "$.source.version") = ?',
-                (entry_id, source['sourceId'], source['version']))]
+        with closing(self._connect()) as conn, self._write_transaction(conn):
+            siblings, same_version, existing = _read_import_history(conn, entry_id, source)
             other_versions = [sibling for sibling in siblings if sibling not in same_version]
-            existing = conn.execute(
-                'SELECT revision, content_sha256, document_json FROM knowledge_entry_revision'
-                ' WHERE entry_id=? ORDER BY revision DESC LIMIT 1', (entry_id,)).fetchone()
             if existing is not None:
                 if existing['content_sha256'] != _preview_digest(fields):
                     raise KnowledgeLibraryError(
@@ -703,7 +789,7 @@ class KnowledgeLibrary:
                         f'digest {existing["content_sha256"]}, and this document digests to '
                         f'{_preview_digest(fields)}. One version cannot have two contents; correct '
                         'the version pin or import it as a new version')
-                document = json.loads(existing['document_json'])
+                document = existing
                 return _check({
                     'schemaVersion': IMPORT_VERSION,
                     'outcome': 'DUPLICATE',
@@ -718,15 +804,14 @@ class KnowledgeLibrary:
                     'claims_not_made': list(IMPORT_CLAIMS),
                 }, _IMPORT_SCHEMA_PATH, 'knowledge import', registry=_ref_registry())
             supersedes = value['supersedes']
-            with self._write_transaction(conn):
-                # The same guard `create` runs, including the one it alone used to enforce: an
-                # import that named an already-superseded entry forked the chain the UI refused
-                # (owner audit 2026-10-26, finding 2).
-                _supersedes_guard(conn, supersedes)
-                self._insert_entry_row(conn, entry_id, supersedes, imported_by)
-                document = self._write_revision(conn, entry_id, 1, fields,
-                                                created_by=imported_by, supersedes=supersedes)
-                conn.commit()
+            # The same guard `create` runs, including the one it alone used to enforce: an
+            # import that named an already-superseded entry forked the chain the UI refused
+            # (owner audit 2026-10-26, finding 2).
+            _supersedes_guard(conn, supersedes)
+            self._insert_entry_row(conn, entry_id, supersedes, imported_by)
+            document = self._write_revision(conn, entry_id, 1, fields,
+                                            created_by=imported_by, supersedes=supersedes)
+            conn.commit()
         outcome = 'VERSIONED' if other_versions else 'CREATED'
         if outcome == 'VERSIONED':
             explanation = (
@@ -764,7 +849,7 @@ class KnowledgeLibrary:
             if entry is None:
                 raise KnowledgeLibraryError(404, 'KNOWLEDGE_ENTRY_NOT_FOUND')
             rows = conn.execute(
-                'SELECT revision, entry_type, title, content_sha256, recommended, created_at,'
+                'SELECT revision, entry_type, title, summary, content_sha256, recommended, created_at,'
                 ' created_by, document_json FROM knowledge_entry_revision WHERE entry_id=?'
                 ' ORDER BY revision', (entry_id,)).fetchall()
             superseded_by, _recommended = _statuses(conn)
@@ -774,12 +859,36 @@ class KnowledgeLibrary:
         documents, unreadable = {}, 0
         revisions = []
         for row in rows:
+            # Readback is not just JSON decoding: the body and source fields must
+            # still bind to the exact immutable revision and its recorded content digest.
             try:
                 document = json.loads(row['document_json'])
-            except (TypeError, ValueError):
-                unreadable += 1
+                if not isinstance(document, dict) or (
+                    document['knowledge_entry_id'] != entry_id
+                    or document['revision'] != row['revision']
+                    or document['entry_type'] != row['entry_type']
+                    or document['title'] != row['title']
+                    or document['summary'] != row['summary']
+                    or document['created_at'] != row['created_at']
+                    or document['created_by'] != row['created_by']
+                    or document['recommended'] is not bool(row['recommended'])
+                    or document['supersedes'] != entry['supersedes']
+                    or document['content_sha256'] != row['content_sha256']
+                    or _content_digest(document) != row['content_sha256']
+                ):
+                    document = None
+            except (KeyError, TypeError, ValueError, RecursionError):
                 document = None
             if document is not None:
+                try:
+                    _check(document, ENTRY_SCHEMA_PATH, 'knowledge entry revision')
+                except KnowledgeLibraryError as exc:
+                    if exc.code != 'KNOWLEDGE_CONTRACT_VIOLATION':
+                        raise
+                    document = None
+            if document is None:
+                unreadable += 1
+            else:
                 documents[row['revision']] = document
             revisions.append({
                 'revision': row['revision'],
@@ -991,20 +1100,21 @@ class KnowledgeLibrary:
             # Consulted even when it answered nothing: "the index has no row for this term" and
             # "this term is too short to ask" are different states and the caller sees which.
             used.add('TRIGRAM')
-        if scanned:
+        if scanned or (terms and any(d.get('_unreadable') for _,d in filtered)):
             used.add('SHORT_FALLBACK')
         strategy = ('MIXED' if len(used) > 1 else used.pop()) if used else 'BROWSE'
 
         rows = []
         if terms:
             for entry_id, document in filtered:
-                if any(entry_id not in fts_hits[term] for term in indexed):
+                recovery = document.get('_unreadable', False)
+                if not recovery and any(entry_id not in fts_hits[term] for term in indexed):
                     continue
                 fields, hits = [], set()
                 for term in terms:
                     # The canonical bytes still decide: an index row that survives a correction
                     # must not resurrect a term the current revision no longer contains.
-                    for field in SEARCH_FIELDS:
+                    for field in (('title',) if recovery else SEARCH_FIELDS):
                         if _contains(_field_text(document, field), term):
                             fields.append(field)
                             hits.add(term)
@@ -1029,6 +1139,8 @@ class KnowledgeLibrary:
             explanation = self._explanation(terms, documents,
                                             {'type': entry_type, 'domain': domain,
                                              'task': task, 'target': target})
+            if _unreadable:
+                explanation += f' 另有 {_unreadable} 条固定版本内容不可读；清空关键词/标签筛选后可从账本标题进入历史。'
         return _check({
             'schemaVersion': LIBRARY_VERSION,
             'query': query,
@@ -1051,7 +1163,7 @@ class KnowledgeLibrary:
             'entries': entries,
             'explanation': explanation,
             'index': index,
-            'does_not_say': list(DOES_NOT_SAY),
+            'does_not_say': list(DOES_NOT_SAY) + ([f'当前 {_unreadable} 条固定版本内容不可读；仅按账本标题及类型恢复查找，不使用其正文、标签或来源许可。'] if _unreadable else []),
         }, _LIBRARY_SCHEMA_PATH, 'knowledge library readback')
 
     def _row(self, entry_id, document, fields, hits, superseded_by, recommended):
@@ -1109,28 +1221,24 @@ class KnowledgeLibrary:
         no-op.
         """
         with closing(self._connect()) as conn:
-            rows = conn.execute(
-                'SELECT r.entry_id, r.revision, r.document_json FROM knowledge_entry_revision r'
-                ' WHERE r.revision = (SELECT MAX(x.revision) FROM knowledge_entry_revision x'
-                '                     WHERE x.entry_id = r.entry_id)').fetchall()
-            conn.execute('DELETE FROM knowledge_entry_fts')
-            indexed = 0
-            for row in rows:
-                try:
-                    document = json.loads(row['document_json'])
-                except (TypeError, ValueError):
-                    continue
+            with self._write_transaction(conn):
+                documents, unreadable = _readings(conn, full_schema=True)
+                conn.execute('DELETE FROM knowledge_entry_fts')
+                indexed = 0
+                for document in documents.values():
+                    if document.get('_unreadable'):
+                        continue
+                    conn.execute(
+                        'INSERT INTO knowledge_entry_fts (entry_id, revision, title, summary, body,'
+                        ' tags, targets) VALUES (?,?,?,?,?,?,?)', _fts_row(document))
+                    indexed += 1
+                rebuilt_at = _now()
                 conn.execute(
-                    'INSERT INTO knowledge_entry_fts (entry_id, revision, title, summary, body,'
-                    ' tags, targets) VALUES (?,?,?,?,?,?,?)', _fts_row(document))
-                indexed += 1
-            rebuilt_at = _now()
-            conn.execute(
-                'INSERT INTO knowledge_index_state (name, rebuilt_at, rows) VALUES (?,?,?)'
-                ' ON CONFLICT(name) DO UPDATE SET rebuilt_at=excluded.rebuilt_at,'
-                ' rows=excluded.rows', ('knowledge_entry_fts', rebuilt_at, indexed))
-            conn.commit()
-            index = _index_state(conn)
+                    'INSERT INTO knowledge_index_state (name, rebuilt_at, rows) VALUES (?,?,?)'
+                    ' ON CONFLICT(name) DO UPDATE SET rebuilt_at=excluded.rebuilt_at,'
+                    ' rows=excluded.rows', ('knowledge_entry_fts', rebuilt_at, indexed))
+                index = _index_state(conn)
+                conn.commit()
         return _check({'schemaVersion': INDEX_VERSION, 'status': 'KNOWLEDGE_INDEX_REBUILT',
                        'rebuilt_at': rebuilt_at, 'indexed': indexed, 'index': index,
                        'does_not_say': ['重建索引不修改任何条目；它只重建检索用的派生表']},

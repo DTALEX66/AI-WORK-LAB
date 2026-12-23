@@ -37,6 +37,7 @@ audit's F02/F03/F05/F07/F08/F10 rework):
 from __future__ import annotations
 
 import base64
+import re
 import hashlib
 import json
 import sqlite3
@@ -63,7 +64,8 @@ from backend.core.capabilities import CATALOG_SPEC, derive_catalog
 from backend.core.design_modes import MODE_SEMANTICS, stage_approval_subject
 from backend.core.human_gate import ApprovalLedger, ApprovalError, validate_human_ref
 from backend.core.native_return_store import MAX_NATIVE_RETURN_BYTES, NativeReturnError, NativeReturnStore
-from backend.core import video_return
+from backend.core.native_upload_stage import BLOCK as NATIVE_UPLOAD_BLOCK, UploadStage, open_print_stream
+from backend.core import project_canvas, video_return
 from backend.core.qualifications import (CONNECTION_STATES, QualificationLedger,
                                          candidate_version, derive)
 from backend.core.unified_store import (ATTEMPT_STATES, TASK_LIFECYCLE, TASK_KINDS,
@@ -74,6 +76,7 @@ from backend.core.workpacks import WorkPacks, WorkPackError
 from design_lab.assurance import AssuranceError, quality_scoring
 from design_lab.design_commands import validate_handoff_commands
 from design_lab.http_service import RequestError
+from design_lab import packaging_contract
 from design_lab.image_assets import ImageAssets
 from design_lab.project_state import TRANSITIONS, validate_handoff_state
 
@@ -170,6 +173,8 @@ def _routes():
         Route("POST", "/api/v1/projects", "_v1_create_project", exact=True),
         Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/design-state", "_v1_design_state"),
         Route("POST", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/design-state", "_v1_update_design_state"),
+        Route("GET", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/result-canvas", "_v1_result_canvas"),
+        Route("POST", "/api/v1/projects/" + PROJECT_ID_PATTERN + "/result-canvas", "_v1_save_result_canvas"),
         Route("GET", "/api/v1/capabilities", "_v1_capabilities", exact=True),
         Route("GET", "/api/v1/qualification-evidence", "_v1_qualification_evidence", exact=True),
         Route("GET", "/api/v1/connections", "_v1_connections", exact=True),
@@ -189,6 +194,38 @@ def _routes():
               "_v1_register_native_return"),
         Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/attachments/editable-original",
               "_v1_get_native_registration", path_only=True),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/native-upload-staging", "_v1_stage_native_create"),
+        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/native-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_status"),
+        Route("PUT", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/native-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_block"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/native-upload-staging/([0-9a-f]{32})/seal",
+              "_v1_stage_native_seal"),
+        Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN + "/editable-original-content",
+              "_v1_stream_native_original"),
+        Route("DELETE", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/native-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_cancel"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/print-upload-staging", "_v1_stage_native_create"),
+        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/print-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_status"),
+        Route("PUT", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/print-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_block"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/print-upload-staging/([0-9a-f]{32})/seal",
+              "_v1_stage_native_seal"),
+        Route("DELETE", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/print-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_cancel"),
+        Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN + "/print-export-content",
+              "_v1_stream_native_original"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/dieline-upload-staging", "_v1_stage_native_create"),
+        Route("GET", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/dieline-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_status"),
+        Route("PUT", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/dieline-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_block"),
+        Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/dieline-upload-staging/([0-9a-f]{32})/seal",
+              "_v1_stage_native_seal"),
+        Route("DELETE", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/dieline-upload-staging/([0-9a-f]{32})",
+              "_v1_stage_native_cancel"),
+        Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN + "/dieline-content", "_v1_stream_native_original"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/results", "_v1_import_result"),
         Route("POST", "/api/v1/attempts/" + ATTEMPT_ID_PATTERN + "/video-result", "_v1_import_video_result"),
         Route("GET", "/api/v1/results/" + RESULT_ID_PATTERN, "_v1_get_result", path_only=True),
@@ -351,6 +388,12 @@ class V1API:
         if attempt["task_id"] != task["task_id"]:
             _reject(409, "ATTEMPT_WRONG_TASK")
 
+    def _assert_open_attempt(self, task, attempt):
+        if task["lifecycle"] in ("COMPLETED", "CANCELLED", "ARCHIVED"):
+            _reject(409, "TASK_NOT_OPEN")
+        if task["kind"] == "design" and task["current_attempt_id"] != attempt["attempt_id"]:
+            _reject(409, "DESIGN_ATTEMPT_NOT_CURRENT")
+
     def _work_project(self, task):
         """The work project binding a task's pack must point at a registered root."""
         for ref in task["input_refs"]:
@@ -453,6 +496,23 @@ class V1API:
             "unified": projects,
             "design_runtime": design_projects,
         })
+
+    def _v1_result_canvas(self, handler, match):
+        handler.guard()
+        try:
+            receipt = project_canvas.read(self.unified, match[1])
+        except project_canvas.CanvasLayoutError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(200, receipt)
+
+    def _v1_save_result_canvas(self, handler, match):
+        handler.guard()
+        value = handler.body(fields={"expected_revision", "layout"}, limit=32768)
+        try:
+            receipt = project_canvas.save(self.unified, match[1], value["expected_revision"], value["layout"])
+        except project_canvas.CanvasLayoutError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(200, receipt)
 
     def _v1_design_state(self, handler, match):
         handler.guard()
@@ -747,6 +807,15 @@ class V1API:
             _reject(400, "TASK_ACCEPTANCE_NOT_OBJECT")
         acceptance = acceptance if isinstance(acceptance, dict) else {}
         professional_required = _professional_required(value, acceptance)
+        if "handoff_contract_snapshot" in acceptance:
+            _reject(400, "HANDOFF_CONTRACT_SNAPSHOT_SERVER_FIELD")
+        if "handoff_contract_ref" in acceptance:
+            if kind != "design" or project["source"] != "design" or not professional_required:
+                _reject(400, "HANDOFF_CONTRACT_REQUIRES_PROFESSIONAL_DESIGN")
+            try:
+                acceptance["handoff_contract_snapshot"] = packaging_contract.snapshot(acceptance["handoff_contract_ref"])
+            except packaging_contract.ContractError as exc:
+                _reject(409, str(exc))
         if kind == "design" and project["source"] == "design" and "design_project_state" not in acceptance:
             state = self.unified.get_design_project_state(project_id)
             if state is not None:
@@ -815,16 +884,28 @@ class V1API:
 
     def _v1_get_task(self, handler, match):
         handler.guard()
-        return handler.send_json(200, self._task_or_404(match[1]))
+        task = self.unified.read_task_snapshot(match[1])
+        if task is None:
+            _reject(404, "TASK_NOT_FOUND")
+        return handler.send_json(200, task)
 
     def _current_completion_support(self, task):
         """Overlay current fixed plan validity without editing a historical verdict."""
         support = self.unified.completion_support(task["task_id"])
         chain = support["chain"]
-        if task["kind"] != "design" or not chain.get("result_id") or not chain.get("attempt_id"):
+        if task["kind"] != "design":
             return support
-        attempt = self.unified.get_attempt(chain["attempt_id"])
+        attempt = self.unified.get_attempt(chain["attempt_id"]) if chain.get("attempt_id") else None
         pack = (attempt or {}).get("pack_ref") or {}
+        if "handoff_contract_snapshot" in task["acceptance"] or "handoff_contract_snapshot" in pack:
+            result = self.unified.get_result(chain["result_id"]) if chain.get("result_id") else None
+            contract = self._contract_readiness(task, result, attempt)
+            support["handoff_contract"] = contract
+            if not contract["ready"]:
+                support["supported"] = False
+                support["problems"].append("HANDOFF_CONTRACT_INCOMPLETE")
+        if not chain.get("result_id") or not chain.get("attempt_id"):
+            return support
         if pack.get("flavor") != "design_task_pack":
             return support
         validity = "UNVERIFIABLE"
@@ -849,6 +930,25 @@ class V1API:
             support["supported"] = False
             support["problems"].append(
                 "DESIGN_PLAN_" + validity + " current support differs from recorded verdict")
+        result = self.unified.get_result(chain["result_id"])
+        if (result is not None and "returnedVideo" not in result["raw"]
+                and (self._has_returned_raster(result) or task["acceptance"].get("returned_asset_required"))):
+            try:
+                self._result_raster(result, attempt, digest_only=True)
+            except RequestError as exc:
+                chain["returned_raster_validity"] = "UNVERIFIABLE"
+                chain["registered_media_validity"] = "UNVERIFIABLE"
+                support["supported"] = False
+                support["problems"].append(exc.code + " current fixed raster evidence is unreadable")
+            else:
+                chain["returned_raster_validity"] = "CURRENT"
+        if result is not None and (support["supported"] or support["historical_fact"]):
+            try:
+                self._read_registered_review_media(result, attempt, check_raster=False)
+            except RequestError as exc:
+                chain["registered_media_validity"] = "UNVERIFIABLE"
+                support["supported"] = False
+                support["problems"].append(exc.code + " current source bytes differ from recorded verdict")
         return support
 
     def _v1_task_completion(self, handler, match):
@@ -882,11 +982,13 @@ class V1API:
             attempt, created = self.unified.create_attempt(
                 task["task_id"], idempotency_key=idempotency_key,
                 execution_mode=execution_mode, base_fingerprint=base_fingerprint,
-                data_origin=declared, candidate_version=self.candidate()["digest"])
+                data_origin=declared, candidate_version=self.candidate()["digest"],
+                                                         strict_design_handoff=task["kind"] == "design")
         except StoreError as exc:
-            _reject(400, str(exc).split(" ")[0])
+            code = str(exc).split(" ")[0]
+            _reject(409 if code.startswith("DESIGN_RETRY_") else 400, code)
             return
-        if created:
+        if created and task["kind"] != "design":
             self.unified.set_task_lifecycle(task["task_id"], "ACTIVE",
                                             current_attempt_id=attempt["attempt_id"])
         status = 201 if created else 200
@@ -918,6 +1020,7 @@ class V1API:
         attempt = self._attempt_or_404(match[1])
         task = self._task_or_404(attempt["task_id"])
         self._attempt_of_task(attempt, task)
+        self._assert_open_attempt(task, attempt)
         if attempt["execution_state"] not in ("PREPARED",):
             _reject(409, "ATTEMPT_STATE " + repr(attempt["execution_state"]) + " cannot generate a pack")
         value = handler.body(fields={}, optional={"manual"}, limit=16384)
@@ -972,7 +1075,69 @@ class V1API:
         return {"attempt": attempt, "pack": pack, "handoff_text": pack_body,
                 "note": "正文请人工复制给外部执行者；导出不产生接收确认，交接声明须由用户提交"}
 
+    @staticmethod
+    def _read_handoff_contract(task, attempt=None):
+        acceptance = task["acceptance"]
+        fixed = acceptance.get("handoff_contract_snapshot")
+        pack = (attempt or {}).get("pack_ref") or {}
+        if "handoff_contract_snapshot" not in acceptance:
+            # Before this feature, acceptance allowed free-form notes. An old
+            # reference-looking note cannot opt a task into new requirements.
+            if "handoff_contract_snapshot" in pack:
+                raise packaging_contract.ContractError("HANDOFF_CONTRACT_PACK_MISMATCH")
+            return None
+        document = packaging_contract.read_snapshot(fixed)
+        if acceptance.get("handoff_contract_ref") != fixed["ref"]:
+            raise packaging_contract.ContractError("HANDOFF_CONTRACT_SNAPSHOT_UNVERIFIED")
+        if pack:
+            if (pack.get("handoff_contract_snapshot") != fixed
+                    or (pack.get("binding") or {}).get("acceptanceRefDigest")
+                        != binding_rules.canonical_digest(acceptance)):
+                raise packaging_contract.ContractError("HANDOFF_CONTRACT_PACK_MISMATCH")
+        return document
+
+    def _contract_readiness(self, task, result=None, attempt=None):
+        try:
+            document = self._read_handoff_contract(task, attempt)
+        except (packaging_contract.ContractError, KeyError):
+            return {"ready": False, "state": "UNVERIFIABLE", "roles": [],
+                    "pdf_x_validation": "NOT_RUN", "professional_validation": "NOT_RUN"}
+        if document is None:
+            return None
+        raw_binding = (result or {}).get("binding") or {}
+        native_state = "MISSING"
+        print_state = "MISSING"
+        if attempt is not None and result and "editable_original_ref" in raw_binding:
+            try:
+                source, _ = self._result_native_original(result, attempt)
+                native_state = "BYTES_VERIFIED" if source.get("format") == "psd" else "FORMAT_NOT_IN_CONTRACT"
+            except RequestError:
+                native_state = "UNREADABLE"
+        if attempt is not None and result and "print_export_ref" in raw_binding:
+            try:
+                self._read_print(result, attempt)
+                print_state = "BYTES_VERIFIED_PDF_X_NOT_RUN"
+            except RequestError:
+                print_state = "UNREADABLE"
+        dieline_state = "MISSING"
+        if attempt is not None and result and "dieline_ref" in raw_binding:
+            try:
+                self._read_print(result, attempt, dieline=True)
+                dieline_state = "BYTES_VERIFIED_EDITABILITY_NOT_RUN"
+            except RequestError:
+                dieline_state = "UNREADABLE"
+        states = {"source-editable": native_state, "die-cut-template": dieline_state,
+                  "export-print": print_state, "handoff-package": "NOT_IMPLEMENTED"}
+        return {"ready": False, "state": "INCOMPLETE",
+                "ref": task["acceptance"]["handoff_contract_snapshot"]["ref"],
+                "roles": [{**role, "state": states[role["name"]]} for role in document["deliverables"]],
+                "pdf_x_validation": "NOT_RUN", "professional_validation": "NOT_RUN"}
+
     def _build_design_pack(self, attempt, task):
+        try:
+            self._read_handoff_contract(task)
+        except (packaging_contract.ContractError, KeyError) as exc:
+            _reject(409, str(exc))
         design_project_id, plan_id = self._design_ref(task)
         if not design_project_id or not plan_id:
             _reject(409, "DESIGN_PLAN_REF_MISSING")
@@ -1036,6 +1201,8 @@ class V1API:
             "body_sha256": _sha256_text(body),
             "body_chars": len(body),
         }
+        if "handoff_contract_snapshot" in task["acceptance"]:
+            pack_ref["handoff_contract_snapshot"] = task["acceptance"]["handoff_contract_snapshot"]
         attempt = self.unified.update_attempt(
             attempt["attempt_id"], execution_state="WAITING_HANDOFF", pack_ref=pack_ref,
             binding_sha256=binding_sha256)
@@ -1122,6 +1289,7 @@ class V1API:
         handler.guard()
         attempt = self._attempt_or_404(match[1])
         task = self._task_or_404(attempt["task_id"])
+        self._assert_open_attempt(task, attempt)
         if attempt["execution_state"] != "WAITING_HANDOFF":
             _reject(409, "ATTEMPT_STATE " + repr(attempt["execution_state"])
                     + " is not WAITING_HANDOFF")
@@ -1184,6 +1352,85 @@ class V1API:
         return {"project_id": task["project_id"], "task_id": task["task_id"],
                 "attempt_id": attempt_id, "binding_sha256": digest}
 
+    def _asset_stage(self, match):
+        dieline = "/dieline-upload-staging" in match[0]
+        if dieline:
+            attempt = self._attempt_or_404(match[1])
+            task = self._task_or_404(attempt["task_id"])
+            try:
+                contract = self._read_handoff_contract(task, attempt)
+            except packaging_contract.ContractError as exc:
+                _reject(409, str(exc))
+            if contract is None:
+                _reject(409, "DIELINE_REQUIRES_FIXED_PACKAGING_CONTRACT")
+        return UploadStage(self.unified, print_export="/print-upload-staging" in match[0], dieline=dieline)
+
+    def _v1_stage_native_create(self, handler, match):
+        handler.guard()
+        body = handler.body(fields={"confirmed", "file_format", "binding_sha256", "byte_size",
+                                    "expected_sha256"}, optional={"amend_result_id"}, limit=2048)
+        if body["confirmed"] is not True:
+            _reject(422, "NATIVE_RETURN_REQUIRES_EXPLICIT_CONFIRMATION")
+        if "amend_result_id" in body and not self._wellformed_amendment_id(body["amend_result_id"]):
+            _reject(422, "NATIVE_RETURN_AMENDMENT_BASE_INVALID")
+        scope = self._native_return_scope(match[1])
+        if body["binding_sha256"] != scope["binding_sha256"]:
+            _reject(409, "NATIVE_RETURN_BINDING_MISMATCH")
+        try:
+            row, created = self._asset_stage(match).create(scope, fmt=body["file_format"],
+                size=body["byte_size"], digest=body["expected_sha256"],
+                base_result_id=body.get("amend_result_id"))
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(201 if created else 200, row)
+
+    def _v1_stage_native_status(self, handler, match):
+        handler.guard()
+        scope = self._native_return_scope(match[1])
+        try:
+            row = self._asset_stage(match).status(scope, match[2])
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(200, row)
+
+    def _v1_stage_native_block(self, handler, match):
+        handler.guard()
+        scope = self._native_return_scope(match[1])
+        offsets = handler.headers.get_all("X-Upload-Offset", [])
+        if len(offsets) != 1 or not re.fullmatch(r"[0-9]{1,8}", offsets[0]):
+            _reject(400, "UPLOAD_STAGE_OFFSET_INVALID")
+        stage = self._asset_stage(match)
+        try:
+            # Authorize the exact staging session before reading binary data.
+            stage.status(scope, match[2])
+            body = handler.native_upload_block(NATIVE_UPLOAD_BLOCK)
+            row = stage.append(scope, match[2], int(offsets[0]), body)
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(200, row)
+
+    def _v1_stage_native_seal(self, handler, match):
+        handler.guard()
+        body = handler.body(fields={"confirmed"}, limit=128)
+        if body["confirmed"] is not True:
+            _reject(422, "NATIVE_RETURN_REQUIRES_EXPLICIT_CONFIRMATION")
+        scope = self._native_return_scope(match[1])
+        try:
+            record, created = self._asset_stage(match).seal(scope, match[2])
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(201 if created else 200,
+                                 {"state": "REGISTERED_ARTIFACT_ONLY", "artifact": record})
+
+    def _v1_stage_native_cancel(self, handler, match):
+        handler.guard()
+        scope = self._native_return_scope(match[1])
+        try:
+            row = self._asset_stage(match).cancel(scope, match[2])
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+        return handler.send_json(200, row)
+
     def _v1_register_native_return(self, handler, match):
         handler.guard()
         encoded_limit = 4 * ((MAX_NATIVE_RETURN_BYTES + 2) // 3)
@@ -1230,9 +1477,12 @@ class V1API:
                 **scope, artifact_id=ref["id"], sha256=ref["sha256"])
         except NativeReturnError as exc:
             _reject(exc.status, exc.code)
-        return handler.send_json(200, {"role": "editable_original", "asset": record,
-                                       "state": "REGISTERED_ARTIFACT_ONLY",
-                                       "content_base64": base64.b64encode(data).decode("ascii")})
+        response = {"role": "editable_original", "asset": record, "state": "REGISTERED_ARTIFACT_ONLY"}
+        if data is not None:
+            response["content_base64"] = base64.b64encode(data).decode("ascii")
+        else:
+            response["content_state"] = "REQUIRES_FIXED_RESULT_STREAM"
+        return handler.send_json(200, response)
 
     @staticmethod
     def _wellformed_amendment_id(value):
@@ -1248,12 +1498,16 @@ class V1API:
         if not isinstance(ref, dict) or set(ref) != {"id", "sha256"}:
             _reject(422, "NATIVE_RETURN_REF_INVALID")
         self._native_return_scope(attempt["attempt_id"])
+        task = self._task_or_404(attempt["task_id"])
         try:
+            self._read_handoff_contract(task, attempt)
             result, attempt = self.unified.amend_handoff_native_original(
                 attempt_id=attempt["attempt_id"], base_result_id=base, ref=ref,
                 candidate_version=self.candidate()["digest"])
         except NativeReturnError as exc:
             _reject(exc.status, exc.code)
+        except packaging_contract.ContractError as exc:
+            _reject(409, str(exc))
         except StoreError as exc:
             _reject(409, str(exc).split(" ")[0])
         except sqlite3.Error:
@@ -1273,10 +1527,15 @@ class V1API:
         attempt = self._attempt_or_404(match[1])
         value = (handler.body(fields={"result", "data_origin", "video"}, limit=video_return.MAX_VIDEO_BODY)
                  if video else handler.body(fields=set(), optional={"result", "data_origin", "editable_original_ref",
-                                                                   "amend_result_id"}, limit=262144))
+                                                                   "amend_result_id", "print_export_ref", "dieline_ref"}, limit=262144))
         if "amend_result_id" in value:
             return self._amend_native_result(handler, attempt, value)
         task = self._task_or_404(attempt["task_id"])
+        self._assert_open_attempt(task, attempt)
+        try:
+            self._read_handoff_contract(task, attempt)
+        except (packaging_contract.ContractError, KeyError) as exc:
+            _reject(409, str(exc))
         if attempt["execution_state"] != "HANDOFF_DECLARED":
             _reject(409, "ATTEMPT_STATE " + repr(attempt["execution_state"])
                     + " has no declared handoff to answer")
@@ -1324,7 +1583,7 @@ class V1API:
         elif task["kind"] == "design" and ("returnedAsset" in result_doc or task["acceptance"].get("returned_asset_required")):
             self._read_returned_asset(result_doc, attempt["pack_ref"])
         native_ref = value.get("editable_original_ref")
-        if {"returnedEditableOriginal", "amendsResultId"} & set(result_doc):
+        if {"returnedEditableOriginal", "amendsResultId", "returnedPrintExport", "returnedDieline"} & set(result_doc):
             _reject(422, "NATIVE_RETURN_RESULT_FIELD_RESERVED")
         if "editable_original_ref" in value:
             if not isinstance(native_ref, dict) or set(native_ref) != {"id", "sha256"}:
@@ -1334,6 +1593,24 @@ class V1API:
             # Only the server adds this marker. Its exact reference is part of
             # the canonical result fingerprint used by the Human Gate.
             result_doc = {**result_doc, "returnedEditableOriginal": native_ref}
+        print_ref = value.get("print_export_ref")
+        if "print_export_ref" in value:
+            if not isinstance(print_ref, dict) or set(print_ref) != {"id", "sha256"}:
+                _reject(422, "PRINT_EXPORT_REF_INVALID")
+            if task["kind"] != "design" or "returnedAsset" not in result_doc:
+                _reject(409, "PRINT_EXPORT_REQUIRES_INDEPENDENT_PREVIEW")
+            result_doc = {**result_doc, "returnedPrintExport": print_ref}
+        dieline_ref = value.get("dieline_ref")
+        if "dieline_ref" in value:
+            if not isinstance(dieline_ref, dict) or set(dieline_ref) != {"id", "sha256"}:
+                _reject(422, "DIELINE_REF_INVALID")
+            if self._read_handoff_contract(task, attempt) is None:
+                _reject(409, "DIELINE_REQUIRES_FIXED_PACKAGING_CONTRACT")
+            if "returnedAsset" not in result_doc:
+                _reject(409, "DIELINE_REQUIRES_INDEPENDENT_PREVIEW")
+            if print_ref and dieline_ref["sha256"] == print_ref.get("sha256"):
+                _reject(409, "DIELINE_MUST_DIFFER_FROM_PRINT_EXPORT")
+            result_doc = {**result_doc, "returnedDieline": dieline_ref}
         content_sha256 = binding_rules.canonical_digest(result_doc)
         binding = {
             "task_id": facts["task_id"], "attempt_id": facts["attempt_id"],
@@ -1349,6 +1626,10 @@ class V1API:
         }
         if native_ref is not None:
             binding["editable_original_ref"] = native_ref
+        if print_ref is not None:
+            binding["print_export_ref"] = print_ref
+        if dieline_ref is not None:
+            binding["dieline_ref"] = dieline_ref
         origin_chain = {"project": self.unified.get_project(task["project_id"])["data_origin"],
                         "task": facts["task_origin"], "attempt": facts["attempt_origin"],
                         "declared": data_origin, "effective": effective_origin}
@@ -1404,7 +1685,7 @@ class V1API:
                 result_doc, facts, allowed_roots=self.evidence_roots())
         return problems
 
-    def _result_native_original(self, result, attempt):
+    def _result_native_reference(self, result, attempt):
         binding = result.get("binding") or {}
         reference = binding.get("editable_original_ref")
         if not isinstance(reference, dict) or set(reference) != {"id", "sha256"}:
@@ -1412,31 +1693,92 @@ class V1API:
         if (result["task_id"] != attempt["task_id"] or result["attempt_id"] != attempt["attempt_id"]
                 or binding.get("binding_sha256") != attempt.get("binding_sha256")
                 or result["raw"].get("returnedEditableOriginal") != reference
+                or result["raw"].get("amendsResultId") != binding.get("amends_result_id")
                 or binding_rules.canonical_digest(result["raw"]) != result["content_sha256"]):
             _reject(422, "RESULT_EDITABLE_ORIGINAL_BINDING_INVALID")
         scope = self._native_return_scope(attempt["attempt_id"])
+        return {**scope, "artifact_id": reference["id"], "sha256": reference["sha256"],
+                "expected_amend_result_id": binding.get("amends_result_id"),
+                "verify_amendment_binding": True}
+
+    def _result_native_original(self, result, attempt):
+        scope = self._result_native_reference(result, attempt)
         try:
-            return NativeReturnStore(self.unified).read(
-                **scope, artifact_id=reference["id"], sha256=reference["sha256"])
+            return NativeReturnStore(self.unified).read(**scope)
         except NativeReturnError as exc:
             _reject(exc.status, exc.code)
 
-    def _result_video(self, result, attempt):
-        ref = result["raw"].get("returnedVideo")
-        if ref is None:
-            _reject(404, "VIDEO_RETURN_NOT_REGISTERED")
+    def _print_reference(self, result, attempt, *, dieline=False):
         binding = result.get("binding") or {}
-        if (not isinstance(ref, dict) or ref.get("role") != video_return.VIDEO_ROLE
-                or ref.get("media_type") != video_return.VIDEO_MIME
+        reference = binding.get("dieline_ref" if dieline else "print_export_ref")
+        if reference is None:
+            _reject(404, "RESULT_DIELINE_ABSENT" if dieline else "RESULT_EXCHANGE_ABSENT")
+        if (not isinstance(reference, dict) or set(reference) != {"id", "sha256"}
                 or result["task_id"] != attempt["task_id"] or result["attempt_id"] != attempt["attempt_id"]
                 or binding.get("binding_sha256") != attempt.get("binding_sha256")
+                or result["raw"].get("returnedDieline" if dieline else "returnedPrintExport") != reference
                 or binding_rules.canonical_digest(result["raw"]) != result["content_sha256"]):
-            _reject(422, "VIDEO_RETURN_BINDING_INVALID")
-        body = self.unified.read_result_video_bytes(result["result_id"])
-        if (not isinstance(body, bytes) or len(body) != ref.get("byte_size")
-                or video_return.digest(body) != ref.get("sha256")):
-            _reject(422, "VIDEO_RETURN_UNREADABLE")
-        return ref, body
+            _reject(422, "PRINT_EXPORT_BINDING_INVALID")
+        return {**self._native_return_scope(attempt["attempt_id"]),
+                "artifact_id": reference["id"], "sha256": reference["sha256"], "dieline": dieline}
+
+    def _read_print(self, result, attempt, *, dieline=False):
+        scope = self._print_reference(result, attempt, dieline=dieline)
+        try:
+            with open_print_stream(self.unified, **scope) as (record, _):
+                return record
+        except NativeReturnError as exc:
+            _reject(exc.status, exc.code)
+
+    def _v1_stream_native_original(self, handler, match):
+        handler.guard()
+        result = self.unified.get_result(match[1])
+        if result is None:
+            _reject(404, "RESULT_NOT_FOUND")
+        attempt = self._attempt_or_404(result["attempt_id"])
+        print_export = match[0].endswith("/print-export-content")
+        dieline = match[0].endswith("/dieline-content")
+        if print_export or dieline:
+            stream = open_print_stream(self.unified, **self._print_reference(result, attempt, dieline=dieline))
+        else:
+            if not (result.get("binding") or {}).get("editable_original_ref"):
+                _reject(404, "RESULT_EDITABLE_ORIGINAL_ABSENT")
+            stream = NativeReturnStore(self.unified).open_verified_stream(**self._result_native_reference(result, attempt))
+        started = False
+        try:
+            with stream as (record, blocks):
+                handler.send_response(200)
+                handler.send_header("Content-Type", "application/octet-stream")
+                filename = ("fixed-dieline.pdf" if dieline else "fixed-print-export.pdf" if print_export
+                            else "fixed-original." + record["format"])
+                handler.send_header("Content-Disposition", 'attachment; filename="' + filename + '"')
+                handler.send_header("Content-Length", str(record["byte_size"]))
+                handler.send_header("X-Content-SHA256", record["sha256"])
+                handler.send_header("Cache-Control", "no-store")
+                handler.send_header("X-Content-Type-Options", "nosniff")
+                handler.send_header("Connection", "close")
+                started = True
+                handler.end_headers()
+                handler.close_connection = True
+                try:
+                    for block in blocks:
+                        handler.wfile.write(block)
+                except (OSError, NativeReturnError, sqlite3.Error):
+                    # A disconnect/read error after headers is a truncated response,
+                    # never an opportunity to append JSON to original bytes.
+                    return
+        except (NativeReturnError, OSError) as exc:
+            if started:
+                return
+            if isinstance(exc, NativeReturnError):
+                _reject(exc.status, exc.code)
+            raise
+
+    def _result_video(self, result, attempt):
+        try:
+            return video_return.verify_fixed_result(result, attempt, self.unified.read_result_video_bytes)
+        except video_return.VideoReturnError as exc:
+            _reject(exc.status, exc.code)
 
     def _v1_get_result(self, handler, match):
         handler.guard()
@@ -1446,14 +1788,19 @@ class V1API:
         query = _query_pairs(handler)
         if not query:
             return handler.send_json(200, result)
-        views = {"original", "attachments", "preview", "editable-original", "exchange", "returned-video"}
+        views = {"original", "attachments", "preview", "editable-original", "exchange", "dieline", "returned-video"}
         if len(query) != 1 or query[0][0] != "view" or query[0][1] not in views:
             _reject(400, "RESULT_VIEW_UNKNOWN")
         view = query[0][1]
         attempt = self._attempt_or_404(result["attempt_id"])
         pack_ref = attempt["pack_ref"] or {}
-        has_raster = pack_ref.get("flavor") == "design_task_pack" and "returnedAsset" in result["raw"]
+        has_raster = pack_ref.get("flavor") == "design_task_pack" and self._has_returned_raster(result)
         native_link = "editable_original_ref" in (result.get("binding") or {})
+        if (pack_ref.get("flavor") == "design_task_pack" and not has_raster
+                and not native_link and "returnedVideo" not in result["raw"]):
+            from backend.core.unified_store import result_digest_matches
+            if not result_digest_matches(result):
+                _reject(422, "RESULT_FIXED_DIGEST_MISMATCH")
         if view == "returned-video":
             ref, body = self._result_video(result, attempt)
             return handler.send_json(200, {"result_id": result["result_id"], "video": ref,
@@ -1469,6 +1816,23 @@ class V1API:
                     video_role["returned_video"] = {"state": "AVAILABLE", "video": ref}
             preview = {"state": "NOT_REGISTERED"}
             editable = {"state": "NOT_REGISTERED"}
+            exchange = {"state": "NOT_REGISTERED"}
+            dieline_roles = {}
+            if "dieline_ref" in (result.get("binding") or {}):
+                try:
+                    record = self._read_print(result, attempt, dieline=True)
+                except RequestError as exc:
+                    dieline_roles["dieline"] = {"state": "UNREADABLE", "reason": exc.code}
+                else:
+                    dieline_roles["dieline"] = {"state": "AVAILABLE", "asset": record,
+                                                "editability_validation": "NOT_RUN"}
+            if "print_export_ref" in (result.get("binding") or {}):
+                try:
+                    document = self._read_print(result, attempt)
+                except RequestError as exc:
+                    exchange = {"state": "UNREADABLE", "reason": exc.code}
+                else:
+                    exchange = {"state": "AVAILABLE", "asset": document, "pdf_x_validation": "NOT_RUN"}
             if native_link:
                 try:
                     record, _ = self._result_native_original(result, attempt)
@@ -1479,7 +1843,7 @@ class V1API:
                                 "asset": record, "host_validation": "NOT_RUN"}
             if has_raster:
                 try:
-                    record, _ = self._read_returned_asset(result["raw"], pack_ref)
+                    record, _ = self._result_raster(result, attempt)
                 except RequestError as exc:
                     preview = {"state": "UNREADABLE", "reason": exc.code}
                 else:
@@ -1491,20 +1855,29 @@ class V1API:
                 "result_id": result["result_id"],
                 "roles": {"preview": preview,
                           "editable_original": editable,
-                          "exchange": {"state": "NOT_REGISTERED"}, **video_role},
+                          "exchange": exchange, **dieline_roles, **video_role},
             })
         if view == "editable-original":
             if not native_link:
                 _reject(404, "RESULT_EDITABLE_ORIGINAL_ABSENT")
             record, data = self._result_native_original(result, attempt)
-            return handler.send_json(200, {"role": "editable_original", "asset": record,
-                                           "host_validation": "NOT_RUN",
-                                           "content_base64": base64.b64encode(data).decode("ascii")})
+            reply = {"role": "editable_original", "asset": record, "host_validation": "NOT_RUN"}
+            if data is None:
+                reply["content_state"] = "REQUIRES_FIXED_RESULT_STREAM"
+            else:
+                reply["content_base64"] = base64.b64encode(data).decode("ascii")
+            return handler.send_json(200, reply)
+        if view == "dieline":
+            return handler.send_json(200, {"role": "dieline_template", "asset": self._read_print(result, attempt, dieline=True),
+                                           "editability_validation": "NOT_RUN",
+                                           "content_state": "REQUIRES_FIXED_RESULT_STREAM"})
         if view == "exchange":
-            _reject(404, "RESULT_EXCHANGE_ABSENT")
+            return handler.send_json(200, {"role": "print_export", "asset": self._read_print(result, attempt),
+                                           "pdf_x_validation": "NOT_RUN",
+                                           "content_state": "REQUIRES_FIXED_RESULT_STREAM"})
         if not has_raster:
             _reject(404, "RESULT_ORIGINAL_ABSENT" if view == "original" else "RESULT_PREVIEW_ABSENT")
-        record, data = self._read_returned_asset(result["raw"], pack_ref)
+        record, data = self._result_raster(result, attempt)
         return handler.send_json(200, {"asset": record, "content_base64": base64.b64encode(data).decode("ascii")})
 
     def _v1_verify_result(self, handler, match):
@@ -1544,6 +1917,25 @@ class V1API:
         if axis == "professional":
             return self._v1_professional(handler, result, attempt, task, value)
         _reject(400, "AXIS_UNSUPPORTED 本批仅支持 technical/professional")
+
+    def _read_registered_review_media(self, result, attempt, *, check_raster=True, raster_required=False):
+        """Recheck exact registered roles without changing historical decisions."""
+        from backend.core.unified_store import result_digest_matches
+        pack = attempt.get("pack_ref") or {}
+        if pack.get("flavor") == "design_task_pack":
+            if (check_raster and "returnedVideo" not in result["raw"]
+                    and (self._has_returned_raster(result) or raster_required)):
+                self._result_raster(result, attempt, digest_only=True)
+            elif not result_digest_matches(result):
+                _reject(422, "RESULT_FIXED_DIGEST_MISMATCH")
+        if "editable_original_ref" in (result.get("binding") or {}):
+            self._result_native_original(result, attempt)
+        if "returnedVideo" in result["raw"]:
+            self._result_video(result, attempt)
+        if "print_export_ref" in (result.get("binding") or {}):
+            self._read_print(result, attempt)
+        if "dieline_ref" in (result.get("binding") or {}):
+            self._read_print(result, attempt, dieline=True)
 
     def _v1_professional(self, handler, result, attempt, task, value):
         """Professional acceptance: a claim is stored, a human verdict is resolved.
@@ -1595,10 +1987,11 @@ class V1API:
                          "against scripts/human_approval.py; a verdict string alone is a submission "
                          "claim, not acceptance")
             return
-        if "editable_original_ref" in (result.get("binding") or {}):
-            self._result_native_original(result, attempt)
-        if "returnedVideo" in result["raw"]:
-            self._result_video(result, attempt)
+        self._read_registered_review_media(result, attempt,
+            raster_required=task["acceptance"].get("returned_asset_required", False))
+        contract = self._contract_readiness(task, result, attempt)
+        if contract is not None and not contract["ready"]:
+            _reject(409, "HANDOFF_CONTRACT_INCOMPLETE")
         try:
             approval = self.approvals.resolve(str(approval_ref), result_id=result["result_id"],
                                               subject_fingerprint=result["content_sha256"])
@@ -1639,6 +2032,13 @@ class V1API:
 
     def _record_technical(self, result, attempt, task, *, automatic=False):
         outcome, detail, evidence, checks, validity = self._technical_verification(result, attempt, task)
+        contract = self._contract_readiness(task, result, attempt)
+        if contract is not None:
+            checks["handoff_contract"] = contract
+            if any(role["state"] == "UNREADABLE" for role in contract["roles"]):
+                outcome, detail, validity = "FAIL", "HANDOFF_CONTRACT_FIXED_MEDIA_UNREADABLE", "UNVERIFIABLE"
+            elif outcome != "FAIL" and not contract["ready"]:
+                outcome, detail, validity = "BLOCKED", "HANDOFF_CONTRACT_INCOMPLETE", "UNVERIFIABLE"
         return self.unified.record_verification(
             result_id=result["result_id"], axis="technical", outcome=outcome,
             subject_fingerprint=result["content_sha256"],
@@ -1691,21 +2091,53 @@ class V1API:
             return self._design_technical(result, attempt, task, pack_ref)
         return ("BLOCKED", "无可执行技术规则", [], {"rule_present": False}, "UNVERIFIABLE")
 
-    def _read_returned_asset(self, document, pack_ref):
+    def _read_returned_asset(self, document, pack_ref, *, digest_only=False):
         asset = document.get("returnedAsset")
         if not isinstance(asset, dict) or not all(isinstance(asset.get(key), str) and asset[key]
                                                    for key in ("id", "version_id", "sha256")):
             _reject(422, "RETURNED_ASSET_REQUIRED")
         try:
-            record, data = ImageAssets(self.design_service).verified_asset(
-                pack_ref["design_project_id"], asset["id"], asset["version_id"])
+            assets = ImageAssets(self.design_service)
+            if digest_only:
+                record = assets.verified_asset_digest(
+                    pack_ref["design_project_id"], asset["id"], asset["version_id"])
+                data = None
+            else:
+                record, data = assets.verified_asset(
+                    pack_ref["design_project_id"], asset["id"], asset["version_id"])
         except (OSError, ValueError):
             _reject(422, "RETURNED_ASSET_UNREADABLE")
         if any(record[key] != asset[key] for key in ("version_id", "sha256")):
             _reject(422, "RETURNED_ASSET_VERSION_MISMATCH")
         return record, data
 
+    @staticmethod
+    def _has_returned_raster(result):
+        return ("returnedAsset" in result["raw"]
+                or any(row.get("checks", {}).get("returned_asset_matches_readback") is True
+                       for row in result["verifications"]))
+
+    def _result_raster(self, result, attempt, *, digest_only=False):
+        """Read only the asset pinned by this exact persisted result."""
+        from backend.core.unified_store import result_digest_matches
+        pack_ref = attempt.get("pack_ref") or {}
+        binding = result.get("binding") or {}
+        raw = result["raw"]
+        if (pack_ref.get("flavor") != "design_task_pack"
+                or result["task_id"] != attempt["task_id"] or result["attempt_id"] != attempt["attempt_id"]
+                or result["subject_fingerprint"] != attempt.get("binding_sha256")
+                or binding.get("binding_sha256") != attempt.get("binding_sha256")
+                or not result_digest_matches(result)):
+            _reject(422, "RETURNED_ASSET_BINDING_INVALID")
+        return self._read_returned_asset(raw, pack_ref, digest_only=digest_only)
+
     def _design_technical(self, result, attempt, task, pack_ref):
+        from backend.core.unified_store import result_digest_matches
+        if not result_digest_matches(result):
+            raster = self._has_returned_raster(result)
+            return ("FAIL", "RETURNED_ASSET_BINDING_INVALID" if raster else "RESULT_FIXED_DIGEST_MISMATCH",
+                    [], {"fixed_result_digest_matches": False,
+                         **({"returned_asset_matches_readback": False} if raster else {})}, "UNVERIFIABLE")
         plans = self._plans_factory(self.design_service)
         pinned_revision = pack_ref.get("plan_revision")
         pinned_digest = pack_ref.get("plan_content_sha256") or ""
@@ -1754,9 +2186,9 @@ class V1API:
             checks["returned_video_bytes_verified"] = True
             checks["returned_video_container_inspection"] = ref["inspection"]
             evidence.append(ref["sha256"])
-        elif "returnedAsset" in result["raw"] or task["acceptance"].get("returned_asset_required"):
+        elif self._has_returned_raster(result) or task["acceptance"].get("returned_asset_required"):
             try:
-                self._read_returned_asset(result["raw"], pack_ref)
+                self._result_raster(result, attempt, digest_only=True)
             except RequestError as exc:
                 checks["returned_asset_matches_readback"] = False
                 return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
@@ -1778,6 +2210,16 @@ class V1API:
                             + "；该任务按 LATEST_AT_PACK 判定当前不成立（历史事实保留，"
                             "如需按不可变旧修订验收请设 acceptance.revision_policy=IMMUTABLE_PIN）",
                     evidence, checks, validity)
+        has_print = "print_export_ref" in (result.get("binding") or {})
+        if has_print:
+            try:
+                document = self._read_print(result, attempt)
+            except RequestError as exc:
+                checks["print_export_bytes_verified"] = False
+                return ("FAIL", exc.code, evidence, checks, "UNVERIFIABLE")
+            checks["print_export_bytes_verified"] = True
+            checks["pdf_x_validation"] = "NOT_RUN"
+            evidence.append(document["sha256"])
         if "editable_original_ref" in (result.get("binding") or {}):
             try:
                 record, _ = self._result_native_original(result, attempt)
@@ -1787,7 +2229,10 @@ class V1API:
             checks["editable_original_bytes_verified"] = True
             checks["editable_original_host_validation"] = "NOT_RUN"
             evidence.append(record["sha256"])
-            return ("BLOCKED", "已核对 XCF 登记时的字节；尚未做宿主打开与可编辑性验证。",
+            return ("BLOCKED", "已核对登记时的原件字节；尚未做宿主打开与可编辑性验证。",
+                    evidence, checks, "UNVERIFIABLE")
+        if has_print:
+            return ("BLOCKED", "已核对固定 PDF 印刷交付档字节；未做 PDF/X 合规与专业印刷验收。",
                     evidence, checks, "UNVERIFIABLE")
         return ("PASS", "固定修订 " + repr(pinned_revision) + " 按同一规范化口径读回且摘要一致；"
                         "目标组合与绑定摘要均匹配", evidence, checks, validity)
@@ -1809,9 +2254,14 @@ class V1API:
 
     def _maybe_complete(self, task, result):
         """Ask the store whether the chain backs COMPLETED *now*, then write it."""
+        if task["lifecycle"] in ("CANCELLED", "ARCHIVED"):
+            return task["lifecycle"]
         support = self._current_completion_support(task)
         if (task["lifecycle"] == "COMPLETED"
-                and support["chain"].get("design_plan_validity") in ("SUPERSEDED", "STALE", "UNVERIFIABLE")):
+                and (support["chain"].get("design_plan_validity") in ("SUPERSEDED", "STALE", "UNVERIFIABLE")
+                     or any(support["chain"].get(key) == "UNVERIFIABLE" for key in (
+                         "registered_media_validity", "returned_raster_validity",
+                         "returned_video_validity", "fixed_result_validity")))):
             # The historical close happened. The live projection denies current
             # support instead of rewriting that event, even after a fresh check.
             return "COMPLETED"

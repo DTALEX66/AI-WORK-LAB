@@ -31,7 +31,7 @@ from tests.unified.test_v06_knowledge import _entry
 
 TARGET_ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 #: venv 解释器的布局是平台的，不是机器的：Windows 是 Scripts/python.exe，POSIX 是 bin/python（审计 N05）。
-VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+VENV_PYTHON = sys.executable  # use the same qualified interpreter as this source test
 DESIGN_RESULT_SCHEMA = "ai-work-lab/design-result/v1"
 PROFILE_KEY = "minimax-h3--api--video-reference"
 
@@ -171,7 +171,7 @@ def test_f02_design_result_with_wrong_bindings_and_dangerous_refs_is_refused(ser
 
 
 def test_f02_duplicate_result_id_refused_and_cross_project_refused(server):
-    first = _design_attempt(server, title="重复与跨项目样例甲")
+    first = _design_attempt(server, title="重复与跨项目样例甲", professional=True)
     second = _design_attempt(server, title="重复与跨项目样例乙")
     status, imported = _import(server, first, _result_document_for(first))
     assert status == 201, imported
@@ -183,8 +183,16 @@ def test_f02_duplicate_result_id_refused_and_cross_project_refused(server):
     # a *new* attempt on the same task, answering the same pinned pack, still cannot
     # re-submit the same resultId — dedup is scoped to the pack, not the attempt
     task = first["task"]
-    status, attempt2 = server.client.post(f"/api/v1/tasks/{task['task_id']}/attempts",
-                                          {"idempotency_key": "rework-second-pass"})
+    attempts_url = f"/api/v1/tasks/{task['task_id']}/attempts"
+    assert server.client.post(attempts_url, {"idempotency_key": "without-return"}) == (
+        409, {"error": "DESIGN_RETRY_BASIS_REQUIRED"})
+    result_url = f"/api/v1/results/{imported['result']['result_id']}/verifications"
+    status, returned = server.client.post(result_url, {
+        "axis": "professional", "professional_verdict": "REQUEST_CHANGES",
+        "statement": "Fixture reviewer requests a duplicate-check revision."})
+    assert status == 201 and returned["checks"]["revision_requested"] is True, returned
+    status, attempt2 = server.client.post(attempts_url, {
+        "idempotency_key": "rework-second-pass", "base_fingerprint": returned["verification_id"]})
     assert status == 201, attempt2
     status, pack2 = server.client.post(f"/api/v1/attempts/{attempt2['attempt_id']}/pack", {})
     assert status == 201, pack2
@@ -1984,9 +1992,52 @@ def test_observer_projection_distinguishes_confirmed_zero_unknown_stale_and_unau
     hermes = next(row for row in response["client_activity"]["clients"] if row["client_id"] == "hermes")
     assert (hermes["state"], hermes["active_observed_executions"]) == ("UNKNOWN", None)
 
+    def observation(execution_id, agent, state, age, *, quality="EXACT_SOURCE",
+                    transport="LIVE", project_id="work-lab"):
+        store.upsert_execution_instance({
+            "executionId": execution_id, "anchorProjectId": project_id, "agent": agent,
+            "state": state, "stateQuality": quality, "transportState": transport,
+            "lastHeartbeatAt": (now - timedelta(seconds=age)).isoformat(),
+        })
 
-def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_prices(server, tmp_path):
+    def read(project_id, client):
+        status, response = server.client.get(path)
+        assert status == 200, response
+        item = next(row for row in response["client_activity"]["clients"]
+                    if row["project_id"] == project_id and row["client_id"] == client)
+        return item["state"], item["active_observed_executions"]
+
+    # Completed executions remain part of local history, not current
+    # heartbeat requirements for a new run of the same client.
+    observation("hermes", "hermes", "RUNNING", 0)
+    observation("hermes-history", "hermes", "COMPLETED", 300)
+    assert read("work-lab", "hermes") == ("LIVE", 1)
+    observation("cc-switch-history", "cc-switch", "FAILED", 300, transport="OFFLINE")
+    assert read("work-lab", "cc-switch") == ("ACTUAL_ZERO", 0)
+    observation("cc-switch", "cc-switch", "COMPLETED", 300)
+    assert read("work-lab", "cc-switch") == ("STALE", None)
+    assert read("work-lab", "deepseek-harness") == ("STALE", None)
+
+    # A stale unresolved execution may still be active. One fresh heartbeat
+    # does not prove the client's complete current count.
+    observation("hermes-history", "hermes", "RUNNING", 300)
+    assert read("work-lab", "hermes") == ("STALE", None)
+    observation("hermes-history", "hermes", "COMPLETED", 300, quality="UNKNOWN")
+    assert read("work-lab", "hermes") == ("UNKNOWN", None)
+    observation("hermes-history", "hermes", "COMPLETED", -300)
+    assert read("work-lab", "hermes") == ("UNKNOWN", None)
+    observation("hermes-history", "hermes", "COMPLETED", 300)
+    observation("foreign-hermes", "hermes", "RUNNING", 0, project_id="unapproved-project")
+    assert read("work-lab", "hermes") == ("LIVE", 1)
+    assert read("unapproved-project", "hermes") == ("UNAUTHORIZED", None)
+
+
+
+def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_prices(server, tmp_path, monkeypatch):
     from datetime import datetime, timedelta, timezone
+    import pytest
+    from domains.work.orchestration.durable_worker import DurableWorker
+    from domains.work.workflow_core.canonical_store import CanonicalStore, USAGE_TOKEN_ALLOWLIST
     from domains.work.orchestration.collectors import collect_usage_files
 
     store = server.work.store
@@ -2027,6 +2078,40 @@ def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_pric
             ("subscription", "subscription", 1), ("partial", "metered", 1))
     ]
     (server.local_root / "observer-pricing.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+    # Test the store independently of the JSON-lines parser: the worker is the
+    # canonical writer and does not always receive samples from that reader.
+    reference = next(row for row in store.list_usage_samples() if row["sample_id"] == "pricing-fresh")
+    good = {"sample_id": "pricing-fresh", "project_id": "pricing-fixture", "provider": "fixture",
+            "model": "fresh", "quality": "EXACT_SOURCE", "input_tokens": 0, "output_tokens": 0,
+            "observed_at": iso(-0.5)}
+    for token_field in sorted(USAGE_TOKEN_ALLOWLIST):
+        for invalid in (True, False, 2.0, "3", -1, 1 << 63):
+            with pytest.raises(ValueError, match=token_field):
+                store.record_usage_sample({**good, token_field: invalid})
+    with pytest.raises(ValueError, match="derived total_tokens"):
+        store.record_usage_sample({**good, "input_tokens": (1 << 63) - 1, "output_tokens": 1})
+
+    # Worker continues past rejected rows, preserving a valid zero and an unknown.
+    worker = DurableWorker(store)
+    stored, refuted, _ = worker._write_records("usage", [
+        {**good, "input_tokens": True},
+        {**good, "sample_id": "zero-real", "model": "true-zero"},
+        {**good, "sample_id": "unknown-real", "model": "missing-tokens",
+         "input_tokens": None, "output_tokens": None},
+        {**good, "sample_id": "invalid-new", "total_tokens": "0"},
+    ])
+    assert stored == 2 and sum(refuted.values()) == 2
+    reopened = CanonicalStore(store.path, readonly=True)
+    try:
+        by_id = {row["sample_id"]: row for row in reopened.list_usage_samples()}
+        assert by_id["pricing-fresh"] == reference
+        assert "invalid-new" not in by_id
+        assert by_id["zero-real"]["total_tokens"] == 0
+        assert by_id["unknown-real"]["total_tokens"] is None
+    finally:
+        reopened.close()
+
     status, projection = server.client.get("/api/work/observer/projection")
     assert status == 200, projection
     by_model = {item["model"]: item for item in projection["usage_pricing"]["models"]}
@@ -2035,6 +2120,9 @@ def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_pric
     assert float(by_model["fresh"]["estimated_cost"]) == 4.0
     assert by_model["fresh"]["latency_ms"] == {"total": "0.0", "measured_samples": 1}
     assert by_model["expired"]["latency_ms"] == {"total": "12.5", "measured_samples": 1}
+    assert by_model["true-zero"]["measured_tokens"]["input_tokens"] == {"total": 0, "measured_samples": 1}
+    assert by_model["missing-tokens"]["measured_tokens"]["input_tokens"] == {"total": None, "measured_samples": 0}
+    assert by_model["missing-tokens"]["estimated_cost"] is None
     assert by_model["partial"]["latency_ms"] == {"total": None, "measured_samples": 0}
     assert by_model["measured"]["sample_count"] == 3
     assert by_model["measured"]["latency_ms"] == {"total": "7.5", "measured_samples": 2}
@@ -2049,3 +2137,79 @@ def test_observer_usage_deduplicates_canonical_samples_and_refuses_outdated_pric
                             ("partial", "USAGE_COVERAGE_INCOMPLETE")):
         assert by_model[model]["price_status"] == expected
         assert by_model[model]["estimated_cost"] is None
+
+    # A current quote cannot retroactively acquire an older observation just
+    # because the same bytes were encountered again in a later scan.
+    events = tmp_path / "rescan"
+    events.mkdir()
+    log = events / "usage.jsonl"
+    snapshot = events / "usage.json"
+
+    def fixture(model, input_tokens):
+        return json.dumps({"provider": "fixture", "model": model,
+                           "input_tokens": input_tokens, "output_tokens": 0})
+
+    log.write_text(fixture("unchanged-log", 1_000_000), encoding="utf-8")
+    snapshot.write_text(fixture("mutable-rollup", 1_000_000), encoding="utf-8")
+    from domains.work.orchestration import collectors
+    from backend.core.observer_usage_pricing import project_usage_pricing
+    quote_template = {"provider": "fixture", "billing": "metered", "source": "rescan fixture quote",
+                      "observed_at": iso(-2), "valid_until": iso(1), "currency": "USD",
+                      "input_per_million": 2, "output_per_million": 0}
+    pricing_path = server.local_root / "observer-pricing.json"
+    pricing_path.write_text(json.dumps(catalog + [
+        {**quote_template, "model": model} for model in ("unchanged-log", "mutable-rollup")
+    ]), encoding="utf-8")
+
+    def scan(stamp):
+        monkeypatch.setattr(collectors, "_now", lambda: stamp)
+        records = collect_usage_files(store, "rescan-project", events).records
+        assert len(records) == 2
+        assert worker._write_records("usage", records)[0] == 2
+        return {row["model"]: row for row in store.list_usage_samples()
+                if row["project_id"] == "rescan-project"}
+
+    first = scan(iso(-3))
+    rescan = scan(iso(-1))
+    assert rescan == first
+    snapshot.write_text(fixture("mutable-rollup", 2_000_000), encoding="utf-8")
+    changed = scan(iso(-0.75))
+    assert changed["unchanged-log"] == first["unchanged-log"]
+    assert changed["mutable-rollup"]["sample_id"] == first["mutable-rollup"]["sample_id"]
+    assert changed["mutable-rollup"]["observed_at"] == iso(-0.75)
+
+    reopened = CanonicalStore(store.path, readonly=True)
+    try:
+        reread = {entry["model"]: entry for entry in project_usage_pricing(
+            reopened.list_usage_samples(), pricing_path, now=now)["models"]}
+    finally:
+        reopened.close()
+    assert reread["unchanged-log"]["price_status"] == "USAGE_COVERAGE_INCOMPLETE"
+    assert reread["unchanged-log"]["estimated_cost"] is None
+    assert reread["mutable-rollup"]["estimated_cost"] == "4"
+    status, projection = server.client.get("/api/work/observer/projection")
+    assert status == 200, projection
+    by_model = {item["model"]: item for item in projection["usage_pricing"]["models"]}
+    for model in ("unchanged-log", "mutable-rollup"):
+        assert by_model[model] == reread[model]
+
+    # Two individually valid int64 rows need an exact sum beyond int64, not a
+    # whole-page WORK_STORE_UNREADABLE or a floating-point estimate of the count.
+    maximum = (1 << 63) - 1
+    extreme = {**good, "model": "wide-aggregate", "input_tokens": maximum}
+    for i in (1, 2):
+        store.record_usage_sample({**extreme, "sample_id": f"wide-{i}"})
+    store.record_usage_sample({**extreme, "sample_id": "wide-missing", "input_tokens": None,
+                               "output_tokens": None, "quality": "UNKNOWN"})
+    status, projection = server.client.get("/api/work/observer/projection")
+    assert status == 200, projection
+    group = next(row for row in projection["usage"] if row["model"] == "wide-aggregate")
+    assert group["input_tokens"] == group["tokens"] == 2 * maximum
+    assert group["output_tokens"] == 0
+    assert group["tokens_by_quality"] == {"EXACT_SOURCE": 2 * maximum, "UNKNOWN": None, "OTHER": None}
+    assert group["samples_with_tokens"] == 2 and group["token_coverage"] == "PARTIAL"
+    reopened = CanonicalStore(store.path, readonly=True)
+    try:
+        assert group in reopened.projection()["usage_summary"]
+    finally:
+        reopened.close()

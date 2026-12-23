@@ -69,13 +69,17 @@ class ImageAssets:
                 "AND (? IS NULL OR a.asset_id=?) ORDER BY a.created_at,a.asset_id",
                 (project_id, version_id, asset_id, asset_id)).fetchall()
 
-    def _verified(self, project_id, row):
+    def _artifact_path(self, project_id, row):
         path = self.paths.checked_path(row[2])
         root = self.paths.category_dir('projects', project_id)
         if not path.is_relative_to(root):
             raise ImageAssetError(409, 'ARTIFACT_PATH_MISMATCH')
         if path.stat().st_size > 32 * 1024 * 1024:
             raise ImageAssetError(409, 'ARTIFACT_SIZE_MISMATCH')
+        return path
+
+    def _verified(self, project_id, row):
+        path = self._artifact_path(project_id, row)
         data = path.read_bytes()
         digest = 'sha256:' + hashlib.sha256(data).hexdigest()
         if digest != row[3] or len(data) != row[4]:
@@ -92,6 +96,39 @@ class ImageAssets:
         if len(rows) != 1:
             raise ImageAssetError(404, 'ASSET_NOT_FOUND')
         return self._verified(project_id, rows[0])
+
+    def verified_asset_digest(self, project_id, asset_id, version_id):
+        """Verify the named immutable bytes without decoding or returning a large image."""
+        if not version_id:
+            raise ImageAssetError(400, 'ASSET_VERSION_REQUIRED')
+        try:
+            rows = self._read(project_id, asset_id, version_id)
+        except sqlite3.Error:
+            raise ImageAssetError(409, 'ARTIFACT_REGISTRY_UNREADABLE') from None
+        if len(rows) != 1:
+            raise ImageAssetError(404, 'ASSET_NOT_FOUND')
+        row = rows[0]
+        path = self._artifact_path(project_id, row)
+        maximum = 32 * 1024 * 1024
+        expected = row[4]
+        if type(expected) is not int or not 0 < expected <= maximum:
+            raise ImageAssetError(409, 'ARTIFACT_SIZE_MISMATCH')
+        total = 0
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            while True:
+                chunk = stream.read(min(1024 * 1024, maximum - total + 1))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > maximum or total > expected:
+                    raise ImageAssetError(409, 'ARTIFACT_SIZE_MISMATCH')
+                digest.update(chunk)
+        observed = 'sha256:' + digest.hexdigest()
+        if total != expected or observed != row[3]:
+            raise ImageAssetError(409, 'ARTIFACT_HASH_MISMATCH')
+        return {'id': row[0], 'version_id': row[1], 'sha256': observed,
+                'byte_size': total, 'rights': 'NOT_REVIEWED'}
 
     def content(self, project_id, asset_id, version_id=None, expected_sha256=None):
         record, data = self.verified_asset(project_id, asset_id, version_id)

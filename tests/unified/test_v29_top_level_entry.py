@@ -721,3 +721,24 @@ def test_a_verdict_added_only_to_the_tool_is_reported(tmp_path):
     assert any("WORKBENCH_VERDICT_CASE_MISSING TWELFTH_PLANT" in f for f in findings), findings
     assert checker.workbench_verdict_findings(
         ENTRY.read_text(encoding="utf-8")) == [], "还原工具路径后真实入口必须回绿"
+
+
+def test_named_receipt_accepts_only_the_canonical_unmeasured_marker(tmp_path):
+    import csv
+    import pytest
+
+    checker = _checker("checker_unmeasured_receipt")
+    from scripts.build_audit_item_closure import UNMEASURED
+    register = tmp_path / "migration/audit-item-closure.csv"
+    register.parent.mkdir()
+    (tmp_path / ".project-local/audit/20261031-fullclosure").mkdir(parents=True)
+    def write(name):
+        with register.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["运行收据"])
+            writer.writeheader()
+            writer.writerow({"运行收据": name})
+    write(UNMEASURED)
+    assert checker.named_receipt(tmp_path) is None
+    write(UNMEASURED + "伪造后缀")
+    with pytest.raises(ValueError, match="INVALID_RECEIPT_REFERENCE"):
+        checker.named_receipt(tmp_path)

@@ -72,8 +72,17 @@ export default defineConfig({
           const upstream = readFileSync(new URL('./vendor/panzoom/panzoom.es.js', import.meta.url), 'utf8');
           const helperNotice = upstream.match(/\/\*+\r?\nCopyright \(c\) Microsoft Corporation\.[\s\S]*?\*\//)?.[0];
           if (!helperNotice) throw new Error('Vendored Panzoom Microsoft helper notice missing');
+          const openDesignLicense = readFileSync(new URL('./vendor/open-design/LICENSE-OpenDesign', import.meta.url), 'utf8');
+          const freeFrameLicense = readFileSync(new URL('./vendor/freeframe/LICENSE-FreeFrame', import.meta.url), 'utf8');
+          const mediaChromeLicense = readFileSync(new URL('./vendor/media-chrome/LICENSE', import.meta.url), 'utf8');
           return '/*! @panzoom/panzoom 4.6.0 — SPDX-License-Identifier: MIT\n'
-            + license.trimEnd() + '\n*/\n/*!\n' + helperNotice.split(/\r?\n/).slice(1, -1).join('\n') + '\n*/';
+            + license.trimEnd() + '\n*/\n/*!\n' + helperNotice.split(/\r?\n/).slice(1, -1).join('\n') + '\n*/'
+            + '\n/*! OpenDesign split geometry — Apache-2.0; commit 7f5c0c0d96313388847a0a3aa66a87b7fb6b020d; adapted by AIWORK (pure layout subset).\n'
+            + openDesignLicense.trimEnd() + '\n*/'
+            + '\n/*! FreeFrame elapsed-time helper — MIT; Copyright (c) 2026 Techiebutler; commit 38c8bf425d1ef3edb417095e896893ae56b00de6; adapted by AIWORK (elapsed-time subset).\n'
+            + freeFrameLicense.trimEnd() + '\n*/'
+            + '\n/*! Media Chrome range mapping — MIT; commit fb04cf2db4d1fea49eacf52d4e4ebb4668309e68; adapted by AIWORK.\n'
+            + mediaChromeLicense.trimEnd() + '\n*/';
         },
         entryFileNames: 'main.js',
         chunkFileNames: 'chunks/[name].js',

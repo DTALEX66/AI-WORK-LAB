@@ -35,9 +35,9 @@ const palettes = {
   // 专业审稿预设。色值按实际叠色实算过（见 .project-local/phase1-20261222-refine/
   // contrast-check.mjs），语义文字在所有不透明底色上 >= 4.5:1。
   pearl: {
-    shell: '#f7f7f8', gradient: '#fdf0e6', nav: '#ffffff', side: '#f0f2f4',
-    panel: '#ffffff', workspace: '#f1f3f5', accent: '#f47c32', inkTarget: '#b3490f',
-    text: '#202124', muted: '#626770', line: '#e1e4e8',
+    shell: '#f9f6f1', gradient: '#fff1e8', nav: '#ffffff', side: '#fbf8f4',
+    panel: '#ffffff', workspace: '#f8f5f0', accent: '#f47c32', inkTarget: '#b3490f',
+    text: '#211f1c', muted: '#625b51', line: '#e9e1d7',
     success: '#1f6b4c', warning: '#8a5a00', danger: '#b3261e', info: '#1f5fa8',
   },
   graphite: {
@@ -73,18 +73,19 @@ function mix(from: string, to: string, ratio: number): string {
   const end = channels(to);
   return rgbHex(channels(from).map((channel, i) => channel + (end[i] - channel) * ratio));
 }
-function luminance(hex: string): number {
-  const [r, g, b] = channels(hex).map((byte) => {
+type ContrastColor = string | number[];
+function luminance(color: ContrastColor): number {
+  const [r, g, b] = (typeof color === 'string' ? channels(color) : color).map((byte) => {
     const n = byte / 255;
     return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-function contrast(a: string, b: string): number {
+function contrast(a: ContrastColor, b: ContrastColor): number {
   const la = luminance(a), lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
-function minimum(color: string, grounds: string[]): number {
+function minimum(color: string, grounds: ContrastColor[]): number {
   return Math.min(...grounds.map((ground) => contrast(color, ground)));
 }
 function repair(color: string, toward: string, grounds: string[], target: number): string {
@@ -111,26 +112,31 @@ function semantic(t: Theme) {
   // the theme's ink target until it is readable as text on every opaque surface.
   // Conflating them is what produced unreadable light-orange labels.
   const accent = t.accent;
-  // Accent text also sits on the SELECTED background, which is the accent itself
-  // mixed 10% into the surface. That tint is a ground too, so the ink is repaired
-  // against it; otherwise a rail item that is selected reads at 4.45:1 and fails.
-  const tinted = (color: string): string => mix(color, t.panel, 0.1);
-  const repairOnTint = (target: number): string => {
-    for (let percent = 0; percent < 100; percent += 2) {
-      const candidate = mix(t.accent, p.inkTarget, percent / 100);
-      if (minimum(candidate, [...grounds, tinted(candidate)]) >= target) return candidate;
-    }
-    return p.inkTarget;
+  // The selected rail uses color-mix(in srgb, var(--primary) 10%, var(--surface)).
+  // Keep the preset's approved ink; custom accents keep their own hue.
+  const tinted = (ink: string): ContrastColor[] => {
+    const mixed = channels(t.panel).map((value, i) => value * 0.9 + channels(ink)[i] * 0.1);
+    // Evaluate both fractional sRGB and the rounded display color at the boundary.
+    return [mixed, rgbHex(mixed)];
   };
-  const accentInk = repairOnTint(4.5);
+  const preferred = accent === p.accent ? p.inkTarget : accent;
+  const repairOnTint = (target: number, backgrounds: (candidate: string) => ContrastColor[]): string => {
+    for (let percent = 0; percent <= 100; percent += 2) {
+      const candidate = mix(preferred, toward, percent / 100);
+      if (minimum(candidate, backgrounds(candidate)) >= target) return candidate;
+    }
+    throw new Error('强调色无法达到可读对比度，请调整底色。');
+  };
+  const accentInk = repairOnTint(4.5, (candidate) => [...grounds, ...tinted(candidate)]);
   const onAccent = contrast(accent, '#000000') >= contrast(accent, '#ffffff') ? '#000000' : '#ffffff';
-  const focus = repairOnTint(3);
+  const focusGrounds = [...grounds, ...tinted(accentInk)];
+  const focus = repairOnTint(3, () => focusGrounds);
   const control = repair(p.line, toward, grounds, 3);
   const soft = mix(t.accent, t.panel, dark ? 0.82 : 0.88);
   return { ...p, input, accent, accentInk, onAccent, focus, control, soft,
     textRatio: Math.min(...[p.text, p.muted, p.success, p.warning, p.danger, p.info].map((c) => minimum(c, grounds))),
-    accentRatio: Math.min(minimum(accentInk, [...grounds, tinted(accentInk)]), contrast(onAccent, accent)),
-    focusRatio: minimum(focus, grounds) };
+    accentRatio: Math.min(minimum(accentInk, [...grounds, ...tinted(accentInk)]), contrast(onAccent, accent)),
+    focusRatio: minimum(focus, focusGrounds) };
 }
 
 function record(raw: unknown): Record<string, unknown> {
@@ -611,6 +617,8 @@ export function renderAppearancePanel(): HTMLElement {
     el('h3', { id: 'appearance-title' }, '外观'),
     el('p', { class: 'view-hint' }, '仅调整本机界面，不修改项目、固定版本或素材像素。离开此区时，未保存的预览会还原。'),
     notice,
+    el('div', { class: 'kb-actions appearance-actions' }, button('保存外观', save, true), button('取消预览', () => cancel()),
+      button('恢复默认外观', () => update(preset(), '默认外观（珍珠白橙）正在预览；保存后生效，自定义主题不删除。'))),
     el('fieldset', { class: 'appearance-group' }, el('legend', {}, '主题与副本'),
       el('div', { class: 'appearance-fields' }, label('载入内置预设', presetChoice), label('自定义主题', names), label('另存名称', name)),
       el('div', { class: 'kb-actions' }, button('复制 / 另存主题', copy), button('移除所选主题', remove))),
@@ -623,8 +631,6 @@ export function renderAppearancePanel(): HTMLElement {
     el('fieldset', { class: 'appearance-group' }, el('legend', {}, '阅读与层次'),
       el('div', { class: 'appearance-fields' }, label('字号', present.font), label('密度', present.density),
         label('圆角', present.radius), label('阴影', present.shadow), label('动效', present.motion))),
-    el('div', { class: 'kb-actions appearance-actions' }, button('保存外观', save, true), button('取消预览', () => cancel()),
-      button('恢复默认外观', () => update(preset(), '默认外观（珍珠白橙）正在预览；保存后生效，自定义主题不删除。'))),
     el('details', { class: 'appearance-portability' }, el('summary', {}, '导入／导出外观配置'),
       el('p', { class: 'view-hint' }, 'JSON v1 包含当前草稿、所有自定义主题及其背景副本。不访问网络。导入先预览，只有保存才会覆盖。'),
       el('div', { class: 'kb-actions' }, label('从本地 JSON 导入', importFile), button('导出 JSON', exportConfig))),

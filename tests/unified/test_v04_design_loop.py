@@ -461,6 +461,79 @@ def test_knowledge_candidate_readback_is_a_read_and_never_a_send(server):
     _assert_never_sent(after_export, where="after an assembled export")
     assert after_export["export_ready_count"] == 1, after_export
 
+    revoked_fields = {"reason": "fixture license withdrawal", "revoked_by": "fixture reviewer",
+                      "revoked_at": "2026-09-14T00:00:00Z"}
+    status, receipt = server.client.post(route + "/kb-synthetic-0001/revoke", revoked_fields)
+    assert status == 200 and receipt["export_blocked"] is True, receipt
+    status, post_revocation = server.client.get(route + "/kb-synthetic-0001/export")
+    assert (status, post_revocation.get("error")) == (409, "CANDIDATE_EXPORT_REFUSED")
+    _assert_never_sent(_read_back(server, design_project_id), where="after normal withdrawal")
+
+    # Simulate an incomplete restored local workspace: the valid receipt was
+    # recovered, but the latest candidate document is the pre-withdrawal one.
+    import sqlite3
+    from contextlib import closing
+    restored_id = _design_project(server, "synthetic incomplete candidate restore")
+    status, restored = server.client.post(_candidate_route(restored_id),
+                                           _candidate_body(candidate_id="kb-synthetic-0001"))
+    assert status == 201, restored
+    restored_route = _candidate_route(restored_id) + "/kb-synthetic-0001"
+    approve = {"decision": "APPROVE", "reviewer_id": "fixture reviewer", "reviewer_kind": "human",
+               "reviewed_at": "2026-09-13T00:00:00Z", "note": None, "reason": None}
+    status, approved_restore = server.client.post(restored_route + "/review", approve)
+    assert status == 200, approved_restore
+    with closing(sqlite3.connect(server.design_service.database)) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        saved = conn.execute("SELECT document_json, recorded_at FROM knowledge_revocation "
+                             "WHERE project_id=? AND candidate_id=?",
+                             (design_project_id, "kb-synthetic-0001")).fetchone()
+        conn.execute("INSERT INTO knowledge_revocation (project_id, candidate_id, document_json, recorded_at) "
+                     "VALUES (?,?,?,?)", (restored_id, "kb-synthetic-0001", *saved))
+        conn.commit()
+    readback = _read_back(server, restored_id)
+    assert any(row["kind"] == "REVOCATION_RECEIPT_UNAPPLIED" for row in readback["conflicts"])
+    assert readback["export_ready_count"] == 0 and readback["candidates"][0]["export_ready"] is False
+    assert readback["revocation_receipts"][0]["export_blocked"] is True
+    status, refused = server.client.get(restored_route + "/export")
+    assert (status, refused.get("error")) == (409, "CANDIDATE_EXPORT_REFUSED")
+    assert "export" not in refused
+    status, refused = server.client.post(restored_route + "/review", approve)
+    assert (status, refused.get("error")) == (409, "KNOWLEDGE_CANDIDATE_REVOKED")
+    status, repeated = server.client.post(restored_route + "/revoke", revoked_fields)
+    assert status == 200 and repeated == receipt
+    after_restore = _read_back(server, restored_id)
+    assert after_restore["candidates"][0]["revision"] == 2  # no automatic history repair
+    _assert_never_sent(after_restore, where="after incomplete restore")
+
+    # An otherwise well-shaped local restored row must bind the approved
+    # payload bytes, not just carry a correctly formatted digest string.
+    drifted_id = _design_project(server, "synthetic restored candidate content integrity")
+    with closing(sqlite3.connect(server.design_service.database)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        snapshot = dict(conn.execute(
+            "SELECT * FROM knowledge_candidate WHERE project_id=? AND candidate_id=? AND revision=2",
+            (design_project_id, "kb-synthetic-0001")).fetchone())
+        document = json.loads(snapshot["document_json"])
+        document["payload"]["statement"] = "different synthetic restored statement"
+        conn.execute("INSERT INTO knowledge_candidate (project_id,candidate_id,revision,candidate_type,"
+                     " review_state,revocation_state,document_json,recorded_at) VALUES (?,?,?,?,?,?,?,?)",
+                     (drifted_id, snapshot["candidate_id"], snapshot["revision"], snapshot["candidate_type"],
+                      snapshot["review_state"], snapshot["revocation_state"], json.dumps(document),
+                      snapshot["recorded_at"]))
+        conn.commit()
+    readback = _read_back(server, drifted_id)
+    assert any(row["kind"] == "PAYLOAD_DIGEST_MISMATCH" for row in readback["conflicts"])
+    assert readback["export_ready_count"] == 0 and readback["candidates"][0]["export_ready"] is False
+    status, refused = server.client.get(_candidate_route(drifted_id) + "/kb-synthetic-0001/export")
+    assert (status, refused.get("error")) == (409, "CANDIDATE_EXPORT_REFUSED") and "export" not in refused
+    replay = {**approve, "reviewer_id": "夹具审阅人"}
+    status, refused = server.client.post(_candidate_route(drifted_id) + "/kb-synthetic-0001/review", replay)
+    assert (status, refused.get("error")) == (409, "KNOWLEDGE_CANDIDATE_INTEGRITY_MISMATCH")
+    _assert_never_sent(readback, where="after candidate payload drift")
+
+
+
 
 def test_knowledge_candidate_creation_refusals_leave_no_row_and_no_approval(server):
     """05#L14 的反证：合同拒绝就是拒绝——不写半行、不给 APPROVED、也不冒充已发送。
@@ -1742,6 +1815,68 @@ def test_design_prompt_result_review_requires_a_named_human(server):
     assert listed["results"][0]["review_state"] == "ACCEPTED", listed["results"][0]
     assert listed["results"][0]["review"]["reviewer"] == FIXTURE_REVIEWER, listed["results"][0]
 
+    # Prepopulate a separate synthetic restored record with inconsistent
+    # content. This fixture must not alter the source record or immutable triggers.
+    import sqlite3
+    from contextlib import closing
+    from design_lab.prompt_results import PromptResults
+    restored_project = _design_project(server, "synthetic restore integrity fixture")
+    with closing(sqlite3.connect(server.design_service.database)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        stored = dict(conn.execute(
+            "SELECT * FROM prompt_result WHERE project_id=? AND result_id=?",
+            (project_id, result_id)).fetchone())
+        persisted_review = dict(conn.execute(
+            "SELECT * FROM prompt_result_review WHERE project_id=? AND result_id=?",
+            (project_id, result_id)).fetchone())
+
+        def insert_fixture(table, values):
+            columns = ", ".join(values)
+            params = ", ".join("?" for _ in values)
+            conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({params})", tuple(values.values()))
+
+        altered = json.loads(stored["document_json"])
+        altered["project_id"] = restored_project
+        altered["document"]["project_id"] = restored_project
+        altered["document"]["prompt_text"] = "different synthetic restored prompt content"
+        insert_fixture("prompt_result", {**stored, "project_id": restored_project,
+                                         "document_json": json.dumps(altered)})
+        history = json.loads(persisted_review["document_json"])
+        history["project_id"] = restored_project
+        insert_fixture("prompt_result_review", {**persisted_review, "project_id": restored_project,
+                                                "document_json": json.dumps(history)})
+        conn.commit()
+
+    unreadable = _envelope(server, restored_project)
+    assert unreadable["accepted_count"] == 0 and unreadable["state"] == "NOT_CURRENT", unreadable
+    assert unreadable["result_count"] == unreadable["unreadable_count"] == 1
+    assert unreadable["results"] == [] and unreadable["newest"] is None
+    assert len(unreadable["reviews"]) == 1 and unreadable["reviews"][0]["content_sha256"] == stored_digest
+    counts = PromptResults(server.design_service).pending_counts(restored_project)
+    assert counts["accepted"] == 0 and counts["not_current"] == 1
+    status, refused = _review(server, restored_project, result_id, note="corrupt fixture must not be signed")
+    assert (status, refused.get("error")) == (409, "PROMPT_RESULT_INTEGRITY_MISMATCH"), refused
+    assert len(_envelope(server, restored_project)["reviews"]) == 1
+
+    # A plan must not bypass the same verified prompt read by consuming only
+    # the summary index. Historical signatures are not a reference grant.
+    request = {"objective": "synthetic prompt reuse", "output_type": "IMAGE",
+               "neutral_creative": "controlled local fixture", "brand_constraints": [],
+               "role_constraints": [], "lens": None, "sound": None,
+               "references": [{"kind": "PROMPT_RESULT", "id": result_id}],
+               "external_steps": [], "known_gaps": [], "limits": [], "created_by": "fixture"}
+    status, refused = server.client.post(f"/api/projects/{restored_project}/assistance-plans", request)
+    assert (status, refused.get("error")) == (409, "ASSISTANCE_PLAN_REFERENCE_INTEGRITY_MISMATCH"), refused
+    status, empty_plan = server.client.get(f"/api/projects/{restored_project}/assistance-plans")
+    assert status == 200 and empty_plan["plans"] == []
+    status, made = server.client.post(f"/api/projects/{project_id}/assistance-plans", request)
+    assert status == 201, made
+    pinned = made["plan"]["references"][0]
+    assert pinned == {"kind": "PROMPT_RESULT", "id": result_id, "revision": 1, "sha256": stored_digest}
+
+    assert _envelope(server, project_id)["accepted_count"] == 1
+
     status, second = _review(server, project_id, result_id, decision="DECLINED",
                              note="改主意：先不落")
     assert status == 201, second
@@ -2523,3 +2658,190 @@ def test_local_raster_pinned_read_preserves_old_bytes_and_rejects_disagreement(s
     assert server.client.get(_content_url(project, aid) + pinned) == (
         409, {"error": "ARTIFACT_HASH_MISMATCH"})
     assert server.client.get(_content_url(project, aid))[1]["asset"] == second
+
+
+@pytest.mark.parametrize("mode,broken_revision", [
+    ("body", 1), ("invalid_json", 1), ("projection", 1),
+    ("digest", 2), ("shape_with_matching_digest", 2),
+])
+def test_fixed_prompt_integrity_preserves_history_and_refuses_reuse(server, mode, broken_revision):
+    """Real service and isolated SQLite corruption; never rewrite a historical signature."""
+    import sqlite3
+    from design_lab.assistance_plan import AssistancePlans, AssistancePlanError
+    from design_lab.prompt_results import PromptResults, _digest
+    pid = _design_project(server, "固定提示词完整性夹具")
+    brief = _brief(server, pid, "双版回读", ["测试词"], "locked-prompt-brief")
+    produced = []
+    for target in PROMPT_TARGETS[:2]:
+        code, result = _compose(server, pid, brief["brief_id"], target=target)
+        assert code == 201, result
+        produced.append(result)
+    assert len(produced) == 2
+    compromised = produced[broken_revision - 1]
+    healthy = produced[2 - broken_revision]
+    rid = compromised["document"]["composition_id"]
+    digest = compromised["document_sha256"]
+    code, response = _review(server, pid, rid)
+    assert code == 201, response
+    old = _envelope(server, pid)
+    assert old["accepted_count"] == 1 and len(old["reviews"]) == 1
+    assert old["results"][broken_revision-1]["document"] == compromised["document"]
+    plans = AssistancePlans(server.design_service)
+    request = {"objective": "固定提示词引用夹具", "output_type": "IMAGE",
+               "created_by": "fixture", "references": [{"kind": "PROMPT_RESULT", "id": rid}]}
+    plan = plans.create(pid, request)["plan"]
+    db = server.design_service.paths.database_path(server.design_service.database)
+    with closing(sqlite3.connect(db)) as conn:
+        raw = conn.execute("SELECT document_json FROM prompt_result WHERE project_id=? AND result_id=?",
+                           (pid, rid)).fetchone()[0]
+        record = json.loads(raw)
+        conn.execute("DROP TRIGGER prompt_result_no_update")  # isolated corruption fixture only
+        if mode == "body":
+            record["document"]["prompt_text"] = "损坏后的正文"
+        if mode == "projection":
+            conn.execute("UPDATE prompt_result SET brief_version=99 WHERE project_id=? AND result_id=?",
+                         (pid, rid))
+        if mode == "digest":
+            conn.execute("UPDATE prompt_result SET content_sha256=? WHERE project_id=? AND result_id=?",
+                         ("sha256:" + "0"*64, pid, rid))
+        if mode == "shape_with_matching_digest":
+            record["document"]["prompt_text"] = 42
+            record["content_sha256"] = _digest(record["document"])
+            conn.execute("UPDATE prompt_result SET content_sha256=? WHERE project_id=? AND result_id=?",
+                         (record["content_sha256"], pid, rid))
+        conn.execute("UPDATE prompt_result SET document_json=? WHERE project_id=? AND result_id=?",
+                     ("{broken" if mode == "invalid_json" else json.dumps(record, ensure_ascii=False, sort_keys=True),
+                      pid, rid))
+        conn.commit()
+    bad = _envelope(server, pid)
+    assert (bad["result_count"], bad["unreadable_count"], bad["accepted_count"]) == (2, 1, 0)
+    assert [r["result_id"] for r in bad["results"]] == [healthy["document"]["composition_id"]]
+    assert bad["reviews"] == old["reviews"]
+    if broken_revision == 2:
+        assert bad["newest"] is None and bad["state"] == "NOT_CURRENT"
+    else:
+        assert bad["newest"]["result_id"] == healthy["document"]["composition_id"]
+    code, refusal = _review(server, pid, rid)
+    assert code == 409, refusal
+    assert refusal["error"] == "PROMPT_RESULT_INTEGRITY_MISMATCH"
+    code, refusal = _compose(server, pid, brief["brief_id"], target=PROMPT_TARGETS[broken_revision-1])
+    assert code == 409, refusal
+    assert refusal["error"] == "PROMPT_RESULT_INTEGRITY_MISMATCH"
+    with pytest.raises(AssistancePlanError) as error:
+        plans.create(pid, request)
+    assert error.value.code == "ASSISTANCE_PLAN_REFERENCE_INTEGRITY_MISMATCH"
+    detail = plans.detail(pid, plan["plan_id"])
+    status = detail["reference_status"][0]
+    assert status["state"] == "MISSING"
+    assert status["recorded_revision"] == broken_revision and status["recorded_sha256"] == digest
+    assert status["current_revision"] is None and status["current_sha256"] is None
+    assert detail["basis"] == plan["references"]
+    assert PromptResults(server.design_service).pending_counts(pid) == {
+        "total": 2, "unreviewed": 1, "accepted": 0, "declined": 0, "not_current": 1}
+    end = _envelope(server, pid)
+    assert end["reviews"] == old["reviews"] and end["result_count"] == 2
+
+
+
+def test_fixed_raster_must_still_exist_before_professional_pass_and_after_reopen(server):
+    ctx = _handed_off_attempt(server, "review-byte-freshness")
+    source = _synthetic_png(6, 4, (17, 80, 121))
+    asset = _import_asset(server, ctx["design_project_id"], source, "review-byte-v1")["asset"]
+    ref = {k: asset[k] for k in ("id", "version_id", "sha256")}
+    code, imported = server.client.post(f"/api/v1/attempts/{ctx['attempt_id']}/results", {
+        "result": _design_result_document(ctx, "review-original-v1", returnedAsset=ref), "data_origin": "test"})
+    assert code == 201, imported
+    result = imported["result"]
+    rid = result["result_id"]
+    exact = "/api/v1/results/" + rid
+    completion = "/api/v1/tasks/" + result["task_id"] + "/completion"
+    assert server.client.post(exact + "/verifications", {"axis": "technical"})[1]["outcome"] == "PASS"
+    before = server.client.get(exact)[1]
+    approval = _fixture_approval(server, rid, result["content_sha256"])
+    request = {"axis": "professional", "professional_verdict": "PASS", "approval_ref": approval}
+    file = Path(_artifact_row(server.design_service, asset["id"], asset["version_id"])[2])
+
+    # Once technical proof exists, an unreadable original must not be signed by
+    # relying on the old PASS. The same approval can be used after exact byte recovery.
+    file.write_bytes(b"corrupted first registered version")
+    code, blocked = server.client.post(exact + "/verifications", request)
+    assert (code, blocked.get("error")) == (422, "RETURNED_ASSET_UNREADABLE")
+    assert server.client.get(exact)[1] == before
+    assert server.client.get(completion)[1]["supported"] is False
+
+    file.write_bytes(source)
+    code, accepted = server.client.post(exact + "/verifications", request)
+    assert code == 201 and accepted["task_lifecycle_after"] == "COMPLETED", accepted
+    completed_result = server.client.get(exact)[1]
+    assert server.client.get(completion)[1]["supported"] is True
+
+    # Losing the already signed bytes does not erase the historical decision or
+    # silently pick a replacement. A new service still distinguishes the two facts.
+    file.write_bytes(b"corrupted after recorded professional decision")
+    with _reopen_service_readback(server) as reopened:
+        status, current = reopened.client.get(completion)
+        assert status == 200 and current["historical_fact"] and not current["supported"], current
+        assert current["lifecycle"] == "COMPLETED"
+        assert any("RETURNED_ASSET_UNREADABLE" in item for item in current["problems"])
+        assert reopened.client.get(exact)[1] == completed_result
+        status, check = reopened.client.post(exact + "/verifications", {"axis": "technical"})
+        assert status == 201 and check["outcome"] == "FAIL"
+        assert check["task_lifecycle_after"] == "COMPLETED"
+    file.write_bytes(source)
+    status, check = server.client.post(exact + "/verifications", {"axis": "technical"})
+    assert status == 201 and check["outcome"] == "PASS"
+    assert server.client.get(completion)[1]["supported"] is True
+
+
+
+def test_design_retry_requires_latest_current_return_and_terminal_rounds_do_not_restart(server):
+    ctx = _handed_off_attempt(server, "bound-retry")
+    attempt_url = "/api/v1/attempts/" + ctx["attempt_id"]
+    attempt = server.client.get(attempt_url)[1]
+    task_url = "/api/v1/tasks/" + attempt["task_id"]
+    result_doc = _design_result_document(ctx, "bound-retry-v1")
+    status, imported = server.client.post(attempt_url + "/results", {"result": result_doc, "data_origin": "test"})
+    assert status == 201, imported
+    rid = imported["result"]["result_id"]
+    reviews = "/api/v1/results/" + rid + "/verifications"
+    status, tech = server.client.post(reviews, {"axis": "technical"})
+    assert status == 201, tech
+    from copy import deepcopy
+    before = deepcopy(server.client.get(task_url)[1])
+    for proof in ("", "f"*32, tech["verification_id"]):
+        status, body = server.client.post(task_url + "/attempts", {
+            "idempotency_key": "invalid-"+(proof or "empty"), "base_fingerprint": proof})
+        assert (status, body.get("error")) == (409, "DESIGN_RETRY_BASIS_REQUIRED")
+    assert server.client.get(task_url)[1] == before
+
+    def return_it(note):
+        status, answer = server.client.post(reviews, {"axis":"professional", "professional_verdict":"REQUEST_CHANGES", "statement":note})
+        assert status == 201, answer
+        return answer["verification_id"]
+    stale, live = return_it("first revision note"), return_it("superseding note")
+    assert server.client.post(task_url + "/attempts", {"idempotency_key":"stale", "base_fingerprint":stale}) == (
+        409, {"error":"DESIGN_RETRY_BASIS_REQUIRED"})
+    status, retry = server.client.post(task_url + "/attempts", {"idempotency_key":live, "base_fingerprint":live})
+    assert status == 201 and retry["base_fingerprint"] == live
+    assert server.client.post(task_url + "/attempts", {"idempotency_key":live, "base_fingerprint":live}) == (200, retry)
+    for proof in (stale, live):
+        assert server.client.post(task_url + "/attempts", {"idempotency_key":"reuse-"+proof, "base_fingerprint":proof}) == (
+            409, {"error":"DESIGN_RETRY_BASIS_REQUIRED"})
+
+    target = "/api/v1/attempts/" + retry["attempt_id"]
+    task = server.unified.get_task(attempt["task_id"])
+    server.unified.set_task_lifecycle(task["task_id"], "CANCELLED")
+    frozen = server.client.get(task_url)[1]
+    assert server.client.post(target+"/pack", {}) == (409, {"error":"TASK_NOT_OPEN"})
+    assert server.client.get(task_url)[1] == frozen
+    status, repeat = server.client.post(reviews, {"axis":"technical"})
+    assert status == 201 and repeat["task_lifecycle_after"] == "CANCELLED"
+    assert server.client.get(task_url)[1]["lifecycle"] == "CANCELLED"
+
+    late = _handed_off_attempt(server, "late-terminal")
+    waiting = "/api/v1/attempts/" + late["attempt_id"]
+    waiting_attempt = server.client.get(waiting)[1]
+    server.unified.set_task_lifecycle(waiting_attempt["task_id"], "ARCHIVED")
+    assert server.client.post(waiting + "/results", {"result": _design_result_document(late,"late"), "data_origin":"test"}) == (
+        409, {"error":"TASK_NOT_OPEN"})
+    assert server.client.get(waiting)[1]["results"] == []

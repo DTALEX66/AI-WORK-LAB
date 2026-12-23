@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import time
+from threading import RLock
 from pathlib import Path
 from typing import Any
 
@@ -221,30 +222,37 @@ def clear_software_discovery_cache() -> None:
 # ---------------------------------------------------------------------------
 _ARTIFACT_HANDLES_TTL_SECONDS = 60.0
 _artifact_handles_cache: dict[str, Any] = {}
+_artifact_handles_lock = RLock()
 
 
-def _build_artifact_handles_projection(*, force: bool = False) -> tuple[list[dict[str, Any]] | None,
+def _build_artifact_handles_projection(*, root: Path | None = None, force: bool = False) -> tuple[list[dict[str, Any]] | None,
                                                                        dict[str, Any] | None,
                                                                        str | None]:
-    """(handles, summary, absentReason) from this machine's declared evidence surfaces, TTL-cached."""
+    """(handles, summary, absentReason) for the requested workspace's declared surfaces."""
+    evidence_root = Path(root if root is not None else _ROOT).resolve()
     now = time.time()
-    if not force and _artifact_handles_cache and (
-            now - _artifact_handles_cache.get("at", 0.0)) < _ARTIFACT_HANDLES_TTL_SECONDS:
-        return (_artifact_handles_cache["handles"], _artifact_handles_cache["summary"],
-                _artifact_handles_cache["reason"])
-    handles: list[dict[str, Any]] | None = None
-    summary: dict[str, Any] | None = None
-    reason: str | None = None
-    try:
-        from ..orchestration.artifact_handle_projection import load_artifact_handles
-        handles, summary, reason = load_artifact_handles(_ROOT, generated_at=_snapshot_timestamp(now))
-    except Exception as error:  # noqa: BLE001 - a listing fault is a reported gap, never a crashed read
-        handles = summary = None
-        reason = f"projection-unavailable:{type(error).__name__}"
-    _artifact_handles_cache.clear()
-    _artifact_handles_cache.update({"at": now, "handles": handles, "summary": summary, "reason": reason})
-    return handles, summary, reason
-
+    # A single bounded cache, but its identity is the workspace, not the module.
+    # Keep lookup and replacement under the same lock so an A/B read cannot
+    # return another root's handles or an incomplete cache record.
+    with _artifact_handles_lock:
+        if not force and _artifact_handles_cache and (
+                _artifact_handles_cache.get("root") == evidence_root
+                and now - _artifact_handles_cache.get("at", 0.0) < _ARTIFACT_HANDLES_TTL_SECONDS):
+            return (_artifact_handles_cache["handles"], _artifact_handles_cache["summary"],
+                    _artifact_handles_cache["reason"])
+        handles: list[dict[str, Any]] | None = None
+        summary: dict[str, Any] | None = None
+        reason: str | None = None
+        try:
+            from ..orchestration.artifact_handle_projection import load_artifact_handles
+            handles, summary, reason = load_artifact_handles(evidence_root, generated_at=_snapshot_timestamp(now))
+        except Exception as error:  # noqa: BLE001 - a listing fault is a reported gap, never a crashed read
+            handles = summary = None
+            reason = f"projection-unavailable:{type(error).__name__}"
+        _artifact_handles_cache.clear()
+        _artifact_handles_cache.update({"root": evidence_root, "at": now, "handles": handles,
+                                        "summary": summary, "reason": reason})
+        return handles, summary, reason
 
 def _snapshot_timestamp(now: float) -> str:
     from datetime import datetime, timezone
@@ -253,7 +261,8 @@ def _snapshot_timestamp(now: float) -> str:
 
 def clear_artifact_handles_cache() -> None:
     """Public reset for tests / callers that need a fresh enumeration."""
-    _artifact_handles_cache.clear()
+    with _artifact_handles_lock:
+        _artifact_handles_cache.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -319,11 +328,12 @@ def artifact_handles_status() -> dict[str, Any]:
     without this accessor an absent key would be unexplainable to an operator: no surface on this machine
     and an enumeration that threw look identical from the outside.
     """
-    return {"enumerated": bool(_artifact_handles_cache.get("handles") is not None),
-            "absentReason": _artifact_handles_cache.get("reason"),
-            "projectedCount": len(_artifact_handles_cache.get("handles") or []),
-            "cachedAt": _artifact_handles_cache.get("at"),
-            "ttlSeconds": _ARTIFACT_HANDLES_TTL_SECONDS}
+    with _artifact_handles_lock:
+        return {"enumerated": bool(_artifact_handles_cache.get("handles") is not None),
+                "absentReason": _artifact_handles_cache.get("reason"),
+                "projectedCount": len(_artifact_handles_cache.get("handles") or []),
+                "cachedAt": _artifact_handles_cache.get("at"),
+                "ttlSeconds": _ARTIFACT_HANDLES_TTL_SECONDS}
 
 
 # ---------------------------------------------------------------------------
@@ -754,6 +764,7 @@ def build_v3_snapshot(
     generated_at: str | None = None,
     workspace_evidence: dict[str, Any] | None = None,
     register_root: Path | None = None,
+    artifact_root: Path | None = None,
 ) -> dict[str, Any]:
     """组装 v3 snapshot（transport 由 live-gate verdict 决定，绝不伪造 LIVE）。"""
     coverage = _collector_coverage(store)
@@ -769,7 +780,7 @@ def build_v3_snapshot(
     git_states = _git_states(store)
     software_rows = _build_software_projection()
     artifact_handle_rows, artifact_handles_summary, _artifact_handles_reason = (
-        _build_artifact_handles_projection())
+        _build_artifact_handles_projection(root=artifact_root))
     operation_progress_rows, isolated_trial_rows = _task_ledger_read_models(
         store, transport_state=transport_state)
     issues_rows, issues_summary, _issues_reason = _build_issues_projection(store, software_rows)

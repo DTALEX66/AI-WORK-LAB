@@ -98,6 +98,27 @@ def inspect_upload(value: object) -> tuple[dict, bytes]:
             "height": height, "codec": "h264", "inspection": "CONTAINER_PROBED"}, body
 
 
+def verify_fixed_result(result: dict, attempt: dict, read_body) -> tuple[dict, bytes]:
+    """Verify fixed return identity and stored bytes; no encoding or media re-probe."""
+    from . import binding as binding_rules
+
+    ref = result["raw"].get("returnedVideo")
+    if ref is None:
+        raise VideoReturnError(404, "VIDEO_RETURN_NOT_REGISTERED")
+    binding = result.get("binding") or {}
+    if (not isinstance(ref, dict) or ref.get("role") != VIDEO_ROLE
+            or ref.get("media_type") != VIDEO_MIME
+            or result["task_id"] != attempt["task_id"] or result["attempt_id"] != attempt["attempt_id"]
+            or binding.get("binding_sha256") != attempt.get("binding_sha256")
+            or binding_rules.canonical_digest(result["raw"]) != result["content_sha256"]):
+        raise VideoReturnError(422, "VIDEO_RETURN_BINDING_INVALID")
+    body = read_body(result["result_id"])
+    if (not isinstance(body, bytes) or len(body) != ref.get("byte_size")
+            or digest(body) != ref.get("sha256")):
+        raise VideoReturnError(422, "VIDEO_RETURN_UNREADABLE")
+    return ref, body
+
+
 def time_range(value: object, ref: dict) -> dict:
     if not isinstance(value, dict) or set(value) != {"start_ms", "end_ms", "sha256"}:
         raise VideoReturnError(422, "VIDEO_REVIEW_RANGE_INVALID")

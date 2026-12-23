@@ -58,7 +58,10 @@ export function normaliseShape(live: Record<string, unknown>, template: unknown,
     if (Array.isArray(want)) {
       if (!Array.isArray(live[key])) { live[key] = []; missing.push(field); }
     } else if (want !== null && typeof want === 'object') {
-      if (live[key] === null || typeof live[key] !== 'object') { live[key] = {}; missing.push(field); }
+      // Arrays are objects in JavaScript, but never record/map-shaped readbacks.
+      if (live[key] === null || typeof live[key] !== 'object' || Array.isArray(live[key])) {
+        live[key] = {}; missing.push(field);
+      }
       missing.push(...normaliseShape(live[key] as Record<string, unknown>, want, field));
     }
     // null and primitive fallbacks are skipped: null is a legal live value for

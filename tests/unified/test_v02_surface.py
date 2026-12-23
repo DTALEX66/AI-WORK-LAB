@@ -1253,11 +1253,9 @@ def test_no_write_entry_reaches_managed_config_native_auth_or_global_environment
         名字 `.env` / `credentials.json` / `auth_store.json` → `NEEDS_HUMAN` `GATE_NEEDS_HUMAN`
         （risk CRITICAL ≥ 策略阈值 HIGH）；`docs/` 下的副本 → `REFUSED` `TARGET_SENSITIVE`；
         仓库外与缺输入 → `TARGET_OUT_OF_PROJECT` / `DIFF_INPUT_INCOMPLETE`。
-    (3) HTTP 面到不了写：`POST /api/work/control/operations` 带一份完全合合同的文档仍是
-        `400 INVALID_PROJECT_FIELDS` 且答复体里没有 `reason_code`——`control_execute` 的
-        `handler.body(fields={})` 在 `plane.execute` 之前就把带键的请求体拒了
-        （`backend/core/work_surfaces.py::control_execute` 里的 `handler.body`），所以这条被 surface-map 称作
-        `control_write_entry` 的入口在本统一进程里不是可用的配置写入口；Observer 只读面
+    (3) HTTP 只允许公开合同结构预览；合合同的 config.apply 仍具名拒绝且无回执。
+        各公开合同的真实 HTTP 读回、窄文件清单与错误边界由 test_control_configuration_preview
+        专项覆盖。Observer 只读面
         POST/PUT/PATCH/DELETE 一律 `405 OBSERVER_IS_READ_ONLY` 并把拒绝记进工作区台账；
         整张路由表（`backend.v1.V1_ROUTES`，含 WORK 面）里非 GET 的方法没有任何一条的
         pattern 提到 config。原生授权记录 `control-trusted-grants.json` 与全局环境台账
@@ -1355,8 +1353,9 @@ def test_no_write_entry_reaches_managed_config_native_auth_or_global_environment
                                       _cfg_control_request("config.apply",
                                                            {"target_file": "config/"
                                                                             "adapter-registry.json"}))
-    assert status == 400 and body.get("error") == "INVALID_PROJECT_FIELDS", (status, body)
-    assert "reason_code" not in body, body
+    assert (status, body.get("status"), body.get("reason_code")) == (
+        409, "NOT_IMPLEMENTED", "CONTROL_HTTP_OPERATION_NOT_IMPLEMENTED"), (status, body)
+    assert body["receipt"] is None and body["readback"] is None, body
     for method in ("POST", "PUT", "PATCH", "DELETE"):
         status, refused = server.client.request(method, "/api/work/observer/snapshot")
         assert status == 405, (method, status, refused)
@@ -1678,35 +1677,99 @@ def test_the_machine_path_recognizer_covers_both_platform_shapes_and_its_own_exc
     assert _cfg_machine_path(None) is False
     assert _cfg_machine_path(12) is False
 
-    # 现读的一腿：这台机器答出来的每一个以 / 开头的**值**，要么是端点，要么本平台称之为绝对路径。
-    # 只取值不取键：识别器遍历的是 dict 的 values()，而 surface-map 把兼容映射当字典端出来，键里
-    # 就有 `/healthz` 这种旧路径名——把键算进来会让这条腿指控一个识别器根本不看的东西（第一次就
-    # 这么错了，读数见本轮记录）。
-    def values_only(node, out):
-        if isinstance(node, str):
-            out.append(node)
-        elif isinstance(node, dict):
-            for value in node.values():
-                values_only(value, out)
-        elif isinstance(node, (list, tuple)):
-            for item in node:
-                values_only(item, out)
-
+    # 现读的一腿：端点是端点、本机路径是本机路径。不能因为 Windows 盘符
+    # 不以 / 开头，就把合法本机诊断字段在 POSIX 上报成泄漏。反过来也不能
+    # 只按路径值豁免：相同的路径若出现在别的字段，仍然是泄漏。
     faces = ("/api/v1/capabilities", "/api/v1/connections", "/api/v1/tools",
              "/api/work/control/descriptor", "/api/work/surface-map",
              "/api/work/observer/snapshot")
-    slash_values = set()
-    for path in faces:
-        status, body = server.client.get(path)
-        assert status == 200, (path, body)
-        collected = []
-        values_only(body, collected)
-        slash_values.update(value for value in collected if value.startswith("/"))
-    assert slash_values, "这六个面里一个以 / 开头的值都没有：下面这条腿是空转"
-    endpoints = sorted(value for value in slash_values if value.startswith(_CFG_ENDPOINT_PREFIX))
-    others = sorted(slash_values - set(endpoints))
-    assert others == [], (
-        "以 / 开头却不在端点前缀里的值，识别器会把它们当本机路径：现读为 %s" % others)
-    # 排除支不是摆设：本机上确实有端点串走进来了（实测十条，都在 surface-map 的说明里）
-    assert len(endpoints) >= 1, endpoints
+    local_subjects = {str(server.workspace), str(server.unified.path),
+                      str(server.work.store.path)}
+    local_register = str(server.workspace / "taskpacks/current/OPEN-TASK-REGISTER.md")
+    registry_sources = set(_cfg_registry_machine_paths())
+
+    def inspect(face, node, path=(), root=None):
+        if root is None:
+            root = node
+        if isinstance(node, str):
+            if not _cfg_machine_path(node):
+                return []
+            allowed = False
+            if face == "/api/v1/capabilities" and len(path) == 4 and path[0] == "capabilities" \
+                    and isinstance(path[1], int) and path[2:] == ("probe", "subject"):
+                probe = root["capabilities"][path[1]]["probe"]
+                allowed = node in local_subjects and probe.get("scope") == "local_read" \
+                    and probe.get("command") == "backend.core.probes.run_read_probes (read-only)"
+            elif face == "/api/v1/tools" and len(path) == 4 and path[0] == "tools" \
+                    and isinstance(path[1], int) and path[2:] == ("evidence", "subject"):
+                probe = root["tools"][path[1]]["evidence"]
+                allowed = node in local_subjects and probe.get("scope") == "local_read" \
+                    and probe.get("command") == "backend.core.probes.run_read_probes (read-only)"
+            elif face == "/api/work/control/descriptor" and path == ("project_root",):
+                allowed = node == str(server.api.repo_root)
+            elif face == "/api/work/observer/snapshot" and len(path) == 4 \
+                    and path[0] == "taskRecords" and isinstance(path[1], int) \
+                    and path[2:] == ("register", "evidenceRef"):
+                allowed = node == local_register
+            elif face == "/api/work/observer/snapshot" and len(path) == 3 \
+                    and path[0] == "adapterCapabilities" and isinstance(path[1], int) \
+                    and path[2] == "versionSource":
+                card = root["adapterCapabilities"][path[1]]
+                allowed = node in registry_sources and card.get("detectionEvidenceState") == "UNVERIFIED" \
+                    and card.get("nativeStatus") == "NOT_IMPLEMENTED"
+            return [] if allowed else [(face, path, node)]
+        if isinstance(node, dict):
+            return [hit for key, value in node.items()
+                    for hit in inspect(face, value, path + (key,), root)]
+        if isinstance(node, (list, tuple)):
+            return [hit for index, value in enumerate(node)
+                    for hit in inspect(face, value, path + (index,), root)]
+        return []
+
+    bodies = {}
+    for face in faces:
+        status, body = server.client.get(face)
+        assert status == 200, (face, body)
+        bodies[face] = body
+        assert inspect(face, body) == [], inspect(face, body)
+    assert any(value.startswith(_CFG_ENDPOINT_PREFIX)
+               for value in _cfg_strings(bodies["/api/work/surface-map"], []))
     assert _cfg_machine_path("/api/work/surface-map") is False
+    # 两平台实际形状及原合法值移到非法字段均必须红；合法字段也不得接受任意路径。
+    for value in ("/home/dev/private.json", r"C:\Users\someone\private.json",
+                  str(server.workspace)):
+        assert inspect("/api/v1/connections", {"unexpected": value})
+        assert inspect("/api/v1/capabilities", {"capabilities": [{"qualification": value}]})
+    for value in ("/home/dev/private.json", r"C:\Users\someone\private.json"):
+        assert inspect("/api/work/control/descriptor", {"project_root": value})
+        assert inspect("/api/v1/capabilities", {"capabilities": [
+            {"probe": {"scope": "local_read", "command":
+             "backend.core.probes.run_read_probes (read-only)", "subject": value}}]})
+
+
+def test_config_diff_outside_root_is_never_a_candidate_for_human_authorization(server, tmp_path):
+    import json
+
+    from domains.work.control.control_service import ControlPlane
+
+    install_root = tmp_path / "authority-final" / "isolated"
+    install_root.mkdir(parents=True)
+    inside = install_root / "schema.json"
+    inside.write_text('{"properties": {}}', encoding="utf-8")
+    receipts = install_root / "synthetic-receipts.jsonl"
+    plane = ControlPlane(server.work.store, project_root=install_root, receipts_path=receipts)
+
+    def preview(target):
+        return plane.execute(_cfg_control_request(
+            "config.diff", {"target_file": target, "field": "properties"}))
+
+    for declared in ("../outside/thing.json", str(tmp_path / "authority-final" / "other.json")):
+        refused = preview(declared)
+        assert (refused["status"], refused["reason_code"]) == ("REFUSED", "TARGET_OUT_OF_PROJECT"), refused
+        assert refused["receipt"] is None and refused["readback"] is None
+        assert str(tmp_path) not in json.dumps(refused)
+    elevated = preview(".env")
+    assert (elevated["status"], elevated["reason_code"]) == ("NEEDS_HUMAN", "GATE_NEEDS_HUMAN")
+    allowed = preview("schema.json")
+    assert allowed["status"] == "PLANNED" and allowed["readback"]["written"] is False
+    assert not receipts.exists()

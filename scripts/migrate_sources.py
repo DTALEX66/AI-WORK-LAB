@@ -770,7 +770,13 @@ LOCAL_ADDITIONS = {
         "5c58c1fdce159e728ff528b7ad799ec991d732dff36812c3f449a98826ddb134", 2975,
         "离线设计评分政策入口，保留单项下限及硬阻断。"),
     "apps/workbench/handoffs.ts": (
-        "c570f1f88eefaa7de23faa3bf7dddd8115b6c0aee48d480fd0d1c23b38d7af1d", 47233,
+        "d5f765e93263de2a1a7746945cc79b3b327399bf013099e4b7ed4b5a471211d1", 157762,
+        "2026-12-23 项目列表使用真实对象、待评审和活动记录，固定统一项目身份后才链接任务/画布；历史地址重复拒绝，真实合成两窗与注入负例分开；前版 017e43e10fa928d41dac45668e8c805d786445c88804547259e24059fe6dc993 保留，不迁移旧验收。"
+        "2026-12-23 媒体任务和固定版本主语更明确，历史依据与现时分离，两个真实桌面视口实际100%原帧首屏和共享时轴同屏；Agent账本与执行状态、真实数量、清除焦点；前版 a0121e3521f7a519cb2fde385be955b3f561303f36a88747ad1a88aef9239284 保留，不替代旧验收。"
+        "2026-12-23 媒体任务收起导航并保持DOM，真实浏览器命中修复，双版公共时间轴在视频前且两桌面尺寸首屏可用，治理字段压缩；前版 4f99a81fdf4441ce6ea74eeb46798c789c647660704246133f533e99934f13f8 保留，不迁移历史验收。"
+        "2026-12-23 固定版本历史审片时码复用 Media Chrome MIT 分段几何，真实双版/冷启/固定视频验证；上一登记 73155d28e9cdd75a7a38cf3525c36bdf49a60b2894103cdaedd40847603bc6c2 保留，不改变历史验收。"
+        "2026-12-23 正式V3视觉增量，上一候选 e611375a492c87a86e3b272984ab30b96f517f33429d0ad1abd662948c905e19 保留，独立构建及浏览器证据单列；不变更历史验收。"
+        "2026-12-23 当前固定成果历史与现时证据真实双窗、0浏览器写、故障/恢复/历史版本；原登记 8b969cae3fbca4c5e64a6e25e03f705f68050a2e421fc572f5b9516fd9464428 保留，不挪旧验收。 2026-12-23 新开工真实浏览器：首启真实提示词与工具入口、需求固定项目、已有旧方案不自动选、主区布局和焦点，2窗对照及显式两写读回；当前候选独立验证，旧登记 9df641001663a8d536818fd2665722f31506adf75b5c266e39781d71e003307a 保留，不迁移旧验收。 2026-12-23 最新正式工作台人工交接与固定成果画布及治理检视，原本仓登记 c570f1f88eefaa7de23faa3bf7dddd8115b6c0aee48d480fd0d1c23b38d7af1d (47233B)，真两入口×2窗×空/有任务8组。"
         "融合工作台的人工任务包、版本原件及评阅入口。"),
     "domains/design/design_lab/runtime/sqlite_open.py": (
         "1f761daa72a0cdf1e917c76ca7c09fb60b60918ccdbb60cfbc021a4e22570c41", 4661,
@@ -804,230 +810,252 @@ PATCHED_TARGETS = frozenset(rel for rel, _old, _new, _reason in PATCHES)
 #: these files; the attestation only distinguishes *declared* rework from *unexplained*
 #: rework, which is the thing the plan used to lump together.
 DECLARED_REWORK = {
-    "domains/design/design_lab/assurance/production_preflight.py": (
-        "abac567ef491b90852d0fabad527d5d61aa889fa83ba2c2d3f24817dc04ff779", 25451, 68,
-        "按明确指定交付包版本验证受限归档的实际字节，不回退到最新版本；预检重测不等于历史回执或真人验收。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+61/-7，第三格为增删合计。"),
-    "domains/design/design_lab/native_assets.py": (
-        "d73d2aaab2d4f2eb2138a3e4d8097a0b2a32fe4c95db92590114226139c3f3a3", 6085, 10,
-        "增加显式交付包历史读回、确定性排序与截断标记；默认继续列当前版，读回仍只属元数据。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+5/-5，第三格为增删合计。"),
-    "apps/workbench/route-address.ts": (
-        "cb8b478a862feae0157e62d40c9e042418a1632ba59412f59db544dbcee525a0", 7262, 14,
-        "新增素材固定深链接，校验项目、资产、版本和摘要形状；无效链接不改用别的素材。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+14/-0，第三格为增删合计。"),
-    "domains/design/design_lab/assistance_plan.py": (
-        "4d91109e3f435ccd699593e07ed593fc06ca4ad22bd21ab77c94edcc4b08eaae", 58746, 46,
-        "复用已确认提示词时在同一事务核对固定引用，保留既有引用请求。"),
-    "domains/design/design_lab/plan_export.py": (
-        "affec697a5109628e67e0d6aa436f970d62293850e7c77396d6a35ab6b866512", 24761, 4,
-        "导出固定修订的比较条件，保持既有无条件合同。"),
-    "domains/design/design_lab/analysis/capability_library.py": (
-        "8dea57d961262b66ae485574cb72d1704b48e3ae09b51687812f16d80e55536f", 14182, 1,
-        "就绪度与 Adobe 桥接改读项目内唯一资源。"),
-    "domains/design/design_lab/readiness/model_radar.py": (
-        "3e0d18916ddc835afe11ab063d9c28dde8e68366eecfcc04420fe1059f4de3d2", 12225, 1,
-        "就绪度与 Adobe 桥接改读项目内唯一资源。"),
-    "packages/contracts/schemas-design/capability-library.schema.json": (
-        "7ff752dd4b981b57d29c9a90806b1124c71a479e360e107edbd94a9d5f8e11a6", 9865, 1,
-        "就绪度与 Adobe 桥接改读项目内唯一资源。"),
-    "domains/design/design_lab/analysis/model_manifest.py": (
-        "5e8235f1380f841b7483d99b23c3618ce80fef963f5946b4b319e7e81b2ea5ca", 13184, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/assurance/qa_plane.py": (
-        "314508a7f5483ef377330909c29a27e2ed8664d1c4770d0ed314da5d074c36e5", 30852, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/assurance/quality_record.py": (
-        "a282d5e910edae3eeebad10a00837b9b5972a545e378159dbe3322d014ac6fba", 15935, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/creative/creative_job.py": (
-        "b1a865d199845577e1fb29aa161f291b43677e279af0644aa40579e109e090a8", 8044, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/creative/generative/model_assets.py": (
-        "c7f0b79a16b6bdd0e618ccd3134ae7fdf6d3362cc5d7ccfbbfe28ce2f309971d", 14634, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/creative/generative/remote_provider.py": (
-        "b6ca2b94a788c2a611b6fd8014de4d834bb807f68fc0762cdd0444d7fb30cb38", 10342, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/creative/media/__init__.py": (
-        "7aeb0f80acb7cc53de9638c24b521a565692442492429a1e159788c72155f77b", 6788, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/creative/media/audio_provider.py": (
-        "31a8a4435ec38cc7c848a4c22713cd0c48003a9e93fdcfd48d90e64d9c6aa631", 34671, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/creative/media/three_d.py": (
-        "c4d0f431f08a1341269247831da05ce9c357f111260d6bd61960db78dc9edd89", 46401, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/design_layer.py": (
-        "480aed7de7ecffedf9afee2fcd3ddf14153add199f8bfd2d8ce24449a2ffebfd", 71586, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/governance/evidence_readback.py": (
-        "c302d0ce913a8908eefe95f08eb3c32f435dc614414c2868a6c76d6a0729a091", 8112, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/governance/r5_contract.py": (
-        "a22e04167a85c0b861761ce5fe23691a0c514fd9d995a9c676ac65541395e92d", 7099, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/interop/delivery_receipt.py": (
-        "6c50c4266c6813b957a248223b0b46c5fbd5393800acbddfedeee4c61d08eadb", 33968, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/interop/dtcg.py": (
-        "df80f96b926f482b60e571077350545957cc9513d25f0c11178370d930854e44", 44980, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/interop/penpot.py": (
-        "2aea1e35d7fb4b753500690081a2b663ea82a83d9139f39ef82be0a3a3e2be1a", 31111, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/interop/provenance.py": (
-        "3672c5f88aa7726ecf9b9a4b3665fc5572c3a040aaa989082a22deea89da97fc", 25776, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/interop/timeline.py": (
-        "06795108c3bca69ec07af22aea47a9b6aefb05b99db58a6c6486aaf44df65b8f", 41298, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/resources/repo/design-lab/config/product-manifest.json": (
-        "4fc9a5fc473bff11e742429044939458dee92d4f17cf5658b89632ea697aa259", 12077, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/resources/repo/design-lab/config/state-vocabularies.json": (
-        "752c5a50eac9d88ba5da157e97144013508b806b4d6f9373380dc42af60f48fa", 5229, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/runtime/profile_resolver.py": (
-        "79c215ba43bbd387483100094319784a9f3ea4e1bc3980eb2406ddaf419504e4", 13066, 1,
-        "设计合同读取或引用统一到项目公开契约目录。"),
-    "domains/design/design_lab/automation_connectors.py": ("a3fcfc8e3c6ce3d90d2495006cfee266eb53bd607f83a57ed47d031a668b041f", 8343, 7,
-        "Load project-local connector evidence instead of a historical archive manifest."),
-    "packages/capabilities/reconstruction/runtime_roots.py": (
-        "fe1a3c37007d6402945f4113407be3714d135ba9b0fed20b7d50c857b19f6ad8", 2376, 9,
-        "安装态重建可显式选择所属工作区，写入沿用项目路径守卫。"),
-    "packages/capabilities/reconstruction/providers/registry.py": (
-        "5c99751ff8cc090082ebf927d2df0069cb1851ddb536b72cf20da533cf325d83", 39531, 12,
-        "重建模型登记从当前项目资源读回，读取元数据时无需初始化工作区。"),
-    "apps/workbench/index.html": (
-        "c273f62da2488ee7fecb04733222d6957206ecd87205469150e67c6afbdc8fa8", 12231, 8,
-        "统一工作台入口与设计专项页面使用 AIWORKLAB 产品身份。"),
-    "apps/workbench/ui-primitives.ts": (
-        "71a73c00728fea50f6c47c2bb80505253186ef03360d22a0e5734c15ecc19749", 8470, 3,
-        "disconnectedNotice 从完整句收成状态词「未读回」，原因归外壳顶部那条离线提示；"
-        "emptyWording 的说明行相应改成「连接服务后这里才有内容。」。"),
-    "apps/workbench/tests/appshell.mjs": (
-        "dd6d5e8e81575cb2760a90e93e0ed8abd4caf5f4cd911efd051e213c2555ff82", 259965, 30,
-        "04#L11：四条断言钉住 executions 的表项与分发（+4 行）。"
-        "2026-12-05 另改未连接态计数字面量：disconnectedNotice 收成状态词后，"
-        "原判据数不到，改为数未连接态专属的三种说法之一（比原判据更严）。 本轮覆盖工具与连接目录及原归属入口。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+18/-12；第三格为增删合计，不替代原来源行差。"),
-    "domains/design/design_lab/governance/reporting.py": (
-        "945a4176a1295dda0d6573d4b7c743af21a61b02dfa21696c6fde3a912f3e448", 42605, 4,
-        "设计运行证据只在其受测提交上有效。"),
-    "domains/work/workflow_core/canonical_store.py": (
-        "243dced0f1364ff05a9a1da737f883e504e1774cf71bc90d84264e16d8d9f3e6", 91537, 25,
-        "接通 Observer 用量与延迟的统一采集和读回。"),
-    "domains/design/design_lab/creative/generative/workflow_provider.py": (
-        "626a184ce42a3298e5c8cdf2d7e845705d0dbddc8536479503da76cdfa28144d", 13723, 15,
-        "Provider 声明在发布前检查逻辑端点及已注册能力。"),
-    "apps/workbench/style.css": (
-        "605dd0a66c152efff1027d06370bf4ac0864d6a143a202723d0b2a1d5e482083", 134524, 97,
-        "V2 工作台布局、操作层级及保留入口样式。 本轮补工具与连接目录布局与视觉。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+97/-0；第三格为增删合计，不替代原来源行差。"),
-    "domains/design/design_lab/image_assets.py": (
-        "6b14141293449db8b8ca68f147931c8d807834f37894cb8eaf3a87b45a43e19c", 9465, 6,
-        "任务交接可按项目、资产及固定版本号复用原件的字节校验，原有内容入口默认读取当前版。 本轮固定素材版本并核对请求摘要。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+4/-2；第三格为增删合计，不替代原来源行差。"),
-    "domains/design/design_lab/runtime/audit_trail.py": (
-        "e45a738740caa33c7e7a5af5e6ca043aea8612aa1ef34257ee13ac3d6c56a944", 4633, 7,
-        "审计日志读面使用共享 SQLite 路径判据，不把不可达的已有数据库当成缺席；来源原件保留在历史区，反例见 tests/unified/test_v38_project_store_paths.py。"),
-    "domains/design/design_lab/creative/store.py": (
-        "742a51fa04eead8a1b7637b6b3ae15037ac6d15d9f2bc173714784e1bce8215c", 11123, 5,
-        "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
-    "domains/design/design_lab/runtime/asset_store.py": (
-        "e085aa6b10125c3c2efb1edd452ae62dd17594e97790eb54baef7ce62f3cc5f8", 20308, 5,
-        "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
-    "domains/design/design_lab/runtime/job_store.py": (
-        "1b0fc407a643061dec3aebaec80bfe29c4c0177c1422fa82543f15e3d6b9ffc6", 17800, 5,
-        "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
-    "domains/design/design_lab/runtime/state_store.py": (
-        "22111c076278edc6619e178e284f5c1a8a2762cbdd8703f150a4cc4e65d2b28e", 889, 3,
-        "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
-    "domains/design/design_lab/service.py": (
-        "af54b2d2237df22b4c033759b8930bfac25a926e4c38a3407100d3baf2e33677", 5255, 14,
-        "SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。"),
-    "domains/design/design_lab/http_service.py": (
-        "c40f8c096f22b51e0783027d40c13f6a2c15107185cdfa3d45352e643c82e078", 87541, 20,
-        "按请求中明确的修订限定方案导出，拒绝静默替换。 本轮增加回件历史、限定素材/预检版本和严格的固定方案导出。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+12/-8；第三格为增删合计，不替代原来源行差。"),
-    # 本仓自己的 Vite 产物。来源字节是来源仓那一份 TS 源的构建输出（b465af83…），而本仓的同名
-    # TS 源已按声明返工过（contracts.ts 等在同表记为 COPIED_TARGET_DIFFERS），继续留着旧产物
-    # 就是让三道读它的 JS 闸门校验陈旧字节。现构建由 vite 6.4.3 离线跑两次、摘要逐字节相同。
-    "apps/workbench/build/main.js": (
-        "8bc3e0162e0c60f91266aa1c0e269a41f0079b23b3372c75782fece27e95582d", 734385, 1290,
-        "V2 正式工作台、提示词与回件状态按本批源码重建，非手工修改产物。 本轮工作台源码两份隔离重建、wheel RECORD 与隔离 HTTP 响应均匹配当前字节。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+1049/-241；第三格为增删合计，不替代原来源行差。"),
-    "packages/capabilities/reconstruction/contracts.py": (
-        "84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498", 15572, 10,
+    'domains/design/design_lab/assurance/rights_ledger.py': (
+        '3afeb3757691f0223ca26d6d59307027c25120ab0e1909802bfd16a40a32bc4f', 27208, 33,
+        '2026-12-23 真实隔离SQLite双连接串行化替代守卫与写入，保持旧历史分叉可读及既有提交语义；源登记 e7c1841ec491a55cd3fb868de1f5edfa7299465bae4772f483be0442e1946e23 保留。'),
+    'domains/design/design_lab/rights_review.py': (
+        '46aba27f35c7fca1682f856c774750de26f26a26b470a33ca6d8551630f26882', 12218, 37,
+        '2026-12-23 真实隔离HTTP按合同区分可选与必填；空值仍幂等，未知、缺必填及类型门禁保持。上一登记 9d9bb17557e87ff9ba411a62eb67ad7799c56a3c7d9dbcba409aa47fc489f6ba 保留。 2026-12-23 精确请求身份与事务幂等重放，隔离合成磁盘双连接验证；旧源 be2931d0f57ab00c15986c5d6f5364044d054e814a229d1180486bab97173375 保留。'),
+    'domains/design/design_lab/knowledge_library.py': (
+        'c170809ae82521a2867f7272dd44deec66fbf451f92d1d70c1578e76d39e1f84', 68212, 332,
+        '2026-12-23 轻量canonical身份与digest校验，FTS重建排除损坏，可信元数据找回；重复导入事务拒绝损坏历史，真实p95与89回归。 前一登记 db41ec56556ba8ac30887959d8eb439bd57200ed60ac3eebe91fda6ba83979e2 (64004B)，2e3f9cf源 616201d653d13b9ae3721a6cdff812ddfad5eb588abd26c4455bbfec00db35cf，实际相对HEAD +137/-56，不迁移旧验收。固定修订正文实际摘要、历史元数据同版绑定、schema拒绝损坏且不回退/不写库；原复制登记2e3f9cf 616201d653d13b9ae3721a6cdff812ddfad5eb588abd26c4455bbfec00db35cf，真实相对HEAD +27/-3，旧2/11现11/11。 知识修订和 FTS 派生索引在确定事务中更新；同版本抢写仅一方落盘，区分过期修订与短时存储繁忙。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +92/-64 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 deffad9cd10dd1e991e86bca58bc358d6eb26f670c98746d21d69d67aea7d801 (67235 bytes); f7b933fad5aa1eeb9d14a64adfad010a909fc8aa43be68ad79b64d6d5c996772 (63644 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。'),
+    'apps/workbench/vite.config.ts': (
+        'd2d0ae144418629bc4ba5c23f9bd94264378fba1d812e46e9304192f215dcaa1', 4870, 11,
+        '2026-12-23 固定版本历史审片时码复用 Media Chrome MIT 分段几何，真实双版/冷启/固定视频验证；上一登记 562a71b490cb9a5597ffd092db78031efb06b23411a4f9ba29117ffe7ea85ec1 保留，不改变历史验收。正式构建加入已复用 OpenDesign Apache-2.0 和 FreeFrame MIT 原许可及精确版本；原复制登记/2e3f9cf 481796c141db73dbad4452ccc09e82457a5be62643312b066cad054872f18c83。实际相对HEAD +7/-1，两次构建一致，不冒领旧产物证据。 历史迁移后 f4ffcaba942cb684dc661001e3fdb5e14fc59903 为正式 Vite 包增加 Panzoom 原许可证与版权横幅（该历史提交 +9/-0），本次配置字节与 2e3f9cf 完全相同；此前未补该历史变化的登记。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +0/-0 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 d2d0ae144418629bc4ba5c23f9bd94264378fba1d812e46e9304192f215dcaa1 (4870 bytes); 481796c141db73dbad4452ccc09e82457a5be62643312b066cad054872f18c83 (3880 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。'),
+    'domains/design/design_lab/assurance/production_preflight.py': (
+        'abac567ef491b90852d0fabad527d5d61aa889fa83ba2c2d3f24817dc04ff779', 25451, 68,
+        '按明确指定交付包版本验证受限归档的实际字节，不回退到最新版本；预检重测不等于历史回执或真人验收。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+61/-7，第三格为增删合计。'),
+    'domains/design/design_lab/native_assets.py': (
+        'd73d2aaab2d4f2eb2138a3e4d8097a0b2a32fe4c95db92590114226139c3f3a3', 6085, 10,
+        '增加显式交付包历史读回、确定性排序与截断标记；默认继续列当前版，读回仍只属元数据。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+5/-5，第三格为增删合计。'),
+    'apps/workbench/route-address.ts': (
+        'cb8b478a862feae0157e62d40c9e042418a1632ba59412f59db544dbcee525a0', 7262, 14,
+        '新增素材固定深链接，校验项目、资产、版本和摘要形状；无效链接不改用别的素材。 前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d）与复制清单源、目标字节相同；git diff --ignore-cr-at-eol --numstat：+14/-0，第三格为增删合计。'),
+    'domains/design/design_lab/assistance_plan.py': (
+        'fdc1d132fd413feed4446390e9e5084a2567dd150e5078f97ae76c0df1b78bce', 61561, 149,
+        '2026-12-23 实际固定知识内容核对，旧计划引用状态不冒CURRENT，普通新引用拒绝坏内容、既有prompt专门校验保留。 前一登记 4d91109e3f435ccd699593e07ed593fc06ca4ad22bd21ab77c94edcc4b08eaae (58746B)，2e3f9cf源 4d91109e3f435ccd699593e07ed593fc06ca4ad22bd21ab77c94edcc4b08eaae，实际相对HEAD +28/-8，不迁移旧验收。复用已确认提示词时在同一事务核对固定引用，保留既有引用请求。 已固定知识引用从数据库原正文核对摘要，并按版本解析，不将新修订替代旧证据。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +97/-43 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 99f777da86a17773fbf3ef5b9702e0e2f2bfa7c1d7afef96e2e214518db5ebf4 (59578 bytes); b616e44f47c3950f9ac36954b3cf79fe2000adb581f2da0ef8cf4e52f1e8262f (61466 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。'),
+    'domains/design/design_lab/plan_export.py': (
+        '38baa0ecb7595524fac4fa37e9333bfdc3f9625abe38463f04ccb3da8b714803', 25242, 6,
+        '计划导出来源固定知识版本，确认快照正文与摘要一致后再读回。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +6/-0 行，第三格为增删合计，不替代来源行差。'),
+    'domains/design/design_lab/analysis/capability_library.py': (
+        '8dea57d961262b66ae485574cb72d1704b48e3ae09b51687812f16d80e55536f', 14182, 1,
+        '就绪度与 Adobe 桥接改读项目内唯一资源。'),
+    'domains/design/design_lab/readiness/model_radar.py': (
+        '3e0d18916ddc835afe11ab063d9c28dde8e68366eecfcc04420fe1059f4de3d2', 12225, 1,
+        '就绪度与 Adobe 桥接改读项目内唯一资源。'),
+    'packages/contracts/schemas-design/capability-library.schema.json': (
+        '7ff752dd4b981b57d29c9a90806b1124c71a479e360e107edbd94a9d5f8e11a6', 9865, 1,
+        '就绪度与 Adobe 桥接改读项目内唯一资源。'),
+    'domains/design/design_lab/analysis/model_manifest.py': (
+        '5e8235f1380f841b7483d99b23c3618ce80fef963f5946b4b319e7e81b2ea5ca', 13184, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/assurance/qa_plane.py': (
+        '314508a7f5483ef377330909c29a27e2ed8664d1c4770d0ed314da5d074c36e5', 30852, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/assurance/quality_record.py': (
+        'a282d5e910edae3eeebad10a00837b9b5972a545e378159dbe3322d014ac6fba', 15935, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/creative/creative_job.py': (
+        'b1a865d199845577e1fb29aa161f291b43677e279af0644aa40579e109e090a8', 8044, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/creative/generative/model_assets.py': (
+        'c7f0b79a16b6bdd0e618ccd3134ae7fdf6d3362cc5d7ccfbbfe28ce2f309971d', 14634, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/creative/generative/remote_provider.py': (
+        'b6ca2b94a788c2a611b6fd8014de4d834bb807f68fc0762cdd0444d7fb30cb38', 10342, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/creative/media/__init__.py': (
+        '7aeb0f80acb7cc53de9638c24b521a565692442492429a1e159788c72155f77b', 6788, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/creative/media/audio_provider.py': (
+        '31a8a4435ec38cc7c848a4c22713cd0c48003a9e93fdcfd48d90e64d9c6aa631', 34671, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/creative/media/three_d.py': (
+        'c4d0f431f08a1341269247831da05ce9c357f111260d6bd61960db78dc9edd89', 46401, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/design_layer.py': (
+        '480aed7de7ecffedf9afee2fcd3ddf14153add199f8bfd2d8ce24449a2ffebfd', 71586, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/governance/evidence_readback.py': (
+        'c302d0ce913a8908eefe95f08eb3c32f435dc614414c2868a6c76d6a0729a091', 8112, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/governance/r5_contract.py': (
+        'a22e04167a85c0b861761ce5fe23691a0c514fd9d995a9c676ac65541395e92d', 7099, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/interop/delivery_receipt.py': (
+        '6c50c4266c6813b957a248223b0b46c5fbd5393800acbddfedeee4c61d08eadb', 33968, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/interop/dtcg.py': (
+        'df80f96b926f482b60e571077350545957cc9513d25f0c11178370d930854e44', 44980, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/interop/penpot.py': (
+        '2aea1e35d7fb4b753500690081a2b663ea82a83d9139f39ef82be0a3a3e2be1a', 31111, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/interop/provenance.py': (
+        '3672c5f88aa7726ecf9b9a4b3665fc5572c3a040aaa989082a22deea89da97fc', 25776, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/interop/timeline.py': (
+        '06795108c3bca69ec07af22aea47a9b6aefb05b99db58a6c6486aaf44df65b8f', 41298, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/resources/repo/design-lab/config/product-manifest.json': (
+        '4fc9a5fc473bff11e742429044939458dee92d4f17cf5658b89632ea697aa259', 12077, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/resources/repo/design-lab/config/state-vocabularies.json': (
+        '752c5a50eac9d88ba5da157e97144013508b806b4d6f9373380dc42af60f48fa', 5229, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/runtime/profile_resolver.py': (
+        '79c215ba43bbd387483100094319784a9f3ea4e1bc3980eb2406ddaf419504e4', 13066, 1,
+        '设计合同读取或引用统一到项目公开契约目录。'),
+    'domains/design/design_lab/automation_connectors.py': (
+        'a3fcfc8e3c6ce3d90d2495006cfee266eb53bd607f83a57ed47d031a668b041f', 8343, 7,
+        'Load project-local connector evidence instead of a historical archive manifest.'),
+    'packages/capabilities/reconstruction/runtime_roots.py': (
+        'fe1a3c37007d6402945f4113407be3714d135ba9b0fed20b7d50c857b19f6ad8', 2376, 9,
+        '安装态重建可显式选择所属工作区，写入沿用项目路径守卫。'),
+    'packages/capabilities/reconstruction/providers/registry.py': (
+        '5c99751ff8cc090082ebf927d2df0069cb1851ddb536b72cf20da533cf325d83', 39531, 12,
+        '重建模型登记从当前项目资源读回，读取元数据时无需初始化工作区。'),
+    'apps/workbench/index.html': (
+        '4b0c2e222293d0615f4c04a812683db4a9d35cb75b07f22d72580590453c7cb4', 12238, 4,
+        '2026-12-23 正式兼容工作台保持原调用、统一白橙品牌及导航、组件语义对比度和真实空项目入口；28页两桌面/空有数据112实际入口复验，前版 c273f62da2488ee7fecb04733222d6957206ecd87205469150e67c6afbdc8fa8 保留，不迁移旧验收。统一工作台入口与设计专项页面使用 AIWORKLAB 产品身份。'),
+    'apps/workbench/ui-primitives.ts': (
+        '214c3e91cbeb6b3fe731d09b50331ae5bbbdb8e38ee0df3e271078be0e514cc4', 8594, 5,
+        '2026-12-23 云端候选：原登记 71a73c00728fea50f6c47c2bb80505253186ef03360d22a0e5734c15ecc19749 (8470B)，基线 2e3f9cf 实测 71a73c00728fea50f6c47c2bb80505253186ef03360d22a0e5734c15ecc19749 (8470B)，本次相对基线 +4/-1；当前代码的固定回读、素材画布、导航及浏览器测试按独立证据核对，不迁移旧版验收。disconnectedNotice 从完整句收成状态词「未读回」，原因归外壳顶部那条离线提示；emptyWording 的说明行相应改成「连接服务后这里才有内容。」。'),
+    'apps/workbench/tests/appshell.mjs': (
+        'c7bd01139622e966e9ccc856936687bc812d892d4a8995b2788abc66efefdad8', 261042, 26,
+        '2026-12-23 云端候选：原登记 dd6d5e8e81575cb2760a90e93e0ed8abd4caf5f4cd911efd051e213c2555ff82 (259965B)，基线 2e3f9cf 实测 dd6d5e8e81575cb2760a90e93e0ed8abd4caf5f4cd911efd051e213c2555ff82 (259965B)，本次相对基线 +20/-6；当前代码的固定回读、素材画布、导航及浏览器测试按独立证据核对，不迁移旧版验收。04#L11：四条断言钉住 executions 的表项与分发（+4 行）。2026-12-05 另改未连接态计数字面量：disconnectedNotice 收成状态词后，原判据数不到，改为数未连接态专属的三种说法之一（比原判据更严）。 本轮覆盖工具与连接目录及原归属入口。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+18/-12；第三格为增删合计，不替代原来源行差。'),
+    'domains/design/design_lab/governance/reporting.py': (
+        '945a4176a1295dda0d6573d4b7c743af21a61b02dfa21696c6fde3a912f3e448', 42605, 4,
+        '设计运行证据只在其受测提交上有效。'),
+    'domains/work/workflow_core/canonical_store.py': (
+        'f000864cf05ac48fa5a7f85b02a6f8aed597065247cd06c3def8b7d8148c356b', 94999, 66,
+        '严格核对用量字段类型、已入库记录和聚合证据；不把治理估计、真费用或错误计量混为一谈。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +59/-7 行，第三格为增删合计，不替代来源行差。'),
+    'domains/design/design_lab/creative/generative/workflow_provider.py': (
+        '626a184ce42a3298e5c8cdf2d7e845705d0dbddc8536479503da76cdfa28144d', 13723, 15,
+        'Provider 声明在发布前检查逻辑端点及已注册能力。'),
+    'apps/workbench/style.css': (
+        'ca081d5d928a2632b9fe34fafff09c31c1286de52c5cf37b294af733a72f7216', 227685, 623,
+        '2026-12-23 项目列表使用真实对象、待评审和活动记录，固定统一项目身份后才链接任务/画布；历史地址重复拒绝，真实合成两窗与注入负例分开；前版 7aa02a40a913bcfaeea26ae60ebdddb2d1bacd62980e7883ff387aa3cde72a0c 保留，不迁移旧验收。2026-12-23 正式兼容工作台保持原调用、统一白橙品牌及导航、组件语义对比度和真实空项目入口；28页两桌面/空有数据112实际入口复验，前版 9687be6d85148c55975264da65c3d5ac102749e3a96bd4745b7a8356133e3398 保留，不迁移旧验收。2026-12-23 媒体任务和固定版本主语更明确，历史依据与现时分离，两个真实桌面视口实际100%原帧首屏和共享时轴同屏；Agent账本与执行状态、真实数量、清除焦点；前版 c2e27e1a72316ed17ac034f39d8bd69cdb0d8c8d8741d107e497d7cdd3010870 保留，不替代旧验收。2026-12-23 媒体任务收起导航并保持DOM，真实浏览器命中修复，双版公共时间轴在视频前且两桌面尺寸首屏可用，治理字段压缩；前版 4d3b2d27c36ea24f1a3e962090d23b18889ca5cfda70b1719e54b65348c66feb 保留，不迁移历史验收。2026-12-23 固定版本历史审片时码复用 Media Chrome MIT 分段几何，真实双版/冷启/固定视频验证；上一登记 b922d5f1437f98b54815cab125deb04e84b61322070da3c93e16a7e9a8b5b994 保留，不改变历史验收。2026-12-23 正式V3视觉增量，上一候选 8dfd3d3ab2518defe92a806fad76050b9c3952a22034223cbd90784e1148429f 保留，独立构建及浏览器证据单列；不变更历史验收。2026-12-23 当前固定成果历史与现时证据真实双窗、0浏览器写、故障/恢复/历史版本；原登记 3df0e4d95236005626d9b6101049a532712575df7f3956ed3ac9d99b82935edc 保留，不挪旧验收。 2026-12-23 实际工具目录字段、领域筛选、固定登记路由与旧项目隐藏预读延迟；12组两窗真实Core服务、失败注入与旧页补读均核，旧候选 6e8f91e11a3c9d16832ea25a3e6c547d53f4e3fad4586e1277dc347fb3de67b7 保留，不挪旧验收。 2026-12-23 新开工真实浏览器：首启真实提示词与工具入口、需求固定项目、已有旧方案不自动选、主区布局和焦点，2窗对照及显式两写读回；当前候选独立验证，旧登记 0dabbc5ed7bbbb9424fe195df1e20c388f366d61aee3c9de69df07d3edc32f1b 保留，不迁移旧验收。 2026-12-23 Agent治理紧凑工具栏和按需检视器，真实两入口×2窗×空/合成任务8组。 前一登记 f26ba74313c0564b5784cce030d9324780dfd63460c26a1a6ee1a2f3d9f18015 (181928B)，2e3f9cf源 35f04bed63fe9856e6a36bcdaecb21f84101b53c4cb81ebcca829da52ae8d3f6，实际相对HEAD +98/-6，不迁移旧验收。2026-12-23 云端候选：原登记 605dd0a66c152efff1027d06370bf4ac0864d6a143a202723d0b2a1d5e482083 (134524B)，基线 2e3f9cf 实测 35f04bed63fe9856e6a36bcdaecb21f84101b53c4cb81ebcca829da52ae8d3f6 (174738B)，本次相对基线 +92/-6；当前代码的固定回读、素材画布、导航及浏览器测试按独立证据核对，不迁移旧版验收。V2 工作台布局、操作层级及保留入口样式。 本轮补工具与连接目录布局与视觉。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+97/-0；第三格为增删合计，不替代原来源行差。 仅包装原件和交付档的局部排版，统一折行和空隙；不隐藏信息或修改普通任务入口。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +610/-0 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 f654f9bfe7beab85dbe1b524805e0e53b50626f3428fcdd99e9ae1e5ceb2caac (208204 bytes); c90e5b4d46583a54c3320dbe5ed19f744154e026731a37bb549ec148f6e92caa (214145 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。 2026-12-23 固定提示词内容优先与按需表单，实测双窗固定读回及冷启损坏拒签4/4，前驱 490b24b53dd1b4e7ca97d26632cb39ad7ff81c8311cf23a472d7d797976e11e7 保留；候选未提交。'),
+    'domains/design/design_lab/image_assets.py': (
+        'e9e5194f4d32d65b7d9d4e408cdbe7a29c544eeb87f161bdeba442a9c4cc9050', 11170, 39,
+        '2026-12-23 固定PNG/JPEG有界流式SHA，真实旧V2错绑、丢失与复原，专业签收test-only。原登记 6b14141293449db8b8ca68f147931c8d807834f37894cb8eaf3a87b45a43e19c 保留。 任务交接可按项目、资产及固定版本号复用原件的字节校验，原有内容入口默认读取当前版。 本轮固定素材版本并核对请求摘要。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+4/-2；第三格为增删合计，不替代原来源行差。'),
+    'domains/design/design_lab/runtime/audit_trail.py': (
+        'e45a738740caa33c7e7a5af5e6ca043aea8612aa1ef34257ee13ac3d6c56a944', 4633, 7,
+        '审计日志读面使用共享 SQLite 路径判据，不把不可达的已有数据库当成缺席；来源原件保留在历史区，反例见 tests/unified/test_v38_project_store_paths.py。'),
+    'domains/design/design_lab/creative/store.py': (
+        '742a51fa04eead8a1b7637b6b3ae15037ac6d15d9f2bc173714784e1bce8215c', 11123, 5,
+        'SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。'),
+    'domains/design/design_lab/runtime/asset_store.py': (
+        'e085aa6b10125c3c2efb1edd452ae62dd17594e97790eb54baef7ce62f3cc5f8', 20308, 5,
+        'SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。'),
+    'domains/design/design_lab/runtime/job_store.py': (
+        '1b0fc407a643061dec3aebaec80bfe29c4c0177c1422fa82543f15e3d6b9ffc6', 17800, 5,
+        'SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。'),
+    'domains/design/design_lab/runtime/state_store.py': (
+        '22111c076278edc6619e178e284f5c1a8a2762cbdd8703f150a4cc4e65d2b28e', 889, 3,
+        'SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。'),
+    'domains/design/design_lab/service.py': (
+        'af54b2d2237df22b4c033759b8930bfac25a926e4c38a3407100d3baf2e33677', 5255, 14,
+        'SQLite 长路径错误在存储层按系统访问和权限证据具名；真实 HTTP 与拒写反例见 tests/unified/test_v38_project_store_paths.py；来源原件在历史区按登记摘要保留。'),
+    'domains/design/design_lab/http_service.py': (
+        '00024212fb012cf20fa544f0315f35172fc2c6ac5240c9385703237c0d67790a', 88797, 30,
+        '2026-12-23 真实隔离HTTP按合同区分可选与必填；空值仍幂等，未知、缺必填及类型门禁保持。上一登记 c40f8c096f22b51e0783027d40c13f6a2c15107185cdfa3d45352e643c82e078 保留。 按请求中明确的修订限定方案导出，拒绝静默替换。 本轮增加回件历史、限定素材/预检版本和严格的固定方案导出。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+12/-8；第三格为增删合计，不替代原来源行差。 权威域注册表增加只读可选包装交付合同元数据，沿用已有端点和回执语义。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +22/-2 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 8fe3a16ca6f3a2c3a66031646e73c2348534a19cf7f943f2a551804cf74da726 (87673 bytes); a6783f67af94cf7a898ad9808bef6913ec2d8b2112d6d33d4dab4bb0dd9bbaa3 (88665 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。'),
+    'apps/workbench/build/main.js': (
+        '2401cd4ab0cd6ce12ce0d4f2b66b572eebba06ebbb49175f38a942551f3d66cc', 997818, 3893,
+        '2026-12-23 项目列表使用真实对象、待评审和活动记录，固定统一项目身份后才链接任务/画布；历史地址重复拒绝，真实合成两窗与注入负例分开；前版 cbd2a1e31c434c0977699c19c5f6f9123d87752b80fe6cdc03c67d23ff67f39c 保留，不迁移旧验收。2026-12-23 正式兼容工作台保持原调用、统一白橙品牌及导航、组件语义对比度和真实空项目入口；28页两桌面/空有数据112实际入口复验，前版 ff46e5d283b36eeba6f55237446a40c0e0c645df0d766a497d245f0aeb9f3a51 保留，不迁移旧验收。2026-12-23 媒体任务和固定版本主语更明确，历史依据与现时分离，两个真实桌面视口实际100%原帧首屏和共享时轴同屏；Agent账本与执行状态、真实数量、清除焦点；前版 b1d2447ccc0127e9ad887b07b796ceacb10b8f983fcc17bacb934d95655be683 保留，不替代旧验收。2026-12-23 媒体任务收起导航并保持DOM，真实浏览器命中修复，双版公共时间轴在视频前且两桌面尺寸首屏可用，治理字段压缩；前版 986d31dd70b803c5d2cfedb5ec1b10db49097c067485bf1796cc13cfc2f29c92 保留，不迁移历史验收。2026-12-23 固定版本历史审片时码复用 Media Chrome MIT 分段几何，真实双版/冷启/固定视频验证；上一登记 18b1da69e2aff71988005656c4b9ebbf91ac9683894d915a5cd8bb1a1667fb56 保留，不改变历史验收。2026-12-23 正式V3视觉增量，上一候选 5ee4d54e8baffee3ec862561214f7615201e593c5e6139e909ce2b431a8e4f6a 保留，独立构建及浏览器证据单列；不变更历史验收。2026-12-23 未知权利回执保留原意图，真实双窗隔离合成传输验证，未实际授权。上一登记 88b0a6b059d2ca750821d05539dbc51411f28fb068a181b3e9b784dfd525f9db 保留。 2026-12-23 权利决定项目切换代次及回执隔离；真实双窗A/B、失败和错身份，模拟POST全拦截、真实库零决定。原登记 b13becbdacc5f1c1467045d4c6cea6d2e10535888ddebb9796ce3ffb80e65f22 保留。 2026-12-23 人工评审项目切换代次控制，实际旧A/B反序会串表单，双窗实际读回纠正，零签署/写入；原登记 33b6efc4179216d95b21a6b68957203638903043b6dda46b4755d86fecdc3643 保留。 2026-12-23 当前固定成果历史与现时证据真实双窗、0浏览器写、故障/恢复/历史版本；原登记 d645f26678d32503f83ede47dc0415e90ce2f7fc92fcd24edfbe39ecb78bf90d 保留，不挪旧验收。 2026-12-23 实际工具目录字段、领域筛选、固定登记路由与旧项目隐藏预读延迟；12组两窗真实Core服务、失败注入与旧页补读均核，旧候选 fa65f64895dc108fe20ae3dab7f306d53691f19ca4297784d08c6222bd9e708f 保留，不挪旧验收。 2026-12-23 新开工真实浏览器：首启真实提示词与工具入口、需求固定项目、已有旧方案不自动选、主区布局和焦点，2窗对照及显式两写读回；当前候选独立验证，旧登记 b5e278a35f3418d2a3fa0768e7d827603e25a33195520a380ba60888267675d4 保留，不迁移旧验收。 2026-12-23 正式Vite与最新固定知识/Agent检视融合，非手编产物；真实两版本布局合成任务和损坏知识验证。 前一登记 725b889941fb1f2eb2f3b434a8868c319e219c6818f2fa0448a0f38a22c1a8f7 (917662B)，2e3f9cf源 58be04f71663d075ad8248cd7bf9bd635766516eb1eb8a7d1e3e02c2bc4fb6c4，实际相对HEAD +1095/-137，不迁移旧验收。2026-12-23 追加固定知识正文完整性拒绝及旧推荐明确恢复：前一候选 42df9f1bc59254051cf9582384575486cee6f5bc04706c15b5ff1080e1201f87 (917359B)，本次相对2e3f9cf +1084/-132；双窗口真实损坏V3拒绝、旧V1复制，保留来源未核验状态与旧验收。2026-12-23 云端候选：原登记 8bc3e0162e0c60f91266aa1c0e269a41f0079b23b3372c75782fece27e95582d (734385B)，基线 2e3f9cf 实测 58be04f71663d075ad8248cd7bf9bd635766516eb1eb8a7d1e3e02c2bc4fb6c4 (869757B)，本次相对基线 +1077/-128；当前代码的固定回读、素材画布、导航及浏览器测试按独立证据核对，不迁移旧版验收。V2 正式工作台、提示词与回件状态按本批源码重建，非手工修改产物。 本轮工作台源码两份隔离重建、wheel RECORD 与隔离 HTTP 响应均匹配当前字节。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+1049/-241；第三格为增删合计，不替代原来源行差。 Vite 6.4.6同候选构建：可选包装合同固定版本、四文件角色及原件摘要校验，下载动作分别绑定该版；不宣称专业验证。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +1317/-308 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 c37ef4452a3cfab9c41012ca6fd65e3cd22dea509c79b80076a8d5596360f439 (949249 bytes); 748db4ce0afc6e490f89ced6b6b33552b1ef11add84998a88c7bef37171b9342 (913249 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。 两次当前合流Vite正式构建匹配；之前中间候选 3d8dd85c50cb4ce9328a115ac876c5eb950fa110c0b5f3a0380a8b13cd9540fa 保留来源。 2026-12-23 固定提示词内容优先与按需表单，实测双窗固定读回及冷启损坏拒签4/4，前驱 3d8dd85c50cb4ce9328a115ac876c5eb950fa110c0b5f3a0380a8b13cd9540fa 保留；候选未提交。'),
+    'packages/capabilities/reconstruction/contracts.py': (
+        '84165e9ee180ae1f61fef8f30431bdfd0098e2f991de1d055230d8e205517498', 15572, 10,
         "路径政策的两处错位：project_root 传相对写法时 root 未 resolve，绝对候选永远不比它更内，于是任何合法 raster.path 都被判「reparse resolution escapes outside the project」；PurePosixPath 又把 '.' 与空段归一化吃掉，检查放过而消息声称禁止。现在根归一化一次、按传来的字面分段判。"),
-    "domains/work/workflow_core/repair_pack_projection.py": (
-        "c4b614eebb8e3bbfae3f63e3f1165ab601553f671a5a201f42e124cca23b35ad", 43539, 7,
-        "F01: 兄弟模块裸导入只在脚本目录恰好留在 sys.path 上时可解析，改为包内相对导入"),
-    "domains/work/control/sidecar.py": (
-        "db8038ebe98b40c165f6988d0c83325b8866df2bc9ca3d7ea5f7b2cbddb94f59", 43005, 85,
-        "F09: 统一 CanonicalStore；独立观察流载荷与发布修订一致。"),
-    "domains/work/control/sse_hub.py": (
-        "511d817125c4349d581466fec01c55f422ec6504945e323969aa77edc21d890e", 6568, 5,
-        "F09/SSE: 帧渲染供统一内核消费面复用，帧内声明非持续流"),
-    "domains/work/control/composition_root.py": (
-        "d01c75913ca99dd3c3674ac571428c1c46372d14b37de82f3e7215ec0df1b678", 45995, 290,
-        "F01/F09: 仓库根锚点纠正（parents[2] 落到 domains/）+ 真实导入与 NOT_PROBED 投影"),
-    "domains/work/control/solution_library.py": (
-        "fda80952451e7290ac202a78bfe972584fcc20e8220ef3a3e56b7350324d0f2e", 35782, 7,
-        "F01/F05: sys.path 注入指向自身目录（那里没有 canonical_store），改为跨包相对导入；"
-        "store_view 成为统一搜索的真实读面"),
-    "domains/work/control/snapshot_validator.py": (
-        "6386e226849c4071c12ee205165ac3cba4bde42305f4a114984208ae359d9f92", 42759, 7,
-        "F01: 词表所属模块迁入 domains/work/orchestration，裸名从不解析导致两个集合为空"),
-    "tests/legacy/work/test_repair_pack_projection.py": (
-        "3ee5e070cf821130b56191c0864d1b3493f3f169aa02543c6e9295c6113b97ba", 31728, 27,
-        "本轮 L17: 被试对象按仓库路径 exec 导致安装态不可测，改为包内导入"),
-    "tests/legacy/work/test_repair_verification.py": (
-        "6dd7aebe3ee9eaf56a8290aa1ba63875626aa804f849328166e1fcd7487b996b", 26564, 28,
-        "本轮 L17: 去掉对仓库根的隐式依赖，改按 __file__/资源搜索解析被试对象"),
-    "tests/legacy/design/test_knowledge_library.py": (
-        "109354c2742f49b1d1005cfde7ca342310b83f9a4479f5cd4ef32477f3d23aa5", 44162, 70,
-        "本轮 L12 + L17: 新增同修订并发写者竞争测试；去掉仓库根隐式依赖"),
-    "tests/legacy/design/test_assistance_plan.py": (
-        "bdacec9e8a446785fd97b62db3c749baf652608617fa0699f9a55d96a732ccb5", 53953, 85,
-        "增加固定提示词引用过期及授权边界回归，保留既有覆盖。"),
-    "domains/design/design_lab/model_catalog.py": (
-        "89a514bae99a3144e8d59d3f0d117d484962e51f0e46a0f8aa98ecf4b9eae5e2", 8490, 11,
-        "本轮 I-a: 目录把「没有登记权重」和「没有说明权重状态」塌成同一个计数，"
-        "投影补出 weights_state / hash_source / qualified_by 三个可区分字段"),
-    "packages/contracts/schemas-design/model-catalog-v1.schema.json": (
-        "6ea7b6467d51eeb186bd7f63735dd824ef96ebceb6096ed04f34ae9dad659ce9", 9136, 10,
-        "本轮 I-a: 与 design-lab/schemas 那份逐字节相同的公开合同副本，同步同一改动"),
-    "apps/workbench/contracts.ts": (
-        "4a3b80a0bc545ee853b1c8dc87a9379ec903f72b7e039f766bfc565913be341e", 24725, 1,
-        "本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数 本轮增加回件清单的 has_more 契约。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+1/-0；第三格为增删合计，不替代原来源行差。"),
-    "apps/workbench/shell.ts": (
-        "1a4dd612607b48115ab9c9ec613c41844277991711a050ff710f5ab2eda0004f", 803011, 346,
-        "V2 正式入口、提示词筛选和固定方案导出检查，保留历史导航。 本轮增加工具与连接目录和回件版本读回。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+280/-66；第三格为增删合计，不替代原来源行差。"),
-    "domains/design/design_lab/runtime/state_resources.py": (
-        "bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb", 7522, 21,
-        "源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。"),
-    "domains/design/design_lab/adapters/illustrator_com.py": (
-        "84012deb6a3335383fa05a388259b26baf3c5f3d1085679a0c10fc03b2486ca2", 13002, 9,
-        "宿主调用前从同一公开契约读取 Illustrator 作业 Schema。"),
-    "domains/design/design_lab/adapters/photoshop_com.py": (
-        "223401671eb0492cff6b3ad63c606c7e11a662cf067f8626aeb426085efff93d", 14049, 9,
-        "宿主调用前从同一公开契约读取 Photoshop 作业 Schema。"),
-    "packages/capabilities/reconstruction/evidence.py": (
-        "e9232f4f325a24960dcb18d21775ff8660996346a6d12f15c75be2c447ec7099", 122108, 16,
-        "重建证据读取公开合同，执行来源摘要纳入保留的合同路径。"),
-    "domains/design/design_lab/resources/repo/design-lab/config/contract-bindings.json": (
-        "28e83667c56b878ced9271538c86451d666bad0238893a4c5fe91ccfbe21b796", 119141, 5,
-        "重建及 Adobe 作业合同绑定现在指向保留的公开合同路径。"),
-    "domains/design/design_lab/domain_packs.py": (
-        "0f3f5c7f440014709a0cff4ad143b2be1d7c11ca4616c8a5afe3487e6857ee45", 12510, 2,
-        "领域包投影指向实际使用的公开契约。"),
-    "domains/design/design_lab/resources/repo/design-lab/scripts/verify_domain_pack_v2.py": (
-        "a064d8f9ab64c7ff8ccb9ad3544313f9fe0bf5e1616ac652b4ca7fe3f02d79bd", 4292, 15,
-        "领域包校验器从公开契约读取，不再读取包内镜像。"),
-    "packages/contracts/schemas/workflow/software-update-postflight.schema.json": (
-        "af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86", 3399, 2,
-        "本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 "
-        "%USERPROFILE% 写法；规则语义与来源仓一致，只是不再写出这台机器的账号名"),
-    "domains/work/control/plan_candidate.py": (
-        "a1e561cb8345b015d385dd505f9c92d77ab9f04a662c4036f6a713d9d417d0ba", 16617, 45,
-        "本轮 N17: 六个列表字段不再用 list() 猜形状（给字符串会得到逐字符列表，给 dict 会得到键集，"
-        "于是 unresolved 卡在字母上、changes 把键当成了变更范围），taskRevision 不再被 int() 截断或"
-        "从数字串造出来；不合形状的输入按字段名具名拒绝。来源原件字节已按 owner「其他内容归档进本仓」"
-        "补采进历史区并逐字节复验，见 docs/history/sources-20261101/MANIFEST.csv 同一行"),
+    'domains/work/workflow_core/repair_pack_projection.py': (
+        'c4b614eebb8e3bbfae3f63e3f1165ab601553f671a5a201f42e124cca23b35ad', 43539, 7,
+        'F01: 兄弟模块裸导入只在脚本目录恰好留在 sys.path 上时可解析，改为包内相对导入'),
+    'domains/work/control/sidecar.py': (
+        'db8038ebe98b40c165f6988d0c83325b8866df2bc9ca3d7ea5f7b2cbddb94f59', 43005, 85,
+        'F09: 统一 CanonicalStore；独立观察流载荷与发布修订一致。'),
+    'domains/work/control/sse_hub.py': (
+        '511d817125c4349d581466fec01c55f422ec6504945e323969aa77edc21d890e', 6568, 5,
+        'F09/SSE: 帧渲染供统一内核消费面复用，帧内声明非持续流'),
+    'domains/work/control/composition_root.py': (
+        '77c8145f59eac08af363844392d679eded8c0c1d22312c8976ff14801dc485d1', 46765, 63,
+        '2026-12-23 真HTTP双工作区证据列表、范围读取与缓存按workspace隔离。旧登记 d01c75913ca99dd3c3674ac571428c1c46372d14b37de82f3e7215ec0df1b678 (45995B)，2e3f9cf 实测 d01c75913ca99dd3c3674ac571428c1c46372d14b37de82f3e7215ec0df1b678，本次 +37/-26，保持standalone默认；旧红1新绿2，不继承运行证据。F01/F09: 仓库根锚点纠正（parents[2] 落到 domains/）+ 真实导入与 NOT_PROBED 投影'),
+    'domains/work/control/solution_library.py': (
+        'fda80952451e7290ac202a78bfe972584fcc20e8220ef3a3e56b7350324d0f2e', 35782, 7,
+        'F01/F05: sys.path 注入指向自身目录（那里没有 canonical_store），改为跨包相对导入；store_view 成为统一搜索的真实读面'),
+    'domains/work/control/snapshot_validator.py': (
+        '6386e226849c4071c12ee205165ac3cba4bde42305f4a114984208ae359d9f92', 42759, 7,
+        'F01: 词表所属模块迁入 domains/work/orchestration，裸名从不解析导致两个集合为空'),
+    'tests/legacy/work/test_repair_pack_projection.py': (
+        '3ee5e070cf821130b56191c0864d1b3493f3f169aa02543c6e9295c6113b97ba', 31728, 27,
+        '本轮 L17: 被试对象按仓库路径 exec 导致安装态不可测，改为包内导入'),
+    'tests/legacy/work/test_repair_verification.py': (
+        '6dd7aebe3ee9eaf56a8290aa1ba63875626aa804f849328166e1fcd7487b996b', 26564, 28,
+        '本轮 L17: 去掉对仓库根的隐式依赖，改按 __file__/资源搜索解析被试对象'),
+    'tests/legacy/design/test_knowledge_library.py': (
+        'd2b916b7f6376fc2b89fb16014996388d3c6eb81f4d400fdad8d2ebae54bd9bb', 50789, 200,
+        '补充真实 SQLite 事务、并发索引重建、短时锁拒绝与拒绝回执前不留部分写入的回归。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +161/-39 行，第三格为增删合计，不替代来源行差。'),
+    'tests/legacy/design/test_assistance_plan.py': (
+        '528ce4e3fc2ea97b0b9d0ebad8fd5094abd9f66d3a3d140b4594114a5e278eeb', 55008, 15,
+        '新建方案以来源和固定字节作完整拒绝，旧历史锚点不被后来撤权改写。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +15/-0 行，第三格为增删合计，不替代来源行差。'),
+    'domains/design/design_lab/model_catalog.py': (
+        '89a514bae99a3144e8d59d3f0d117d484962e51f0e46a0f8aa98ecf4b9eae5e2', 8490, 11,
+        '本轮 I-a: 目录把「没有登记权重」和「没有说明权重状态」塌成同一个计数，投影补出 weights_state / hash_source / qualified_by 三个可区分字段'),
+    'packages/contracts/schemas-design/model-catalog-v1.schema.json': (
+        '6ea7b6467d51eeb186bd7f63735dd824ef96ebceb6096ed04f34ae9dad659ce9', 9136, 10,
+        '本轮 I-a: 与 design-lab/schemas 那份逐字节相同的公开合同副本，同步同一改动'),
+    'apps/workbench/contracts.ts': (
+        '4a3b80a0bc545ee853b1c8dc87a9379ec903f72b7e039f766bfc565913be341e', 24725, 1,
+        '本轮 I-a: 前端契约类型跟上 weights_state 三态、两个可空来源字段与两个新计数 本轮增加回件清单的 has_more 契约。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+1/-0；第三格为增删合计，不替代原来源行差。'),
+    'apps/workbench/workbench.ts': (
+        '5742b0aae2e15f6723870df47e1b74dd5bd070675c6eb9bffa146d553796cfc8', 38627, 36,
+        '2026-12-23 未知权利回执保留原意图，真实双窗隔离合成传输验证，未实际授权。上一登记 17eedb906e46ce468d04fc91e2cb51c6da94d398b8cb105c9025ce2d6f14b96f 保留。 2026-12-23 仅固定工具查询连接后暂缓隐藏旧项目6种读取；保留真实令牌/项目列表校验，明确返回兼容旧工作台补读。原复制摘要9d33ede0474edb87c13b97df66517d23cf1fded227ba29171e7a3a245d415a5f；实际两窗验证，未改授权。'),
+    'apps/workbench/shell.ts': (
+        '188bd8ebe831e453ba78db81d5ced78c1ea36ce2ad980f351d3ef3a977828624', 844808, 958,
+        '2026-12-23 项目列表使用真实对象、待评审和活动记录，固定统一项目身份后才链接任务/画布；历史地址重复拒绝，真实合成两窗与注入负例分开；前版 0b39fb697a1efb67f081567dc8af407515b66d035405fc3198c0099e7e470850 保留，不迁移旧验收。2026-12-23 正式兼容工作台保持原调用、统一白橙品牌及导航、组件语义对比度和真实空项目入口；28页两桌面/空有数据112实际入口复验，前版 016a7ce5f8b150652ffc7a6e27627a5b2031f2926860d82ae686e7a58f7ef991 保留，不迁移旧验收。2026-12-23 正式V3视觉增量，上一候选 c8fe35ead7b74f6010c81945f950af609dc702700a7fa509b0c46ef05f82af21 保留，独立构建及浏览器证据单列；不变更历史验收。2026-12-23 未知权利回执保留原意图，真实双窗隔离合成传输验证，未实际授权。上一登记 66953a9c8915f377cabb320a28f4a354c6f98fb0655d4aabad4748da2df2be81 保留。 2026-12-23 权利决定项目切换代次及回执隔离；真实双窗A/B、失败和错身份，模拟POST全拦截、真实库零决定。原登记 774ccc4cda50d276e68077944086adfbfae0022577e2243c2ca454cd4937d9e2 保留。 2026-12-23 人工评审项目切换代次控制，实际旧A/B反序会串表单，双窗实际读回纠正，零签署/写入；原登记 35ba46c52412bc96744dc2c65b4919d7e8e700c5449a63be7e151a9fd3171c35 保留。 2026-12-23 实际工具目录字段、领域筛选、固定登记路由与旧项目隐藏预读延迟；12组两窗真实Core服务、失败注入与旧页补读均核，旧候选 3404d5f6ef6a11102f4f29618b8dac2d860b7f304cace5b5c836d34378a55a5e 保留，不挪旧验收。 2026-12-23 研究与提示词固定知识搜索/引用损坏不冒可用，保留旧推荐明确读取；真实双窗。 前一登记 35b2420d40a1716e6dba09c570e6deb99f78ca9bf3e0b3eb2fb358b4ffba3feb (821550B)，2e3f9cf源 49039b33ec3ca51e873ff09544271b61bbd0c1212dbafcaada2f704d0fd9a476，实际相对HEAD +183/-57，不迁移旧验收。2026-12-23 追加固定知识正文完整性拒绝及旧推荐明确恢复：前一候选 f1fe34e2e0d72e44776a0e1a75edfe93bdbb1bee40d8568a22fd1b7a389b148c (821045B)，本次相对2e3f9cf +179/-55；双窗口真实损坏V3拒绝、旧V1复制，保留来源未核验状态与旧验收。2026-12-23 云端候选：原登记 1a4dd612607b48115ab9c9ec613c41844277991711a050ff710f5ab2eda0004f (803011B)，基线 2e3f9cf 实测 49039b33ec3ca51e873ff09544271b61bbd0c1212dbafcaada2f704d0fd9a476 (815145B)，本次相对基线 +168/-51；当前代码的固定回读、素材画布、导航及浏览器测试按独立证据核对，不迁移旧版验收。V2 正式入口、提示词筛选和固定方案导出检查，保留历史导航。 本轮增加工具与连接目录和回件版本读回。 本轮相对已核验前驱 5771ac0884c833efa71f7bf9dd23a1a470293889（树 9220a29b088739dc628e27a647be9834eb4e539d），git diff --ignore-cr-at-eol --numstat：+280/-66；第三格为增删合计，不替代原来源行差。 统一桌面导航、搜索焦点、创作入口、治理资源分区及固定地址；保持专业软件外部执行。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +115/-66 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 1b5f9913cc04eb1213d3fa601cc4f62d990186a5f3b0a6ae1fc235f167e4d91f (834847 bytes); 72885ecdcd772093aad92bd016911e0441c8a24c01a6549fc090caf5f216c19a (818640 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。 2026-12-23 固定提示词内容优先与按需表单，实测双窗固定读回及冷启损坏拒签4/4，前驱 c8e411183bd32e46cc8c1b70334cf52142f2aadeeb46644a5835e7f61a1c411d 保留；候选未提交。'),
+    'domains/design/design_lab/runtime/state_resources.py': (
+        'bec78f1dfb65f7b157951e3bbbf7e829f1579b9f43ef81087d2a19200a146acb', 7522, 21,
+        '源码与安装从包资源读取状态 SQL，从公开契约目录读取设计合同。'),
+    'domains/design/design_lab/adapters/illustrator_com.py': (
+        '84012deb6a3335383fa05a388259b26baf3c5f3d1085679a0c10fc03b2486ca2', 13002, 9,
+        '宿主调用前从同一公开契约读取 Illustrator 作业 Schema。'),
+    'domains/design/design_lab/adapters/photoshop_com.py': (
+        '223401671eb0492cff6b3ad63c606c7e11a662cf067f8626aeb426085efff93d', 14049, 9,
+        '宿主调用前从同一公开契约读取 Photoshop 作业 Schema。'),
+    'packages/capabilities/reconstruction/evidence.py': (
+        'e9232f4f325a24960dcb18d21775ff8660996346a6d12f15c75be2c447ec7099', 122108, 16,
+        '重建证据读取公开合同，执行来源摘要纳入保留的合同路径。'),
+    'domains/design/design_lab/resources/repo/design-lab/config/contract-bindings.json': (
+        '28e83667c56b878ced9271538c86451d666bad0238893a4c5fe91ccfbe21b796', 119141, 5,
+        '重建及 Adobe 作业合同绑定现在指向保留的公开合同路径。'),
+    'domains/design/design_lab/domain_packs.py': (
+        '0f3f5c7f440014709a0cff4ad143b2be1d7c11ca4616c8a5afe3487e6857ee45', 12510, 2,
+        '领域包投影指向实际使用的公开契约。'),
+    'domains/design/design_lab/resources/repo/design-lab/scripts/verify_domain_pack_v2.py': (
+        'a064d8f9ab64c7ff8ccb9ad3544313f9fe0bf5e1616ac652b4ca7fe3f02d79bd', 4292, 15,
+        '领域包校验器从公开契约读取，不再读取包内镜像。'),
+    'packages/contracts/schemas/workflow/software-update-postflight.schema.json': (
+        'af1b0a548d97fbd90ebdb36af225c88c31ec517ceb69a5c321baa5c4c13b0a86', 3399, 2,
+        '本轮 I-e: 公开合同描述里「回落到每用户默认根」的举例带出本机用户名，改为同义的 %USERPROFILE% 写法；规则语义与来源仓一致，只是不再写出这台机器的账号名'),
+    'domains/work/control/plan_candidate.py': (
+        'a1e561cb8345b015d385dd505f9c92d77ab9f04a662c4036f6a713d9d417d0ba', 16617, 45,
+        '本轮 N17: 六个列表字段不再用 list() 猜形状（给字符串会得到逐字符列表，给 dict 会得到键集，于是 unresolved 卡在字母上、changes 把键当成了变更范围），taskRevision 不再被 int() 截断或从数字串造出来；不合形状的输入按字段名具名拒绝。来源原件字节已按 owner「其他内容归档进本仓」补采进历史区并逐字节复验，见 docs/history/sources-20261101/MANIFEST.csv 同一行'),
+    'packages/contracts/schemas-design/assistance-plan-readback-v1.schema.json': (
+        'fd936f2e6e19391f14fe34007e14480f2d271090980e257b3b4534dd340a7b26', 5622, 4,
+        '登记合法旧导出保留历史，同时分离不可核验知识固定原件状态与可读内容。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +4/-0 行，第三格为增删合计，不替代来源行差。'),
+    'domains/work/workflow_core/repair_state.py': (
+        '5866a0ae5e922ea1f9bb79b79dbe1f559d69ebcf2ce1fc13ca605b272a534783', 34069, 61,
+        '维修流程统一引用严校验的授权清单，拒绝无效或重复的授权绑定。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +1/-60 行，第三格为增删合计，不替代来源行差。'),
+    'domains/work/control/control_service.py': (
+        '1f7edf19a7f267f91ca36863c2bdebc0afb2b156e35aa4b81a69c63ad848d880', 69883, 89,
+        '沿用权限门，仅确定拒绝配置计划的本项目外目标，不让安装目录命名影响审批提示；直接读取与写入能力保持不变。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +24/-65 行，第三格为增删合计，不替代来源行差。'),
+    'domains/design/design_lab/knowledge_review.py': (
+        '94a13876107638d0c56cdf78aad23be53907dcd2b927cc4eba16391a53ad83d1', 32568, 52,
+        '知识候选恢复以真的撤回与撤权收据为准；同一对象的重复撤回读旧回执。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +37/-15 行，第三格为增删合计，不替代来源行差。'),
+    'domains/design/design_lab/assurance/knowledge_feedback.py': (
+        '7971bc0d67dad36c16bcbff6f3801ef17fa566c11de37a316e8e0c0ca0752ef4', 26352, 9,
+        '知识候选固定正文摘要在导出前核对；不一致不下发，合法的旧证据保存。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +9/-0 行，第三格为增删合计，不替代来源行差。'),
+    'domains/design/design_lab/prompt_results.py': (
+        '8e9d9594b230a162c521fa7c5e794f4576aa124652a32aa24ac7c554c55fb9ee', 28879, 111,
+        '固定提示词读回和签收核对正式正文摘要，损坏原文不会冒充可读或已签收版本。 账面定点基线 2e3f9cfad00d59e3986f7c4e56d866d46e9e2af5；相对该基线 +66/-35 行，第三格为增删合计，不替代来源行差。 2026-12-23 云端与Phase9合流，原登记 b3e26ee07d276b1a561c020072aac036991470bd3f499b6492b4620e1926f2e6 (28587 bytes) 保留；当前摘要和差异对应实测源码，不迁移历史验收。'),
 }
 
 

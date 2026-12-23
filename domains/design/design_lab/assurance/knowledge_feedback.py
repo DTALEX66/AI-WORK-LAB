@@ -350,6 +350,13 @@ def _require_human_reviewer(reviewer_id, reviewer_kind, reviewed_at) -> tuple:
     )
 
 
+def require_payload_digest(document: Mapping) -> None:
+    """Check that the local candidate still contains the payload it identifies."""
+    payload = document.get("payload")
+    if not isinstance(payload, Mapping) or request_hash(dict(payload)) != document.get("payload_sha256"):
+        raise AssuranceError("payload digest does not match the stored knowledge payload")
+
+
 def _reviewable(document: dict, *, action: str) -> dict:
     _validate(document)
     state = document["review"]["state"]
@@ -377,6 +384,7 @@ def _reviewable(document: dict, *, action: str) -> dict:
     require_design_lab_sha(document["source"]["design_lab_sha"])
     require_digest(document["source"]["evidence_sha256"], "source.evidence_sha256")
     require_digest(document["payload_sha256"], "payload_sha256")
+    require_payload_digest(document)
     return document
 
 
@@ -510,6 +518,7 @@ def export_payload(candidate) -> dict:
             "leave this project"
         )
 
+    require_payload_digest(document)
     assert_no_private_payload(document["payload"], where="payload")
     exported = {
         "schemaVersion": EXPORT_VERSION,

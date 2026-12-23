@@ -168,7 +168,18 @@ def _export_check(document) -> tuple:
     return True, None
 
 
-def _projection(row, document, head) -> dict:
+def _has_revocation_receipt(conn, project_id, candidate_id) -> bool:
+    # Presence itself is enough to stop further use. An unreadable receipt
+    # must not become equivalent to no withdrawal on record.
+    return conn.execute(
+        "SELECT 1 FROM knowledge_revocation WHERE project_id = ? AND candidate_id = ?",
+        (project_id, candidate_id)).fetchone() is not None
+
+
+_REVOCATION_BLOCK = "a local revocation receipt exists; this candidate cannot be exported"
+
+
+def _projection(row, document, head, *, has_receipt: bool) -> dict:
     payload = document.get("payload") if isinstance(document.get("payload"), dict) else {}
     source = document.get("source") if isinstance(document.get("source"), dict) else {}
     rights = document.get("rights") if isinstance(document.get("rights"), dict) else {}
@@ -177,6 +188,8 @@ def _projection(row, document, head) -> dict:
                   if isinstance(document.get("revocation"), dict) else {})
     applies_to = payload.get("applies_to")
     ready, blocked = _export_check(document)
+    if has_receipt:
+        ready, blocked = False, _REVOCATION_BLOCK
     return {
         "candidate_id": row["candidate_id"],
         "candidate_type": document.get("candidate_type", row["candidate_type"]),
@@ -280,6 +293,7 @@ class KnowledgeReview:
         self._check_project(project_id)
         head = _head_sha()
         with closing(self._connect()) as conn:
+            conn.execute("BEGIN")  # same read snapshot for candidates and receipts
             rows = _latest_rows(conn, project_id)
             documents = {}
             for row in rows:
@@ -302,9 +316,11 @@ class KnowledgeReview:
                 receipts[row["candidate_id"]] = record
             else:
                 unreadable_receipts += 1
-        candidates = [_projection(row, documents[row["candidate_id"]], head)
+        receipt_ids = {row["candidate_id"] for row in receipt_rows}
+        candidates = [_projection(row, documents[row["candidate_id"]], head,
+                                  has_receipt=row["candidate_id"] in receipt_ids)
                       for row in rows if documents[row["candidate_id"]] is not None]
-        conflicts = _conflicts(rows, documents, receipts)
+        conflicts = _conflicts(rows, documents, receipt_ids)
         if unreadable_receipts:
             conflicts.append({"candidate_id": "*", "kind": "REVOCATION_RECEIPT_UNREADABLE",
                               "detail": f"{unreadable_receipts} stored receipt(s) are not "
@@ -442,12 +458,22 @@ class KnowledgeReview:
             raise KnowledgeReviewError(400, "REASON_REQUIRED",
                                        "a rejection must say why, in reason")
         with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = _latest(conn, project_id, candidate_id)
             if row is None:
                 raise KnowledgeReviewError(
                     404, "KNOWLEDGE_CANDIDATE_NOT_FOUND",
                     f"{candidate_id!r} is not a candidate of this project")
             document = _document_or_corrupt(row)
+            if (_has_revocation_receipt(conn, project_id, candidate_id)
+                    or document["revocation"]["state"] == "REVOKED"):
+                raise KnowledgeReviewError(409, "KNOWLEDGE_CANDIDATE_REVOKED",
+                                           "a withdrawal is already recorded; no decision was appended")
+            try:
+                knowledge_feedback.require_payload_digest(document)
+            except AssuranceError as exc:
+                raise KnowledgeReviewError(409, "KNOWLEDGE_CANDIDATE_INTEGRITY_MISMATCH",
+                                           str(exc)) from None
             review = document["review"]
             wanted = "APPROVED" if decision == "APPROVE" else "REJECTED"
             if (review["state"] == wanted
@@ -459,12 +485,6 @@ class KnowledgeReview:
                     409, "KNOWLEDGE_CANDIDATE_DECIDED",
                     f"candidate {candidate_id!r} is already {review['state']} by "
                     f"{review.get('reviewer_id')!r}; a decision is not re-signed or upgraded")
-            if document["revocation"]["state"] == "REVOKED":
-                raise KnowledgeReviewError(
-                    409, "KNOWLEDGE_CANDIDATE_REVOKED",
-                    f"candidate {candidate_id!r} was revoked at "
-                    f"{document['revocation'].get('revoked_at')!r}; an approval of bytes "
-                    "that can never be exported would misreport the gate")
             try:
                 if decision == "APPROVE":
                     updated = knowledge_feedback.approve(
@@ -505,6 +525,7 @@ class KnowledgeReview:
                 400, "INVALID_REVOKED_AT",
                 "revoked_at must be an RFC3339 date-time with an explicit UTC offset")
         with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = _latest(conn, project_id, candidate_id)
             if row is None:
                 raise KnowledgeReviewError(
@@ -515,7 +536,7 @@ class KnowledgeReview:
                 "SELECT document_json FROM knowledge_revocation"
                 " WHERE project_id = ? AND candidate_id = ?",
                 (project_id, candidate_id)).fetchone()
-            if document["revocation"]["state"] == "REVOKED":
+            if receipt_row is not None or document["revocation"]["state"] == "REVOKED":
                 if receipt_row is not None:
                     try:
                         stored = json.loads(receipt_row["document_json"])
@@ -567,11 +588,12 @@ class KnowledgeReview:
         """
         self._check_project(project_id)
         with closing(self._connect()) as conn:
-            rows = [row for row in _latest_rows(conn, project_id)
-                    if row["candidate_id"] == candidate_id]
-        if not rows:
-            raise KnowledgeReviewError(404, "CANDIDATE_NOT_FOUND")
-        row = rows[0]
+            conn.execute("BEGIN")
+            row = _latest(conn, project_id, candidate_id)
+            if row is None:
+                raise KnowledgeReviewError(404, "CANDIDATE_NOT_FOUND")
+            if _has_revocation_receipt(conn, project_id, candidate_id):
+                raise KnowledgeReviewError(409, "CANDIDATE_EXPORT_REFUSED", _REVOCATION_BLOCK)
         try:
             document = json.loads(row["document_json"])
         except (TypeError, ValueError):

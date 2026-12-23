@@ -56,6 +56,7 @@ from __future__ import annotations
 
 from typing import Mapping
 from functools import lru_cache
+from contextlib import contextmanager
 import json
 import re
 import sqlite3
@@ -144,6 +145,30 @@ class RightsLedgerError(RuntimeError):
             # Never let a refusal go out under a label nothing documents.
             raise AssertionError(f'undocumented rights refusal code {code!r}')
         self.code = code
+
+
+class RightsWriteBusy(RightsLedgerError):
+    def __init__(self):
+        super().__init__('rights write lock unavailable; read back before retrying',
+                         code='RIGHTS_DATABASE_REFUSED')
+
+
+@contextmanager
+def write_transaction(conn):
+    """Serialize the read guards and insert; respect a caller-owned transaction."""
+    owns = not conn.in_transaction
+    try:
+        if owns:
+            conn.execute('BEGIN IMMEDIATE')
+        yield
+    except sqlite3.OperationalError as exc:
+        code = getattr(exc, 'sqlite_errorcode', None)
+        if code is not None and code & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise RightsWriteBusy() from None
+        raise
+    finally:
+        if owns and conn.in_transaction:
+            conn.rollback()
 
 
 def new_decision_id() -> str:
@@ -321,6 +346,14 @@ def _validate_value_shapes(document: dict) -> None:
 
 def record(conn, *, project_id: str, document: dict, actor_kind: str | None = None,
            supersedes: str | None = None) -> dict:
+    """Serialize the append-only guard and the actual insert for both CLI and HTTP."""
+    with write_transaction(conn):
+        return _record(conn, project_id=project_id, document=document,
+                       actor_kind=actor_kind, supersedes=supersedes)
+
+
+def _record(conn, *, project_id: str, document: dict, actor_kind: str | None = None,
+            supersedes: str | None = None) -> dict:
     """Validate one rights decision, then append it. Returns the stored document.
 
     ``actor_kind`` and ``supersedes`` are out-of-document on purpose. The contract has no

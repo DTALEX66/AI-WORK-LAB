@@ -52,7 +52,8 @@ from .native_delivery import NativeDelivery
 from .design_layer import (DesignLayer, DesignLayerError, DESIGN_SYSTEM_NAME_PATTERN,
                            TOKEN_WRITE_FIELDS)
 from .jury_review import JuryReview, JuryReviewError
-from .rights_review import RightsReview, RightsReviewError, write_fields
+from .rights_review import (RightsReview, RightsReviewError, write_fields,
+                            required_write_fields)
 from .research_review import (ResearchReview, ResearchReviewError,
                               write_fields as research_write_fields)
 from .knowledge_review import KnowledgeReview, KnowledgeReviewError
@@ -474,6 +475,24 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
                     auth[0].encode('utf-8'), ('Bearer ' + token).encode('ascii'))):
                 raise RequestError(401, 'UNAUTHORIZED')
 
+        def native_upload_block(self, limit):
+            """Only the explicit bounded staging route calls this binary reader."""
+            if self.headers.get_all('Transfer-Encoding', []):
+                raise RequestError(400, 'TRANSFER_ENCODING_DENIED')
+            lengths = self.headers.get_all('Content-Length', [])
+            if len(lengths) != 1 or not re.fullmatch(r'[0-9]{1,8}', lengths[0]):
+                raise RequestError(400, 'INVALID_CONTENT_LENGTH')
+            size = int(lengths[0])
+            if size <= 0 or size > limit:
+                raise RequestError(413, 'BODY_TOO_LARGE')
+            if self.headers.get_all('Content-Type', []) != ['application/octet-stream']:
+                raise RequestError(415, 'UPLOAD_STAGE_BINARY_REQUIRED')
+            data = self.rfile.read(size)
+            self._body_read = len(data)
+            if len(data) != size:
+                raise RequestError(400, 'INCOMPLETE_BODY')
+            return data
+
         def body(self, *, fields=frozenset({'name'}), limit=16384,
                  optional=frozenset()):
             # `fields` is still the exact key set a caller must state; `optional` names the keys a
@@ -839,8 +858,10 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # pack -- a read path with its own copy of the rules would be a
             # second authority able to disagree with CI. Read-only by design:
             # no POST/PUT/DELETE form of this path is dispatched below.
-            from . import domain_packs
-            return self.send_json(200, domain_packs.build())
+            from . import domain_packs, packaging_contract
+            directory = domain_packs.build()
+            directory["packagingHandoffContract"] = packaging_contract.catalogue()
+            return self.send_json(200, directory)
 
         def _task_preflight(self, match):
             # DL-AUDIT-20260914-04: the same preflight the CLI doctor
@@ -1171,7 +1192,8 @@ def make_server(service, token, port=0, *, local_session=False, extra_routes=(),
             # a column on the row, not a document field the closed schema never
             # declared. Superseding is how a human withdraws an approval without
             # editing history.
-            value = self.body(fields=write_fields(), limit=65536)
+            required = required_write_fields()
+            value = self.body(fields=required, optional=write_fields() - required, limit=65536)
             return self.send_json(201, RightsReview(service).record(
                 match[1], value, supersedes=match[2]))
 

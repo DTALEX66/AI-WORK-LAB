@@ -93,3 +93,22 @@ python -B -X utf8 scripts/check_project_current.py --check
 
 从 `PROJECT_CURRENT.md` §五「下一步」取第一项，再到对应寄存器确认现值；
 不要从上一轮的提示词或聊天摘要里推断当前状态。
+
+## 7. 项目工程存储的正式入口
+
+以下命令只使用本项目 `.project-local/`，不要手写清理目录。普通开发先跑受影响检查；正式交付再用
+`build_offline_install.py` 的真实 wheel/隔离安装，不把缓存命中当作新候选的验收。
+
+- 生命周期、租约、缓存/损坏状态与恢复检查：`python -B scripts/project_storage.py verify`；
+  当前任务 `status`，回收预览 `plan`，仅在核对精确路径后 `gc --apply`（默认 dry-run），
+  缺失/损坏对象按 `restore --help` 从可信同字节副本恢复。任务状态与租约在
+  `.project-local/aiwork-storage/`，不写产品业务库。
+- 正式离线构建：`python -B scripts/build_offline_install.py --run-id <新ID> --python <解释器>
+  --setuptools-root <离线setuptools目录>`。同一完整输入身份可命中
+  `.project-local/cache/build/` 的不可变 wheel；`--force-rebuild` 或 `--no-cache` 用于诊断。
+  新 run 仍真实安装到自己的 `isolated/`，成功自动清除 pip scratch，失败保留报告与 scratch。
+- 独立安装验收：`python -B scripts/verify_isolated_install.py --run-dir <run> [--skip-regression]`。
+  默认 scratch 位于 `.project-local/task-runtime/isolated-verify-*`，成功自动清理、失败或
+  `--keep-scratch` 保留；报告记录实际导入来源、RECORD 校验与清理状态。
+- 删改回收逻辑后跑 `tests/unified/test_v39_project_storage.py` 与受影响测试；文档入口改后跑
+  `scripts/check_project_current.py --check`，测试清单改后跑 `scripts/build_test_census.py --check`。

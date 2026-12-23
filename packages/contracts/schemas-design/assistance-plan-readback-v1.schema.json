@@ -55,6 +55,10 @@
           "id": {"type": "string", "minLength": 1},
           "recorded_revision": {"type": "integer", "minimum": 1},
           "recorded_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "recorded_integrity": {
+            "description": "KNOWLEDGE only: whether the exact pinned revision and content digest still verify, independently of the newest revision.",
+            "enum": ["VERIFIED", "MISSING", "UNVERIFIED"]
+          },
           "current_revision": {"type": ["integer", "null"], "minimum": 1},
           "current_sha256": {"type": ["string", "null"]},
           "state": {"enum": ["CURRENT", "CHANGED", "MISSING"]},

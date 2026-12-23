@@ -23,4 +23,6 @@
 
 ## 历史交接
 
+2026-11-03 云端审计的冻结历史包（23份）由[可恢复历史归档原件](https://github.com/DTALEX66/AI-WORK-LAB/tree/d162dba5951a9b567062127f6acc6f6cf9110558/docs/audits-20261103-cloud-audit)提供；现行源码不重复携带，原审计引用保留当时的路径。
+
 [STITCH 设计提示词](archived-handoff-20261029/01_STITCH_完整前端提示词.txt)和 [ZCODE 后端提示词](archived-handoff-20261029/02_ZCODE_本地后端闭环提示词.txt)仅供追溯。旧阅读说明与历史审计记录中的相对位置按当时目录书写，查原件请用本页链接。授权与执行边界以[项目策略](../INTEGRATION_POLICY.md)和当前用户指示为准。

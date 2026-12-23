@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""全量路由面实测：168 个端点逐条真实 HTTP 探测并落盘登记.
+"""全量路由面实测：按活表逐条真实 HTTP 探测并落盘登记.
 
 为什么要这个脚本
-    本仓的路由面由两张**活表**拼成：``backend.v1.V1_ROUTES``（79 条，其中已含
-    ``backend.core.work_surfaces.WORK_SURFACE_ROUTES`` 49 条）与
-    ``domains.design.design_lab.http_service.ROUTES``（89 条设计兼容面），合计 168。
-    以往文档只写"抽样探活"，没有任何登记能回答"这 168 条各自答了什么"。
+    路由面由 backend.v1.V1_ROUTES（含 WORK_SURFACE_ROUTES）和
+    domains.design.design_lab.http_service.ROUTES（设计兼容面）拼成。
+    枚举数量以活表为准；来源标错、漏挂工作路由或出现重复入口均拒绝生成登记。
     本脚本在**一个真实启动的服务**上逐条实测，把结果写成机器可读登记，
     并由 ``tests/unified/test_v15_route_surface.py`` 据此守卫。
 
@@ -605,6 +604,8 @@ def build_body(action: str, state: dict) -> Any:
     candidate = state.get("candidate", "surface-candidate-1")
     if action == "_v1_create_project":
         return {"name": "surface-v1-project", "source": "design", "data_origin": "test"}
+    if action == "_v1_save_result_canvas":
+        return {"expected_revision": 0, "layout": {"camera": None, "placements": []}}
     if action == "_v1_update_design_state":
         return {"expected_revision": 0, "stage": "research", "reason": "surface probe"}
     if action == "_v1_create_task":
@@ -625,17 +626,37 @@ def build_body(action: str, state: dict) -> Any:
     if action == "_v1_declare_handoff":
         return {"claim": "copiedByUser", "actor": "test-user",
                 "target_version": state.get("handoff_target", "plan-r1")}
+    if action == "_v1_stage_native_create":
+        return {"confirmed": False, "file_format": "psd", "binding_sha256": "0" * 64,
+                "byte_size": 64 * 1024 * 1024, "expected_sha256": "sha256:" + "0" * 64}
+    if action == "_v1_stage_native_seal":
+        return {"confirmed": False}
     if action == "_v1_register_native_return":
         # Inventory probe is intentionally non-writing. Genuine XCF positive
         # round trips and fixed IDs are covered by the candidate's dedicated runner.
         return {"confirmed": False, "file_format": "xcf",
                 "binding_sha256": "0" * 64, "content_base64": ""}
+    if action == "_v1_import_video_result":
+        # Use a fully bound handoff and a deliberately unsupported media type; this
+        # proves the domain guard without decoding multimedia or writing any result.
+        # Positive installed-FFprobe registration/restart has its own browser probe.
+        return {"result": design_result_document(state, stamp), "data_origin": "test",
+                "video": {"media_type": "video/webm", "content_base64": "AAAA"}}
     if action == "_v1_import_result":
         return {"result": design_result_document(state, stamp), "data_origin": "test"}
     if action == "_v1_verify_result":
         return {"axis": "technical"}
     if action == "_work_control_execute":
-        return {}
+        prefix = "packages/contracts/schemas/workflow/"
+        return {
+            "schema_version": "worklab/control-operation/v1", "operation": "config.diff",
+            "project_id": "surface-preview", "task_id": None, "revision": 0, "attempt": 0,
+            "scope": {"boundaries": [prefix], "granted_by": "surface-probe"},
+            "expected_version": None, "idempotency_key": key("surface-control-preview"),
+            "actor": "operator", "requested_at": stamp,
+            "payload": {"target_file": prefix + "control-operation.schema.json",
+                        "field": "properties.operation"},
+        }
     if action in ("_work_observer_write_refused", "_work_control_write_refused"):
         return {}
     if action == "_create_project":
@@ -805,9 +826,11 @@ def design_result_document(state: dict, stamp: str) -> dict:
 # --------------------------------------------------------------------------
 V1_TASK_ACTIONS = {"_v1_get_task", "_v1_task_completion", "_v1_create_attempt"}
 V1_ATTEMPT_ACTIONS = {"_v1_get_attempt", "_v1_build_pack", "_v1_approve",
-                      "_v1_declare_handoff", "_v1_import_result",
-                      "_v1_register_native_return", "_v1_get_native_registration"}
-V1_RESULT_ACTIONS = {"_v1_get_result", "_v1_verify_result"}
+                      "_v1_declare_handoff", "_v1_import_result", "_v1_import_video_result",
+                       "_v1_register_native_return", "_v1_get_native_registration",
+                      "_v1_stage_native_create", "_v1_stage_native_seal", "_v1_stage_native_status",
+                      "_v1_stage_native_block", "_v1_stage_native_cancel"}
+V1_RESULT_ACTIONS = {"_v1_get_result", "_v1_verify_result", "_v1_stream_native_original"}
 
 #: 前缀/形态 → 状态键：模式里的捕获组自带的身份提示。
 PREFIX_STATE_KEYS: list[tuple[str, str]] = [
@@ -860,7 +883,8 @@ def make_provider(route, state: dict) -> tuple[Callable[[str, int], str | None],
     report = {"real": [], "dummy": []}
 
     def provider(gsrc: str, gno: int) -> str | None:
-        if route.action in {"_v1_design_state", "_v1_update_design_state"} and state.get("v1_project"):
+        if (route.action in {"_v1_design_state", "_v1_update_design_state", "_v1_result_canvas", "_v1_save_result_canvas"}
+                and state.get("v1_project")):
             report["real"].append("v1_project")
             return state["v1_project"]
         for prefix, key in PREFIX_STATE_KEYS:
@@ -1126,11 +1150,49 @@ class SurfaceProber:
                                         "error_code": v_code, "verdict": v_verdict,
                                         "defect": v_defect, "reason": v_reason,
                                         "envelope_keys": envelope_keys(v_payload)})
+        if path is not None and route.action == "_work_control_execute":
+            readback = payload.get("readback") if isinstance(payload, dict) else None
+            projection = isinstance(readback, dict) and readback.get("changes")
+            positive_matches = (
+                status == 200 and payload.get("status") == "PLANNED"
+                and payload.get("reason_code") == "PLAN_COMPUTED" and payload.get("receipt") is None
+                and readback.get("written") is False and readback.get("plan_only") is True
+                and readback.get("target") == body["payload"]["target_file"]
+                and projection == [{"field": "properties.operation",
+                                    "before": "<read-only: value not projected>",
+                                    "after_declared": False, "present_before": True,
+                                    "presenceBasis": "KEY_PATH_RESOLVES"}]
+            ) if isinstance(payload, dict) and isinstance(readback, dict) else False
+            for label, rejected_body, expected in (
+                ("malformed-empty", {}, (400, "INVALID_PROJECT_FIELDS")),
+                ("unsupported-mutation", dict(body, operation="config.apply"),
+                 (409, "CONTROL_HTTP_OPERATION_NOT_IMPLEMENTED")),
+            ):
+                v_status, v_payload, v_transport = self.client.request(route.method, path, rejected_body)
+                v_code = (v_payload.get("error") or v_payload.get("reason_code")
+                          if isinstance(v_payload, dict) else None)
+                refused = (v_status, v_code) == expected
+                row["variants"].append({"case": label, "path": path, "http_status": v_status,
+                                        "error_code": v_code, "verdict": REFUSAL if refused else DEFECT,
+                                        "defect": not refused, "reason": "expected typed rejection" if refused
+                                        else (v_transport or "typed rejection contract mismatch"),
+                                        "envelope_keys": envelope_keys(v_payload)})
+            if not positive_matches or any(variant["defect"] for variant in row["variants"]):
+                row.update(verdict=DEFECT, defect=True, reason="control HTTP preview/denial contract mismatch")
         self.rows.append(row)
         return row
 
     def run(self, routes: list[tuple]) -> None:
-        for route, table in routes:
+        ordered = list(routes)
+        video_index = next((i for i, (route, _) in enumerate(ordered)
+                            if route.action == "_v1_import_video_result"), None)
+        image_index = next((i for i, (route, _) in enumerate(ordered)
+                            if route.action == "_v1_import_result"), None)
+        if video_index is not None and image_index is not None and video_index > image_index:
+            # The negative probe must run while the real attempt is still handed off.
+            # The successful regular result import advances the same attempt.
+            ordered.insert(image_index, ordered.pop(video_index))
+        for route, table in ordered:
             row = self.probe_route(route, table)
             emit("  %-6s %-58s -> %s %s [%s]" % (
                 row["method"], _ascii(row["path"] if row["path"] else "<未构造>")[:58],
@@ -1249,10 +1311,18 @@ def main(argv: list[str] | None = None) -> int:
             len(routes), sum(1 for _r, t in routes if t == TABLE_V1),
             sum(1 for _r, t in routes if t == TABLE_WORK),
             sum(1 for _r, t in routes if t == TABLE_DESIGN)))
-        # 166 previous routes plus the two explicit manual XCF registration/read routes.
-        if len(routes) != 168:
-            raise SystemExit("REFUSED: enumerated %d routes, expected 168 from the live tables"
-                             % len(routes))
+        work_ids = {id(route) for route in WORK_SURFACE_ROUTES}
+        expected = {(id(route), TABLE_WORK if id(route) in work_ids else TABLE_V1)
+                    for route in V1_ROUTES}
+        expected.update((id(route), TABLE_DESIGN) for route in hs.ROUTES)
+        indexed = {(id(route), table) for route, table in routes}
+        http_keys = {(route.method, route.pattern) for route, _table in routes}
+        if (len(routes) != len(V1_ROUTES) + len(hs.ROUTES)
+                or indexed != expected
+                or not work_ids <= {id(route) for route in V1_ROUTES}
+                or len(http_keys) != len(routes)):
+            raise SystemExit("REFUSED: route inventory lost a live route, misclassified its table, "
+                             "or repeats a method/pattern")
         if not args.skip_seed:
             prober.seed()
         emit("[probe] 逐条实测")
@@ -1277,7 +1347,7 @@ def main(argv: list[str] | None = None) -> int:
             "backend.core.work_surfaces.WORK_SURFACE_ROUTES": len(WORK_SURFACE_ROUTES),
             "domains.design.design_lab.http_service.ROUTES": len(hs.ROUTES),
             "total": len(V1_ROUTES) + len(hs.ROUTES),
-            "note": "V1_ROUTES 本身即 table + WORK_SURFACE_ROUTES，75 已含 49，不得重复相加",
+            "note": "V1_ROUTES 本身即 table + WORK_SURFACE_ROUTES，80 已含 49，不得重复相加",
         },
         "summary": stats,
         "seed_log": prober.seed_log,
@@ -1299,7 +1369,8 @@ def main(argv: list[str] | None = None) -> int:
         emit("  DEFECT %s %s -> %s %s" % (_ascii(defect["method"]),
                                           _ascii(str(defect["path"])[:90]),
                                           defect["http_status"], _ascii(defect["error_code"])))
-    return 1 if stats["unconstructed"] else 0
+    control_mismatch = any(row["defect"] and row["handler"] == "_work_control_execute" for row in rows)
+    return 1 if stats["unconstructed"] or control_mismatch else 0
 
 
 if __name__ == "__main__":

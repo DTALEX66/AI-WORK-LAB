@@ -116,3 +116,13 @@ Observer 的本机 API `/api/work/observer/evidence-range` 支持 `view=workflow
 - 真实宿主写入、模型推理、真实私有数据迁移、真人专业验收签字仍是 `NOT_RUN`，
   按 `docs/CODEX-AUDIT-ENTRY.md` §5 与 `migration/deferral-register.json` 记录，不拿合成回执冒充。
 - 命令、日志、数据库与临时夹具只落 `.project-local/`（Git 不跟踪）。
+
+## 工程存储与恢复入口（2026-12-23）
+
+项目级任务/租约、不可变 wheel 缓存与 CAS 位于 `.project-local/aiwork-storage/`、`.project-local/cache/build/`；
+它们不是产品业务库。日常先跑 `python -B scripts/project_storage.py verify`；`status` 看任务，
+`plan` 只预览精确清理路径，`gc --apply` 仅回收已成功完成且可再生的临时 scratch，`restore --help`
+说明如何从可信同字节副本恢复缺失/损坏对象。离线构建默认按完整输入身份复用 wheel，但每个新 run
+仍真实安装到自己的 `isolated/`；`--force-rebuild`/`--no-cache` 只用于诊断。独立安装验收的 scratch
+在 `.project-local/task-runtime/isolated-verify-*`，成功自动清理并保留报告，失败保留供诊断。
+详细命令边界见 [AGENTS.md](AGENTS.md#7-项目工程存储的正式入口)。

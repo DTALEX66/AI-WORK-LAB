@@ -185,6 +185,45 @@ def _source_columns(document, kind):
             'selection_revision': selection.get('revision')}
 
 
+def _locked_prompt_result(row, project_id, *, validate_schema=True):
+    """Return a fixed stored document only when its identity, bytes and projection agree."""
+    def invalid():
+        return PromptResultError(409, 'PROMPT_RESULT_INTEGRITY_MISMATCH',
+                                 'stored prompt content or identity cannot be verified')
+
+    try:
+        record = json.loads(row['document_json'])
+        document = record['document']
+        version = document['schemaVersion']
+        kind, id_field = _KINDS[version]
+        digest = _digest(document)
+        valid = (
+            record['schemaVersion'] == RESULT_VERSION
+            and record['project_id'] == row['project_id'] == document['project_id'] == project_id
+            and record['result_id'] == row['result_id'] == document[id_field]
+            and record['kind'] == row['kind'] == kind
+            and record['document_version'] == row['document_version'] == version
+            and record['created_at'] == row['created_at']
+            and record['content_sha256'] == row['content_sha256'] == digest
+            and document['model']['executed'] is False and row['executed'] == 0
+            and all(row[key] == value for key, value in _source_columns(document, kind).items())
+        )
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError, RecursionError):
+        raise invalid() from None
+    if not valid:
+        raise invalid()
+    if validate_schema:
+        try:
+            _check(record, RESULT_SCHEMA_PATH, 'stored result')
+            _check(document, COMPOSITION_SCHEMA_PATH if kind == 'COMPOSITION' else REVERSAL_SCHEMA_PATH,
+                   'stored prompt')
+        except PromptResultError as exc:
+            if exc.code != 'PROMPT_RESULT_CONTRACT_VIOLATION':
+                raise
+            raise invalid() from None
+    return record
+
+
 class PromptResults:
     def __init__(self, service):
         self.service = service
@@ -251,11 +290,11 @@ class PromptResults:
 
         with closing(self._connect()) as conn:
             existing = conn.execute(
-                'SELECT revision, document_json FROM prompt_result WHERE project_id=? AND'
+                'SELECT * FROM prompt_result WHERE project_id=? AND'
                 ' result_id=?', (project_id, result_id)).fetchone()
             if existing is not None:
-                stored = json.loads(existing['document_json'])['document']
-                if _digest(stored) != record['content_sha256']:
+                stored = _locked_prompt_result(existing, project_id)
+                if stored['content_sha256'] != record['content_sha256']:
                     # The id is a digest over the inputs that produced it, so an identical id with
                     # different bytes is not a re-run -- it is two documents claiming to be one.
                     raise PromptResultError(
@@ -318,13 +357,14 @@ class PromptResults:
                                     'UTC offset')
         with closing(self._connect()) as conn:
             row = conn.execute(
-                'SELECT content_sha256 FROM prompt_result WHERE project_id=? AND result_id=?',
+                'SELECT * FROM prompt_result WHERE project_id=? AND result_id=?',
                 (project_id, result_id)).fetchone()
             if row is None:
                 raise PromptResultError(
                     404, 'PROMPT_RESULT_NOT_STORED',
                     f'{result_id} is not a stored result of this project; a review can only be about '
                     'a document this service actually produced and kept')
+            _locked_prompt_result(row, project_id)
             current = conn.execute(
                 'SELECT MAX(review_revision) AS top FROM prompt_result_review WHERE project_id=?',
                 (project_id,)).fetchone()['top']
@@ -382,27 +422,29 @@ class PromptResults:
         self._check_project(project_id)
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                'SELECT revision, result_id, kind, document_version, content_sha256, target,'
-                ' brief_id, brief_version, direction_id, direction_version, asset_id,'
-                ' asset_sha256, selection_revision, executed, document_json FROM prompt_result'
+                'SELECT * FROM prompt_result'
                 ' WHERE project_id=? ORDER BY revision', (project_id,)).fetchall()
             reviews = [json.loads(row['document_json']) for row in conn.execute(
                 'SELECT document_json FROM prompt_result_review WHERE project_id=?'
                 ' ORDER BY review_revision', (project_id,)).fetchall()]
         unreadable = 0
         results = []
+        newest_unreadable = False
+        newest_unreadable_reviewed = False
+        latest_by_result = {review['result_id']: review for review in reviews}
         for row in rows:
+            latest = latest_by_result.get(row['result_id'])
             try:
-                record = json.loads(row['document_json'])
-            except (TypeError, ValueError):
+                record = _locked_prompt_result(row, project_id)
+            except PromptResultError as exc:
+                if exc.code != 'PROMPT_RESULT_INTEGRITY_MISMATCH':
+                    raise
                 unreadable += 1
+                if row is rows[-1]:
+                    newest_unreadable = True
+                    newest_unreadable_reviewed = latest is not None
                 continue
-            latest = next((review for review in reversed(reviews)
-                           if review['result_id'] == row['result_id']), None)
             state = _state_of(latest, row['content_sha256'])
-            # The columns are a restatement of the document; say so loudly instead of preferring
-            # whichever one is easier to read.
-            columns_match = _source_columns(record['document'], row['kind'])
             results.append({
                 'revision': row['revision'],
                 'result_id': row['result_id'],
@@ -414,20 +456,17 @@ class PromptResults:
                 'document': record['document'],
                 'review_state': state,
                 'review': latest if state in DECISIONS else None,
-                'columns_match_document': (
-                    columns_match['brief_id'] == row['brief_id']
-                    and columns_match['asset_id'] == row['asset_id']
-                    and columns_match['target'] == row['target']
-                    and columns_match['selection_revision'] == row['selection_revision']),
+                'columns_match_document': True,  # verified with the same document bytes above
             })
-        newest = results[-1] if results else None
+        newest = results[-1] if results and not newest_unreadable else None
         accepted = [item for item in results if item['review_state'] == 'ACCEPTED']
         # `state` describes the ROWS, not the readable subset: a project whose only row cannot be
         # parsed still produced a prompt, so it must not read as NONE. `unreadable_count` says which
         # of the two it is, and the contract below refuses NONE together with a nonzero count.
         state = ('NONE' if not rows
-                 else newest['review_state'] if newest is not None
-                 else 'UNREVIEWED')
+                 else 'NOT_CURRENT' if newest_unreadable_reviewed
+                 else 'UNREVIEWED' if newest_unreadable
+                 else newest['review_state'])
         # Sliced only after every count and verdict above has been taken from the full set.
         page = results[offset:offset + limit]
         following = offset + len(page)
@@ -455,35 +494,41 @@ class PromptResults:
                 'NONE 是这台服务没产过提示词；UNREVIEWED 是产过但没人签过。两件事不能混为一谈。',
                 'ACCEPTED 只说明有人对引用的那份 content_sha256 点过头，不说明它被导出、被发送或被'
                 '任何模型执行过。',
-                'NOT_CURRENT 表示存在一份签名，但它签的是另一份字节；旧签名不会被改写，只是不再描述现在。',
+                'NOT_CURRENT 表示有历史签名，但现在无法核对到它签过的字节；旧签名不会被改写。',
                 'results 是这一页，不是全部：result_count 数的是数据库行（含解析不了的），'
                 'total_readable 数的是能读出来的全部，returned/truncated/next_offset 说这一页占其中多少。'
-                '把列表翻页不代表评审历史被截——reviews 永远是全量，因为截断签收记录就是隐藏决定。',
+                '最新固定内容损坏时 newest 为空，不用旧版替代。翻页不截断签收记录，reviews 永远全量。',
             ],
         }, _READBACK_SCHEMA_PATH, 'prompt-result readback', registry=_ref_registry())
 
     def pending_counts(self, project_id) -> dict:
-        """How many stored results no signature currently describes, without reading the documents.
+        """Count current decisions only after checking the signed fixed document.
 
-        Deliberately cheaper than :meth:`readback`: the judgement needs only the stored row digests
-        and the review rows, so a per-project roll-up does not have to parse and schema-validate
-        every document just to say how many are waiting for a person. The verdict itself is
-        ``_state_of``, the same one the read-back uses.
+        Unsigned results need no schema validation to establish that no signature exists.
+        Signed results must meet the same gate as the detailed readback.
         """
         self._check_project(project_id)
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                'SELECT result_id, content_sha256 FROM prompt_result WHERE project_id=?'
+                'SELECT * FROM prompt_result WHERE project_id=?'
                 ' ORDER BY revision', (project_id,)).fetchall()
             reviews = [json.loads(row['document_json']) for row in conn.execute(
                 'SELECT document_json FROM prompt_result_review WHERE project_id=?'
                 ' ORDER BY review_revision', (project_id,)).fetchall()]
         counts = {'total': len(rows), 'unreviewed': 0, 'accepted': 0,
                   'declined': 0, 'not_current': 0}
+        latest_by_result = {review['result_id']: review for review in reviews}
         for row in rows:
-            latest = next((review for review in reversed(reviews)
-                           if review['result_id'] == row['result_id']), None)
-            counts[_state_of(latest, row['content_sha256']).lower()] += 1
+            latest = latest_by_result.get(row['result_id'])
+            state = _state_of(latest, row['content_sha256'])
+            if state in DECISIONS:
+                try:
+                    _locked_prompt_result(row, project_id)
+                except PromptResultError as exc:
+                    if exc.code != 'PROMPT_RESULT_INTEGRITY_MISMATCH':
+                        raise
+                    state = 'NOT_CURRENT'
+            counts[state.lower()] += 1
         return counts
 
 

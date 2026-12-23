@@ -44,6 +44,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'src'))
@@ -149,57 +150,34 @@ class KnowledgeLibraryTests(unittest.TestCase):
         self.assertIn('2', str(caught.exception), 'the refusal must name the revision that exists')
 
     def test_two_simultaneous_revisers_cannot_both_land(self):
-        """L12「并发修订冲突」measured as a race, not as a stale read.
-
-        `test_a_revision_appends_and_a_stale_revision_is_refused` above only proves the
-        refusal when the second writer reads the number the first one already committed.
-        That is a different bug class from the one that matters on a shared store: two
-        writers who both read revision 1 and both prepare against it. Between those two
-        moments the guard at knowledge_library.py:653 can be walked straight through, and
-        the only thing left is the `knowledge_entry_revision` PRIMARY KEY
-        (entry_id, revision) that `_write_revision` turns into a typed 409.
-
-        Which of the two refusals the loser gets is a scheduling fact, not a contract:
-        measured over 12 rounds on this host, 11 losers came back
-        KNOWLEDGE_ENTRY_CONCURRENT_UPDATE (both read revision 1, the key refused the
-        second insert) and 1 KNOWLEDGE_ENTRY_REVISION_CONFLICT (the loser re-read
-        revision 2 first). Both are the same 409 answer to the same question, so this
-        asserts the invariant the clause states -- exactly one correction lands, the
-        other is refused in typed words, never a bare sqlite error -- and it asserts it
-        over several rounds, because a single round can be decided by luck.
-        """
-        refusals = {'KNOWLEDGE_ENTRY_REVISION_CONFLICT', 'KNOWLEDGE_ENTRY_CONCURRENT_UPDATE'}
+        """Concurrent requests prepared against revision 1 produce one typed stale refusal."""
         for round_index in range(5):
             created = self.library.create(entry(title='竞速条目 %d' % round_index))['entry']
             entry_id = created['knowledge_entry_id']
             barrier = threading.Barrier(2)
 
             def revise(writer):
-                barrier.wait()
+                barrier.wait(timeout=5)
                 try:
-                    self.library.revise(entry_id, entry(
+                    result = self.library.revise(entry_id, entry(
                         title='竞速条目 %d 写者%s' % (round_index, writer),
                         created_by='owner', expected_revision=1))
-                    return 'wrote'
+                    return result['entry']
                 except KnowledgeLibraryError as exc:
-                    return '%s/%d' % (exc.code, exc.status)
-                except Exception as exc:  # noqa: BLE001
-                    return 'UNTYPED:' + type(exc).__name__
+                    return (exc.code, exc.status, str(exc))
 
             with ThreadPoolExecutor(max_workers=2) as pool:
-                outcomes = sorted(f.result() for f in
-                                  (pool.submit(revise, '甲'), pool.submit(revise, '乙')))
-            self.assertEqual(1, outcomes.count('wrote'),
-                             'both writers landed, or the store refused two corrections for '
-                             'one entry: %s (round %d)' % (outcomes, round_index))
-            loser = outcomes[0] if outcomes[0] != 'wrote' else outcomes[1]
-            code, status = loser.rsplit('/', 1)
-            self.assertIn(code, refusals,
-                          'the losing writer was refused outside the revision-conflict '
-                          'vocabulary, so a caller cannot tell a lost race from any other '
-                          'failure: ' + loser)
-            self.assertEqual('409', status, 'a lost race is a conflict, not a 500: ' + loser)
-            detail = self.library.detail(entry_id)
+                outcomes = [f.result(timeout=30) for f in
+                            (pool.submit(revise, '甲'), pool.submit(revise, '乙'))]
+            winners = [result for result in outcomes if isinstance(result, dict)]
+            self.assertEqual(1, len(winners), (round_index, outcomes))
+            (code, status, reason), = [result for result in outcomes if isinstance(result, tuple)]
+            self.assertEqual('KNOWLEDGE_ENTRY_REVISION_CONFLICT', code, outcomes)
+            self.assertEqual(409, status, outcomes)
+            self.assertIn('revision 2, not 1', reason)
+            detail = KnowledgeLibrary(self.service).detail(entry_id)
+            self.assertEqual(winners[0], detail['current'])
+            self.assertEqual(created['content_sha256'], detail['revisions'][0]['content_sha256'])
             self.assertEqual(2, detail['latest_revision'],
                              'the two writers produced %r rows instead of exactly one '
                              'correction: %s' % ([row['revision'] for row in detail['revisions']],
@@ -208,6 +186,150 @@ class KnowledgeLibraryTests(unittest.TestCase):
             landed = [row['title'] for row in detail['revisions'] if row['revision'] == 2]
             self.assertEqual(1, len(landed))
             self.assertTrue(landed[0].startswith('竞速条目 %d 写者' % round_index), landed[0])
+
+    def test_revise_holds_write_lock_before_read_and_insert(self):
+        created = self.library.create(entry())['entry']
+        entry_id = created['knowledge_entry_id']
+        writer = self.library._write_revision
+        with closing(self.library._connect()) as probe:
+            probe.execute('PRAGMA busy_timeout=0')
+
+            def inspect(conn, *args, **kwargs):
+                # SQLite must already exclude a second writer at the guard-to-insert
+                # seam. Before the fix a second writer acquired this lock here.
+                with self.assertRaises(sqlite3.OperationalError) as locked:
+                    probe.execute('BEGIN IMMEDIATE')
+                self.assertEqual(sqlite3.SQLITE_BUSY, locked.exception.sqlite_errorcode)
+                return writer(conn, *args, **kwargs)
+
+            with patch.object(self.library, '_write_revision', side_effect=inspect):
+                result = self.library.revise(entry_id, entry(expected_revision=1))
+            self.assertEqual(2, result['revision'])
+
+    def test_revise_rolls_back_canonical_and_fts_after_index_write_error(self):
+        original = self.library.create(entry(title='旧版锚点词'))['entry']
+        entry_id = original['knowledge_entry_id']
+        connect = self.library._connect
+
+        def fail_fts_insert():
+            conn = connect()
+
+            def authorizer(action, table, *_):
+                return (sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_INSERT
+                        and table == 'knowledge_entry_fts' else sqlite3.SQLITE_OK)
+
+            conn.set_authorizer(authorizer)
+            return conn
+
+        with patch.object(self.library, '_connect', side_effect=fail_fts_insert):
+            with self.assertRaises(sqlite3.DatabaseError) as denied:
+                self.library.revise(entry_id, entry(title='新版锚点词', expected_revision=1))
+            self.assertEqual(sqlite3.SQLITE_AUTH, denied.exception.sqlite_errorcode)
+        reopened = KnowledgeLibrary(self.service)
+        self.assertEqual(original, reopened.detail(entry_id)['current'])
+        with closing(reopened._connect()) as conn:
+            self.assertEqual([(1, '旧版锚点词')], [tuple(row) for row in conn.execute(
+                'SELECT revision, title FROM knowledge_entry_fts WHERE entry_id=?', (entry_id,))])
+        result = reopened.revise(entry_id, entry(title='新版锚点词', expected_revision=1))['entry']
+        self.assertEqual(result, KnowledgeLibrary(self.service).detail(entry_id)['current'])
+        with closing(reopened._connect()) as conn:
+            self.assertEqual([(2, '新版锚点词')], [tuple(row) for row in conn.execute(
+                'SELECT revision, title FROM knowledge_entry_fts WHERE entry_id=?', (entry_id,))])
+
+    def test_bad_write_response_cannot_commit_an_unacknowledged_revision(self):
+        original = self.library.create(entry(title='旧版锚点词'))['entry']
+        entry_id = original['knowledge_entry_id']
+        validate = knowledge_library._check
+
+        def invalid_response(document, path, label, **kwargs):
+            if path == knowledge_library._WRITE_SCHEMA_PATH:
+                # Pass a broken real envelope to the real validator; do not skip validation.
+                document = dict(document, revision='invalid')
+            return validate(document, path, label, **kwargs)
+
+        with patch.object(knowledge_library, '_check', side_effect=invalid_response):
+            with self.assertRaises(KnowledgeLibraryError) as caught:
+                self.library.revise(entry_id, entry(title='新版锚点词', expected_revision=1))
+            self.assertEqual('KNOWLEDGE_CONTRACT_VIOLATION', caught.exception.code)
+        reopened = KnowledgeLibrary(self.service)
+        self.assertEqual(original, reopened.detail(entry_id)['current'])
+        with closing(reopened._connect()) as conn:
+            self.assertEqual([(1, '旧版锚点词')], [tuple(row) for row in conn.execute(
+                'SELECT revision, title FROM knowledge_entry_fts WHERE entry_id=?', (entry_id,))])
+
+    def test_rebuild_cannot_replace_a_new_revision_with_a_stale_index_snapshot(self):
+        old = self.library.create(entry(title='旧版锚点词'))['entry']
+        entry_id = old['knowledge_entry_id']
+        connect = self.library._connect
+        with closing(connect()) as probe:
+            probe.execute('PRAGMA busy_timeout=0')
+            observations = []
+
+            class RebuildConnection:
+                def __init__(self, wrapped):
+                    self.wrapped = wrapped
+
+                def __getattr__(self, name):
+                    return getattr(self.wrapped, name)
+
+                def execute(self, sql, *args):
+                    if sql == 'DELETE FROM knowledge_entry_fts':
+                        # Just before purge, after rebuild selected its source rows.
+                        # Only the old implementation lets this revision commit here.
+                        try:
+                            probe.execute('BEGIN IMMEDIATE')
+                        except sqlite3.OperationalError as exc:
+                            observations.append(exc.sqlite_errorcode)
+                        else:
+                            probe.rollback()
+                            KnowledgeLibrary(library.service).revise(
+                                entry_id, entry(title='新版锚点词', expected_revision=1))
+                            observations.append('revision committed before stale purge')
+                    return self.wrapped.execute(sql, *args)
+
+            library = self.library
+            with patch.object(library, '_connect', side_effect=lambda: RebuildConnection(connect())):
+                library.rebuild_index()
+            if observations == [sqlite3.SQLITE_BUSY]:
+                self.library.revise(entry_id, entry(title='新版锚点词', expected_revision=1))
+        self.assertEqual(2, KnowledgeLibrary(self.service).detail(entry_id)['latest_revision'])
+        with closing(connect()) as conn:
+            self.assertEqual([(2, '新版锚点词')], [tuple(row) for row in conn.execute(
+                'SELECT revision, title FROM knowledge_entry_fts WHERE entry_id=?', (entry_id,))],
+                observations)
+
+    def test_write_lock_timeout_does_not_claim_stale_revision_or_missing_index(self):
+        original = self.library.create(entry())['entry']
+        entry_id = original['knowledge_entry_id']
+        write = entry(title='改动锚点词', expected_revision=1)
+        # Test both places a busy SQLite database can surface. Keep the app's real
+        # timeout unchanged; these connections alone use zero timeout.
+        from design_lab.runtime import sqlite_open
+
+        real_open = sqlite_open.connect
+
+        def no_wait(*args, **kwargs):
+            kwargs['timeout'] = 0
+            return real_open(*args, **kwargs)
+
+        with closing(self.library._connect()) as writer, patch.object(
+                sqlite_open, 'connect', side_effect=no_wait):
+            for mode in ('IMMEDIATE', 'EXCLUSIVE'):
+                with self.subTest(mode=mode):
+                    writer.execute('BEGIN ' + mode)
+                    try:
+                        with self.assertRaises(KnowledgeLibraryError) as caught:
+                            self.library.revise(entry_id, write)
+                        self.assertEqual((503, 'KNOWLEDGE_STORE_BUSY'),
+                                         (caught.exception.status, caught.exception.code))
+                        self.assertIsInstance(caught.exception.__cause__, sqlite3.OperationalError)
+                        self.assertEqual(sqlite3.SQLITE_BUSY,
+                                         caught.exception.__cause__.sqlite_errorcode)
+                    finally:
+                        writer.rollback()
+        reopened = KnowledgeLibrary(self.service)
+        self.assertEqual(original, reopened.detail(entry_id)['current'])
+        self.assertEqual(2, reopened.revise(entry_id, write)['revision'])
 
     def test_the_recommended_revision_can_lag_the_latest_one(self):
         created = self.library.create(entry())['entry']

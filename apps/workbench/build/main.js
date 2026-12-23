@@ -34,6 +34,253 @@ LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
 OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 */
+/*! OpenDesign split geometry — Apache-2.0; commit 7f5c0c0d96313388847a0a3aa66a87b7fb6b020d; adapted by AIWORK (pure layout subset).
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for describing the origin of the Work and
+      reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Support. While redistributing the Work or
+      Derivative Works thereof, You may choose to offer, and charge a
+      fee for, acceptance of support, warranty, indemnity, or other
+      liability obligations and/or rights consistent with this License.
+      However, in accepting such obligations, You may act only on Your
+      own behalf and on Your sole responsibility, not on behalf of any
+      other Contributor, and only if You agree to indemnify, defend,
+      and hold each Contributor harmless for any liability incurred by,
+      or claims asserted against, such Contributor by reason of your
+      accepting any such warranty or support.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2026 Open Design contributors
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+/*! FreeFrame elapsed-time helper — MIT; Copyright (c) 2026 Techiebutler; commit 38c8bf425d1ef3edb417095e896893ae56b00de6; adapted by AIWORK (elapsed-time subset).
+MIT License
+
+Copyright (c) 2026 Techiebutler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+/*! Media Chrome range mapping — MIT; commit fb04cf2db4d1fea49eacf52d4e4ebb4668309e68; adapted by AIWORK.
+Copyright (c) 2020 Mux, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
 let chosenDirection = null;
 let designRequest = 0;
 let boundSystems = [];
@@ -173,13 +420,13 @@ function info(id2) {
 async function refreshDesign() {
   if (!project) return;
   const current = epoch;
-  const request = ++designRequest;
+  const request2 = ++designRequest;
   setStatus("正在读取设计层：Brief / Direction / DesignSystem…");
   const data = await api(`/projects/${project}/design-layer`).catch((error) => {
-    if (current !== epoch || request !== designRequest) return null;
+    if (current !== epoch || request2 !== designRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== designRequest) return;
+  if (!data || current !== epoch || request2 !== designRequest) return;
   chosenDirection = null;
   const briefSelect = byId("direction-brief");
   briefSelect.replaceChildren(new Option("选择简报", ""));
@@ -445,13 +692,13 @@ async function loadBriefLineage(briefId) {
   const current = epoch;
   const owner = project;
   if (!owner) return;
-  const request = ++briefLineageRequest;
+  const request2 = ++briefLineageRequest;
   setStatus("正在读取简报版本链…");
   const data = await api(`/projects/${owner}/briefs/${briefId}/lineage`).catch((error) => {
-    if (current !== epoch || request !== briefLineageRequest) return null;
+    if (current !== epoch || request2 !== briefLineageRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== briefLineageRequest) return;
+  if (!data || current !== epoch || request2 !== briefLineageRequest) return;
   const versions = /* @__PURE__ */ new Map();
   for (const row of data.lineage.versions) versions.set(row.brief_id, row.version);
   const liveId = data.lineage.live_id;
@@ -471,13 +718,13 @@ async function loadDirectionLineage(directionId) {
   const current = epoch;
   const owner = project;
   if (!owner) return;
-  const request = ++directionLineageRequest;
+  const request2 = ++directionLineageRequest;
   setStatus("正在读取方向版本链…");
   const data = await api(`/projects/${owner}/directions/${directionId}/lineage`).catch((error) => {
-    if (current !== epoch || request !== directionLineageRequest) return null;
+    if (current !== epoch || request2 !== directionLineageRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== directionLineageRequest) return;
+  if (!data || current !== epoch || request2 !== directionLineageRequest) return;
   const versions = /* @__PURE__ */ new Map();
   for (const row of data.lineage.versions) versions.set(row.direction_id, row.version);
   const liveId = data.lineage.live_id;
@@ -622,6 +869,7 @@ async function api(path, body, options = {}) {
       throw new Error("项目路径过长，Windows 无法保存。请将项目放在较短的目录后重试。");
     const failure = new Error(value.error || "SERVICE_ERROR");
     failure.serviceEnvelope = value;
+    failure.httpStatus = response.status;
     throw failure;
   }
   return value;
@@ -698,7 +946,7 @@ async function loadEvents(job, append = false) {
   if (append && job !== eventJob) return;
   const current = epoch;
   const owner = project;
-  const request = ++eventRequest;
+  const request2 = ++eventRequest;
   if (!append) {
     eventJob = job;
     eventCursor = null;
@@ -708,10 +956,10 @@ async function loadEvents(job, append = false) {
   const data = await api(
     `/projects/${owner}/tasks/${job}/events` + (append && eventCursor !== null ? `?after=${eventCursor}` : "")
   ).catch((error) => {
-    if (current !== epoch || request !== eventRequest) return null;
+    if (current !== epoch || request2 !== eventRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== eventRequest) return;
+  if (!data || current !== epoch || request2 !== eventRequest) return;
   for (const event of data.events) {
     const li = document.createElement("li");
     li.textContent = `${event.at} · attempt ${event.attempt_no} · ${event.from_state || "NEW"} → ${event.to_state}`;
@@ -728,14 +976,14 @@ async function tasks(append = false) {
   }
   const current = epoch;
   const owner = project;
-  const request = ++taskRequest;
+  const request2 = ++taskRequest;
   const data = await api(
     `/projects/${owner}/tasks` + (append && taskCursor ? `?after=${taskCursor}` : "")
   ).catch((error) => {
-    if (current !== epoch || request !== taskRequest) return null;
+    if (current !== epoch || request2 !== taskRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== taskRequest) return;
+  if (!data || current !== epoch || request2 !== taskRequest) return;
   if (!append) byId("tasks").replaceChildren();
   for (const task of data.tasks) {
     button$2("tasks", `${task.kind} · ${task.state} · attempt ${task.attempt.attempt_no} · ${task.job_id.slice(-12)}`, () => loadEvents(task.job_id));
@@ -811,12 +1059,12 @@ async function exportBundle(task) {
 }
 async function preview(assetId) {
   const current = epoch;
-  const request = ++previewRequest;
+  const request2 = ++previewRequest;
   const data = await api(`/projects/${project}/assets/${assetId}/content`).catch((error) => {
-    if (current !== epoch || request !== previewRequest) return null;
+    if (current !== epoch || request2 !== previewRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== previewRequest) return;
+  if (!data || current !== epoch || request2 !== previewRequest) return;
   if (!["image/png", "image/jpeg"].includes(data.asset.media_type)) throw new Error("UNSUPPORTED_PREVIEW");
   byId("preview").src = `data:${data.asset.media_type};base64,${data.content_base64}`;
   byId("preview").hidden = false;
@@ -826,13 +1074,13 @@ async function preview(assetId) {
 async function refresh() {
   if (!project) return;
   const current = epoch;
-  const request = ++refreshRequest;
+  const request2 = ++refreshRequest;
   setStatus("正在读取项目资产与任务…");
   const result = await Promise.all([api(`/projects/${project}/assets`), tasks(), nativeAssets(), recentPlans()]).catch((error) => {
-    if (current !== epoch || request !== refreshRequest) return null;
+    if (current !== epoch || request2 !== refreshRequest) return null;
     throw error;
   });
-  if (!result || current !== epoch || request !== refreshRequest) return;
+  if (!result || current !== epoch || request2 !== refreshRequest) return;
   const [data] = result;
   byId("assets").replaceChildren();
   for (const asset of data.assets)
@@ -851,19 +1099,19 @@ async function recentPlans() {
   }
   const current = epoch;
   const owner = project;
-  const request = ++plansRequest;
+  const request2 = ++plansRequest;
   let data;
   try {
     data = await api(
       `/projects/${owner}/assistance-plans?limit=${RECENT_PLANS_LIMIT}`
     );
   } catch (error) {
-    if (current !== epoch || request !== plansRequest) return;
+    if (current !== epoch || request2 !== plansRequest) return;
     list.replaceChildren();
     info2.textContent = `最近方案没读到：${errMsg(error)}。这不代表这个项目没有方案。`;
     return;
   }
-  if (current !== epoch || request !== plansRequest || owner !== project) return;
+  if (current !== epoch || request2 !== plansRequest || owner !== project) return;
   if (!Array.isArray(data?.plans)) {
     list.replaceChildren();
     info2.textContent = "未读回：响应里没有 plans 数组，因此不能说这个项目没有方案。";
@@ -916,13 +1164,13 @@ function selectedReferences() {
 async function verifyNative(asset) {
   const current = epoch;
   const owner = project;
-  const request = ++verificationRequest;
+  const request2 = ++verificationRequest;
   byId("native-info").textContent = "正在读取原生文件并校验 hash…";
   const data = await api(`/projects/${owner}/native-assets/${asset.id}/verify`).catch((error) => {
-    if (current !== epoch || request !== verificationRequest) return null;
+    if (current !== epoch || request2 !== verificationRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== verificationRequest) return;
+  if (!data || current !== epoch || request2 !== verificationRequest) return;
   byId("native-info").textContent = `${data.asset.kind.toUpperCase()} · ${data.asset.version_id} · ${data.asset.verification} · ${data.asset.byte_size} bytes · ${data.asset.sha256} · rights: ${data.asset.rights}。此校验不代替宿主重开或人工质量验收。`;
 }
 async function nativeAssets(append = false) {
@@ -933,14 +1181,14 @@ async function nativeAssets(append = false) {
   }
   const current = epoch;
   const owner = project;
-  const request = ++nativeRequest;
+  const request2 = ++nativeRequest;
   const data = await api(
     `/projects/${owner}/native-assets` + (append && nativeCursor ? `?after=${nativeCursor}` : "")
   ).catch((error) => {
-    if (current !== epoch || request !== nativeRequest) return null;
+    if (current !== epoch || request2 !== nativeRequest) return null;
     throw error;
   });
-  if (!data || current !== epoch || request !== nativeRequest) return;
+  if (!data || current !== epoch || request2 !== nativeRequest) return;
   if (!append) byId("native-assets").replaceChildren();
   for (const asset of data.assets)
     button$2("native-assets", `校验 ${asset.kind.toUpperCase()} · v${asset.version_no} · ${asset.version_id} · 数据库记录`, () => verifyNative(asset));
@@ -968,8 +1216,35 @@ async function sendImport() {
     byId("import-button").disabled = false;
   }
 }
+let deferredLegacyProjectRead = false;
+function fixedToolsAtConnect() {
+  const hash = typeof window !== "undefined" ? window.location?.hash : "";
+  if (typeof hash !== "string" || hash.split("?")[0] !== "#/tools") return false;
+  const params = new URLSearchParams(hash.split("?")[1]);
+  return params.has("tool") || params.has("connection");
+}
+function hydrateLegacyProject(retryIfDeferred = false) {
+  const generation = connectGeneration;
+  const owner = project;
+  void Promise.all([refresh(), loadDesignSystems(), refreshDesign()]).catch((error) => {
+    if (generation !== connectGeneration || owner !== project || !connected) return;
+    if (retryIfDeferred && error instanceof PageReadCancelledError) {
+      deferredLegacyProjectRead = true;
+      const hash = window.location.hash.split("?")[0];
+      if (hash === "" || hash === "#/compatibility") resumeDeferredLegacyProject();
+      return;
+    }
+    setStatus(`已连接，项目读回失败：${errMsg(error)}`, true);
+  });
+}
+function resumeDeferredLegacyProject() {
+  if (!deferredLegacyProjectRead || !connected || !token || !project) return;
+  deferredLegacyProjectRead = false;
+  hydrateLegacyProject(true);
+}
 async function connectLocalService(submittedToken = "") {
   const generation = ++connectGeneration;
+  deferredLegacyProjectRead = false;
   if (!submittedToken) {
     setStatus("正在连接本机设计服务…");
     try {
@@ -999,11 +1274,13 @@ async function connectLocalService(submittedToken = "") {
     byId("workspace").hidden = false;
     byId("connection").textContent = "本机已连接";
     setStatus("选择或新建项目。");
+    const fixed = fixedToolsAtConnect();
     if (typeof window !== "undefined" && typeof window.dispatchEvent === "function")
       window.dispatchEvent(new Event("hashchange"));
     if (project) {
       resetProject();
-      void Promise.all([refresh(), loadDesignSystems(), refreshDesign()]).catch((error) => setStatus(`已连接，项目读回失败：${errMsg(error)}`, true));
+      if (fixed) deferredLegacyProjectRead = true;
+      else hydrateLegacyProject();
     }
   } catch (error) {
     if (generation !== connectGeneration || token !== submittedToken) return;
@@ -1020,6 +1297,7 @@ byId("connect-form").onsubmit = async (event) => {
 };
 byId("disconnect").onclick = () => {
   connectGeneration += 1;
+  deferredLegacyProjectRead = false;
   token = "";
   connected = false;
   project = "";
@@ -1198,7 +1476,7 @@ function normaliseShape(live, template, prefix = "") {
         missing.push(field2);
       }
     } else if (want !== null && typeof want === "object") {
-      if (live[key] === null || typeof live[key] !== "object") {
+      if (live[key] === null || typeof live[key] !== "object" || Array.isArray(live[key])) {
         live[key] = {};
         missing.push(field2);
       }
@@ -1276,17 +1554,17 @@ const palettes = {
   // 专业审稿预设。色值按实际叠色实算过（见 .project-local/phase1-20261222-refine/
   // contrast-check.mjs），语义文字在所有不透明底色上 >= 4.5:1。
   pearl: {
-    shell: "#f7f7f8",
-    gradient: "#fdf0e6",
+    shell: "#f9f6f1",
+    gradient: "#fff1e8",
     nav: "#ffffff",
-    side: "#f0f2f4",
+    side: "#fbf8f4",
     panel: "#ffffff",
-    workspace: "#f1f3f5",
+    workspace: "#f8f5f0",
     accent: "#f47c32",
     inkTarget: "#b3490f",
-    text: "#202124",
-    muted: "#626770",
-    line: "#e1e4e8",
+    text: "#211f1c",
+    muted: "#625b51",
+    line: "#e9e1d7",
     success: "#1f6b4c",
     warning: "#8a5a00",
     danger: "#b3261e",
@@ -1360,8 +1638,8 @@ function mix(from, to, ratio) {
   const end = channels(to);
   return rgbHex(channels(from).map((channel, i) => channel + (end[i] - channel) * ratio));
 }
-function luminance(hex2) {
-  const [r, g, b] = channels(hex2).map((byte) => {
+function luminance(color) {
+  const [r, g, b] = (typeof color === "string" ? channels(color) : color).map((byte) => {
     const n = byte / 255;
     return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
   });
@@ -1393,17 +1671,22 @@ function semantic(t) {
     }
   }
   const accent = t.accent;
-  const tinted = (color) => mix(color, t.panel, 0.1);
-  const repairOnTint = (target) => {
-    for (let percent = 0; percent < 100; percent += 2) {
-      const candidate = mix(t.accent, p.inkTarget, percent / 100);
-      if (minimum(candidate, [...grounds, tinted(candidate)]) >= target) return candidate;
-    }
-    return p.inkTarget;
+  const tinted = (ink) => {
+    const mixed = channels(t.panel).map((value, i) => value * 0.9 + channels(ink)[i] * 0.1);
+    return [mixed, rgbHex(mixed)];
   };
-  const accentInk = repairOnTint(4.5);
+  const preferred = accent === p.accent ? p.inkTarget : accent;
+  const repairOnTint = (target, backgrounds) => {
+    for (let percent = 0; percent <= 100; percent += 2) {
+      const candidate = mix(preferred, toward, percent / 100);
+      if (minimum(candidate, backgrounds(candidate)) >= target) return candidate;
+    }
+    throw new Error("强调色无法达到可读对比度，请调整底色。");
+  };
+  const accentInk = repairOnTint(4.5, (candidate) => [...grounds, ...tinted(candidate)]);
   const onAccent = contrast(accent, "#000000") >= contrast(accent, "#ffffff") ? "#000000" : "#ffffff";
-  const focus = repairOnTint(3);
+  const focusGrounds = [...grounds, ...tinted(accentInk)];
+  const focus = repairOnTint(3, () => focusGrounds);
   const control = repair(p.line, toward, grounds, 3);
   const soft = mix(t.accent, t.panel, dark ? 0.82 : 0.88);
   return {
@@ -1416,8 +1699,8 @@ function semantic(t) {
     control,
     soft,
     textRatio: Math.min(...[p.text, p.muted, p.success, p.warning, p.danger, p.info].map((c) => minimum(c, grounds))),
-    accentRatio: Math.min(minimum(accentInk, [...grounds, tinted(accentInk)]), contrast(onAccent, accent)),
-    focusRatio: minimum(focus, grounds)
+    accentRatio: Math.min(minimum(accentInk, [...grounds, ...tinted(accentInk)]), contrast(onAccent, accent)),
+    focusRatio: minimum(focus, focusGrounds)
   };
 }
 function record$1(raw) {
@@ -1428,7 +1711,7 @@ function choice(key, value) {
   if (typeof value !== "string" || !Object.hasOwn(choices[key], value)) throw new Error(`选项无效：${key}。`);
   return value;
 }
-function hex(raw, key) {
+function hex$1(raw, key) {
   if (typeof raw !== "string" || !HEX.test(raw)) throw new Error(`${colors[key]}不是有效颜色，需为 #RRGGBB。`);
   return raw.toLowerCase();
 }
@@ -1451,13 +1734,13 @@ function readTheme(raw, imageFallback) {
     shadow: choice("shadow", value.shadow),
     motion: choice("motion", value.motion),
     review: choice("review", value.review),
-    shell: hex(value.shell, "shell"),
-    gradient: hex(value.gradient, "gradient"),
-    nav: hex(value.nav, "nav"),
-    side: hex(value.side, "side"),
-    panel: hex(value.panel, "panel"),
-    workspace: hex(value.workspace, "workspace"),
-    accent: hex(value.accent, "accent")
+    shell: hex$1(value.shell, "shell"),
+    gradient: hex$1(value.gradient, "gradient"),
+    nav: hex$1(value.nav, "nav"),
+    side: hex$1(value.side, "side"),
+    panel: hex$1(value.panel, "panel"),
+    workspace: hex$1(value.workspace, "workspace"),
+    accent: hex$1(value.accent, "accent")
   };
   semantic(t);
   if (value.image !== void 0 || t.background === "image") {
@@ -1813,7 +2096,7 @@ function renderAppearancePanel() {
   for (const key of Object.keys(paintFields)) {
     paintFields[key].oninput = () => {
       try {
-        update({ ...draft.active, [key]: hex(paintFields[key].value, key) });
+        update({ ...draft.active, [key]: hex$1(paintFields[key].value, key) });
       } catch (error) {
         status(message(error), true);
       }
@@ -1982,6 +2265,13 @@ function renderAppearancePanel() {
     el("p", { class: "view-hint" }, "仅调整本机界面，不修改项目、固定版本或素材像素。离开此区时，未保存的预览会还原。"),
     notice,
     el(
+      "div",
+      { class: "kb-actions appearance-actions" },
+      button$1("保存外观", save, true),
+      button$1("取消预览", () => cancel()),
+      button$1("恢复默认外观", () => update(preset(), "默认外观（珍珠白橙）正在预览；保存后生效，自定义主题不删除。"))
+    ),
+    el(
       "fieldset",
       { class: "appearance-group" },
       el("legend", {}, "主题与副本"),
@@ -2024,13 +2314,6 @@ function renderAppearancePanel() {
       )
     ),
     el(
-      "div",
-      { class: "kb-actions appearance-actions" },
-      button$1("保存外观", save, true),
-      button$1("取消预览", () => cancel()),
-      button$1("恢复默认外观", () => update(preset(), "默认外观（珍珠白橙）正在预览；保存后生效，自定义主题不删除。"))
-    ),
-    el(
       "details",
       { class: "appearance-portability" },
       el("summary", {}, "导入／导出外观配置"),
@@ -2055,6 +2338,336 @@ function renderAppearancePanel() {
   }
   return panel;
 }
+const DEFAULT_CHAT_PANEL_WIDTH = 460;
+const MIN_CHAT_PANEL_WIDTH = 345;
+const FALLBACK_MAX_CHAT_PANEL_WIDTH = 720;
+const MIN_WORKSPACE_PANEL_WIDTH = 400;
+const SPLIT_RESIZE_HANDLE_WIDTH = 4;
+const MIN_NORMAL_SPLIT_WIDTH = MIN_CHAT_PANEL_WIDTH + SPLIT_RESIZE_HANDLE_WIDTH + MIN_WORKSPACE_PANEL_WIDTH;
+function workspacePanelMinWidthForSplit(splitWidth) {
+  if (!Number.isFinite(splitWidth) || splitWidth <= 0) return MIN_WORKSPACE_PANEL_WIDTH;
+  return splitWidth < MIN_NORMAL_SPLIT_WIDTH ? 0 : MIN_WORKSPACE_PANEL_WIDTH;
+}
+function maxChatPanelWidthForSplit(splitWidth) {
+  if (!Number.isFinite(splitWidth) || splitWidth <= 0) return FALLBACK_MAX_CHAT_PANEL_WIDTH;
+  const workspaceMinWidth = workspacePanelMinWidthForSplit(splitWidth);
+  const viewportAwareMax = splitWidth - SPLIT_RESIZE_HANDLE_WIDTH - workspaceMinWidth;
+  const equalSplitWidth = Math.floor((splitWidth - SPLIT_RESIZE_HANDLE_WIDTH) / 2);
+  const responsiveMax = Math.max(FALLBACK_MAX_CHAT_PANEL_WIDTH, equalSplitWidth);
+  return Math.max(0, Math.min(responsiveMax, Math.floor(viewportAwareMax)));
+}
+function clampChatPanelWidth(width, maxWidth = FALLBACK_MAX_CHAT_PANEL_WIDTH) {
+  const effectiveMax = Math.max(0, Math.floor(maxWidth));
+  const effectiveMin = Math.min(MIN_CHAT_PANEL_WIDTH, effectiveMax);
+  return Math.min(effectiveMax, Math.max(effectiveMin, Math.round(width)));
+}
+function workspacePanelTrackForMinWidth(workspacePanelMinWidth) {
+  return workspacePanelMinWidth === 0 ? "minmax(0, 1fr)" : `minmax(${workspacePanelMinWidth}px, 1fr)`;
+}
+function resolveProjectSplitLayout(splitWidth, saved) {
+  const workspacePanelMinWidth = workspacePanelMinWidthForSplit(splitWidth);
+  const chatPanelMaxWidth = maxChatPanelWidthForSplit(splitWidth);
+  const preferredWidth = saved.width;
+  return {
+    chatPanelWidth: clampChatPanelWidth(preferredWidth, chatPanelMaxWidth),
+    chatPanelMaxWidth,
+    workspacePanelMinWidth,
+    workspacePanelTrack: workspacePanelTrackForMinWidth(workspacePanelMinWidth)
+  };
+}
+const K = Uint32Array.of(
+  1116352408,
+  1899447441,
+  3049323471,
+  3921009573,
+  961987163,
+  1508970993,
+  2453635748,
+  2870763221,
+  3624381080,
+  310598401,
+  607225278,
+  1426881987,
+  1925078388,
+  2162078206,
+  2614888103,
+  3248222580,
+  3835390401,
+  4022224774,
+  264347078,
+  604807628,
+  770255983,
+  1249150122,
+  1555081692,
+  1996064986,
+  2554220882,
+  2821834349,
+  2952996808,
+  3210313671,
+  3336571891,
+  3584528711,
+  113926993,
+  338241895,
+  666307205,
+  773529912,
+  1294757372,
+  1396182291,
+  1695183700,
+  1986661051,
+  2177026350,
+  2456956037,
+  2730485921,
+  2820302411,
+  3259730800,
+  3345764771,
+  3516065817,
+  3600352804,
+  4094571909,
+  275423344,
+  430227734,
+  506948616,
+  659060556,
+  883997877,
+  958139571,
+  1322822218,
+  1537002063,
+  1747873779,
+  1955562222,
+  2024104815,
+  2227730452,
+  2361852424,
+  2428436474,
+  2756734187,
+  3204031479,
+  3329325298
+);
+const rotate = (word, n) => word >>> n | word << 32 - n;
+class BoundedSha256 {
+  h = Uint32Array.of(
+    1779033703,
+    3144134277,
+    1013904242,
+    2773480762,
+    1359893119,
+    2600822924,
+    528734635,
+    1541459225
+  );
+  words = new Uint32Array(64);
+  tail = new Uint8Array(64);
+  length = 0;
+  pending = 0;
+  finished = false;
+  update(chunk) {
+    if (this.finished || !Number.isSafeInteger(this.length + chunk.length)) throw new Error("Digest state invalid");
+    this.length += chunk.length;
+    let cursor = 0;
+    if (this.pending) {
+      const take = Math.min(64 - this.pending, chunk.length);
+      this.tail.set(chunk.subarray(0, take), this.pending);
+      cursor = take;
+      this.pending += take;
+      if (this.pending === 64) {
+        this.process(this.tail, 0);
+        this.pending = 0;
+      } else return;
+    }
+    for (; cursor + 64 <= chunk.length; cursor += 64) this.process(chunk, cursor);
+    this.tail.set(chunk.subarray(cursor), 0);
+    this.pending = chunk.length - cursor;
+  }
+  process(block, start) {
+    const w = this.words;
+    for (let i = 0; i < 16; i++) {
+      const n = start + 4 * i;
+      w[i] = block[n] << 24 | block[n + 1] << 16 | block[n + 2] << 8 | block[n + 3];
+    }
+    for (let i = 16; i < 64; i++) {
+      const x = w[i - 15], y = w[i - 2];
+      w[i] = w[i - 16] + (rotate(x, 7) ^ rotate(x, 18) ^ x >>> 3) + w[i - 7] + (rotate(y, 17) ^ rotate(y, 19) ^ y >>> 10);
+    }
+    const state = this.h;
+    let a = state[0], b = state[1], c = state[2], d = state[3], e = state[4], f = state[5], g = state[6], h = state[7];
+    for (let i = 0; i < 64; i++) {
+      const t1 = h + (rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] | 0;
+      const t2 = (rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+      h = g;
+      g = f;
+      f = e;
+      e = d + t1 | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = t1 + t2 | 0;
+    }
+    state[0] += a;
+    state[1] += b;
+    state[2] += c;
+    state[3] += d;
+    state[4] += e;
+    state[5] += f;
+    state[6] += g;
+    state[7] += h;
+  }
+  hex() {
+    if (this.finished) throw new Error("Digest already finalized");
+    this.finished = true;
+    this.tail.fill(0, this.pending);
+    this.tail[this.pending] = 128;
+    if (this.pending >= 56) {
+      this.process(this.tail, 0);
+      this.tail.fill(0);
+    }
+    new DataView(this.tail.buffer).setBigUint64(56, BigInt(this.length) * 8n);
+    this.process(this.tail, 0);
+    return Array.from(this.h, (x) => x.toString(16).padStart(8, "0")).join("");
+  }
+}
+const BLOCK = 1024 * 1024;
+const NATIVE_LARGE_LIMIT = 64 * BLOCK;
+const hex = (value, length) => new RegExp("^[0-9a-f]{" + length + "}$").test(value);
+async function request(path, options, signal) {
+  if (!token || !path.startsWith("/v1/")) throw new Error("本地会话不可用，请连接后重试。");
+  const headers = new Headers(options.headers);
+  headers.set("Authorization", "Bearer " + token);
+  const response = await fetch("/api" + path, {
+    ...options,
+    headers,
+    cache: "no-store",
+    redirect: "error",
+    signal
+  });
+  if (!response.ok) {
+    const reported = await response.json().catch(() => ({}));
+    throw new Error(String(reported.error || "HTTP " + response.status));
+  }
+  return response;
+}
+async function stageLargeOriginal(path, file, format, binding, signal, stagePath, progress, baseResultId, dieline = false) {
+  const hash = new BoundedSha256();
+  for (let at = 0; at < file.size; at += BLOCK) {
+    signal.throwIfAborted();
+    hash.update(new Uint8Array(await file.slice(at, at + BLOCK).arrayBuffer()));
+  }
+  signal.throwIfAborted();
+  const digest2 = "sha256:" + hash.hex();
+  const root = path + (dieline ? "/dieline-upload-staging" : format === "pdf" ? "/print-upload-staging" : "/native-upload-staging");
+  const stage = await api(root, {
+    confirmed: true,
+    file_format: format,
+    binding_sha256: binding,
+    byte_size: file.size,
+    expected_sha256: digest2,
+    ...baseResultId ? { amend_result_id: baseResultId } : {}
+  });
+  if (stage.state !== "STAGED_ONLY" || !hex(stage.upload_id, 32) || stage.block_bytes !== BLOCK || stage.expected_sha256 !== digest2 || stage.format !== format || stage.size !== file.size || stage.amend_result_id !== (baseResultId ?? null) || !Number.isSafeInteger(stage.next_offset) || stage.next_offset < 0 || stage.next_offset > file.size || stage.next_offset !== file.size && stage.next_offset % BLOCK !== 0)
+    throw new Error("续传会话与当前选中的文件不匹配。");
+  const upload = root + "/" + stage.upload_id;
+  stagePath(upload);
+  for (let at = stage.next_offset; at < file.size; at += BLOCK) {
+    const end = Math.min(file.size, at + BLOCK);
+    const block = {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Upload-Offset": String(at)
+      },
+      body: file.slice(at, end)
+    };
+    let response;
+    try {
+      response = await request(upload, block, signal);
+    } catch (error) {
+      if (signal.aborted || !(error instanceof TypeError)) throw error;
+      progress("本地连接暂时中断，正在重试同一分块；未登记。");
+      response = await request(upload, block, signal);
+    }
+    const reply = await response.json();
+    if (reply.upload_id !== stage.upload_id || reply.next_offset !== end || reply.state !== "STAGED_ONLY")
+      throw new Error("暂存偏移无法确认。请重新选择同一文件，按真实进度续传。");
+    progress("已暂存 " + Math.round(end / file.size * 100) + "%；尚未登记。");
+  }
+  signal.throwIfAborted();
+  const receipt2 = await api(upload + "/seal", { confirmed: true });
+  if (receipt2.state !== "REGISTERED_ARTIFACT_ONLY" || receipt2.artifact.transport !== "FIXED_BINARY_STREAM" || receipt2.artifact.sha256 !== digest2 || receipt2.artifact.byte_size !== file.size || receipt2.artifact.format !== format || receipt2.artifact.amend_result_id !== baseResultId || !(dieline ? /^dieline-return-[0-9a-f]{32}$/ : format === "pdf" ? /^print-return-[0-9a-f]{32}$/ : /^native-return-[0-9a-f]{32}$/).test(receipt2.artifact.id))
+    throw new Error("封存回执与原件不匹配。");
+  return receipt2.artifact;
+}
+async function cancelLargeOriginal(upload) {
+  await request(upload, { method: "DELETE" }, AbortSignal.timeout(1e4));
+}
+async function downloadLargeOriginal(resultId, original, dieline = false) {
+  if (!hex(resultId, 32) || !navigator.storage?.getDirectory || original.byte_size < (original.format === "pdf" ? 64 : 8 * BLOCK + 1) || original.byte_size > NATIVE_LARGE_LIMIT)
+    throw new Error("当前环境不能流式保存这份原件。不会改为大内存下载。");
+  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("aiwork-fixed-downloads", { create: true });
+  const ownDirectory = dir;
+  if (ownDirectory.keys) {
+    let scanned = 0;
+    for await (const name of ownDirectory.keys()) {
+      if (++scanned > 64) break;
+      const match = /^(\d{13})-[0-9a-f-]{36}[.]part$/.exec(name);
+      if (match && Date.now() - Number(match[1]) > 24 * 60 * 6e4)
+        await dir.removeEntry(name).catch(() => {
+        });
+    }
+  }
+  const temp = Date.now() + "-" + crypto.randomUUID() + ".part";
+  const handle = await dir.getFileHandle(temp, { create: true });
+  let writer;
+  let link;
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 12e4);
+  try {
+    const suffix = dieline ? "/dieline-content" : original.format === "pdf" ? "/print-export-content" : "/editable-original-content";
+    const response = await request("/v1/results/" + resultId + suffix, { method: "GET" }, controller.signal);
+    if (!response.body || response.headers.get("X-Content-SHA256") !== original.sha256 || response.headers.get("Content-Type") !== "application/octet-stream" || response.headers.get("Content-Length") !== String(original.byte_size))
+      throw new Error("固定原件流响应与登记摘要或大小不符。");
+    writer = await handle.createWritable();
+    const reader = response.body.getReader();
+    const hash = new BoundedSha256();
+    let size = 0;
+    try {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > original.byte_size) throw new Error("原件字节超出登记大小。");
+        hash.update(part.value);
+        await writer.write(part.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (size !== original.byte_size || "sha256:" + hash.hex() !== original.sha256)
+      throw new Error("原件流未收到完整验证字节。");
+    await writer.close();
+    writer = void 0;
+    link = URL.createObjectURL(await handle.getFile());
+    const a = document.createElement("a");
+    a.href = link;
+    a.download = "historical-" + original.id + "." + original.format;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+    if (writer) await writer.abort().catch(() => {
+    });
+    const cleanup = async () => {
+      if (link) URL.revokeObjectURL(link);
+      await dir.removeEntry(temp).catch(() => {
+      });
+    };
+    if (link) setTimeout(() => {
+      void cleanup();
+    }, 6e4);
+    else await cleanup();
+  }
+}
+function localTime(t, side) {
+  return Math.min(Math.max(t - side.offset, 0), side.duration);
+}
 const modeLabels = {
   guided: "引导",
   copilot: "协作",
@@ -2077,6 +2690,9 @@ const stageLabels = {
   delivered: "已交付",
   archived: "已归档"
 };
+function isNativeFormat(value) {
+  return value === "xcf" || value === "psd";
+}
 const field = (name, input) => el("label", { class: "handoff-field" }, name, input);
 const textBox = (placeholder, max = 2e3) => el("textarea", { placeholder, maxlength: max, rows: 2 });
 const needed = (value, message2) => {
@@ -2127,6 +2743,68 @@ function handoffProgress(task) {
   else if (attempt.execution_state === "WAITING_HANDOFF") nextStep = "下载任务包，交给执行者后确认交接。";
   else if (attempt.execution_state === "HANDOFF_DECLARED") nextStep = "收到原件后，导入文件并填写交付说明。";
   return { attempt, current, change, technical, finished, nextStep };
+}
+function resultCompletionReadback(task, result) {
+  const current = handoffProgress(task).current;
+  const status = el("p", { role: "status", "aria-live": "polite" });
+  const reasons = el("div", {});
+  const historical = !current || current.result_id !== result.result_id || result.attempt_id !== task.current_attempt_id;
+  const evidenceTitle = historical ? "历史版本记录" : "当前完成依据";
+  const panel = el(
+    "section",
+    { class: "handoff-current-evidence", "aria-label": evidenceTitle },
+    el("h4", {}, evidenceTitle),
+    status,
+    reasons
+  );
+  if (historical) {
+    panel.dataset.evidenceState = "historical";
+    status.textContent = "这是历史版本。以下核验与签收只记录当时事实，不代表当前任务的完成依据。";
+    return { panel, refresh: async () => {
+    } };
+  }
+  const reload = el("button", { type: "button", class: "ghost-btn", onclick: () => void refresh2() }, "重新核对当前完成依据");
+  panel.append(reload);
+  let generation = 0;
+  async function refresh2() {
+    if (!panel.isConnected) return;
+    const requested = ++generation;
+    panel.dataset.evidenceState = "loading";
+    status.textContent = "正在读回当前固定版本的完成依据…";
+    reasons.replaceChildren();
+    reload.disabled = true;
+    try {
+      const read = await api(
+        "/v1/tasks/" + encodeURIComponent(task.task_id) + "/completion"
+      );
+      if (requested !== generation || !panel.isConnected) return;
+      if (typeof read?.supported !== "boolean" || typeof read.historical_fact !== "boolean" || !Array.isArray(read.problems) || read.problems.some((problem) => typeof problem !== "string") || !read.chain || read.chain.task_id !== task.task_id || read.chain.result_id !== result.result_id || read.chain.attempt_id !== task.current_attempt_id || read.supported && read.problems.length) throw new Error("当前依据的任务或固定版本未核对。");
+      panel.dataset.evidenceState = read.supported ? "current" : "insufficient";
+      status.textContent = read.supported ? "当前完成依据已读回。以下核验记录仍保留各自历史。" : read.historical_fact ? "有历史通过记录，当前完成依据不足。" : "当前完成依据不足。";
+      if (read.problems.length) reasons.replaceChildren(el("ul", {}, ...read.problems.map((problem) => {
+        const code = problem.split(" ", 1)[0];
+        const explanations = {
+          RETURNED_ASSET_UNREADABLE: "本版本原件当前不可读取，请检查或恢复原始文件。",
+          RETURNED_ASSET_BINDING_INVALID: "原件的固定版本身份无法核实，不能用其他版本替代。",
+          RETURNED_ASSET_VERSION_MISMATCH: "原件版本或摘要与固定记录不一致。",
+          DESIGN_PLAN_UNVERIFIABLE: "固定方案修订当前无法核实。",
+          DESIGN_PLAN_SUPERSEDED: "当前方案已有新版，请明确处理旧版依据。"
+        };
+        return el("li", {}, ...explanations[code] ? [
+          el("span", {}, explanations[code]),
+          el("small", { class: "handoff-evidence-code", lang: "en" }, problem)
+        ] : [el("span", {}, problem)]);
+      })));
+    } catch (error) {
+      if (requested === generation && panel.isConnected) {
+        panel.dataset.evidenceState = "unknown";
+        status.textContent = "当前完成依据未读回；不能沿用历史通过记录。" + errMsg(error);
+      }
+    } finally {
+      if (requested === generation && panel.isConnected) reload.disabled = false;
+    }
+  }
+  return { panel, refresh: refresh2 };
 }
 async function fixedResultImage(result) {
   const asset = result.raw.returnedAsset;
@@ -2457,8 +3135,48 @@ function videoTime(ms) {
   const seconds = (ms % 6e4 / 1e3).toFixed(3).padStart(6, "0");
   return minutes + ":" + seconds;
 }
+function fixedReviewMarkers(result) {
+  const markers = [];
+  const reviews = Array.isArray(result.verifications) ? result.verifications.filter((row) => row?.checks?.video_range != null) : [];
+  const counts = /* @__PURE__ */ new Map();
+  for (const row of reviews) counts.set(row.verification_id, (counts.get(row.verification_id) ?? 0) + 1);
+  const ref = result.raw.returnedVideo;
+  const duration = ref?.duration_ms ?? 0;
+  let rejected = 0;
+  for (const row of reviews) {
+    const range = row.checks.video_range;
+    if (!ref || ref.role !== "returned_video" || ref.media_type !== "video/mp4" || !Number.isSafeInteger(duration) || duration <= 0 || !/^sha256:[0-9a-f]{64}$/.test(ref.sha256) || !/^[0-9a-f]{32}$/.test(result.result_id) || !/^[0-9a-f]{64}$/.test(result.content_sha256) || typeof row.verification_id !== "string" || !/^[0-9a-f]{32}$/.test(row.verification_id) || counts.get(row.verification_id) !== 1 || row.axis !== "professional" || row.outcome !== "PENDING" || row.checks.revision_requested !== true || row.result_id !== result.result_id || row.subject_fingerprint !== result.content_sha256 || range.sha256 !== ref.sha256 || !Number.isSafeInteger(range.start_ms) || !Number.isSafeInteger(range.end_ms) || range.start_ms < 0 || range.end_ms < range.start_ms || range.end_ms > duration) {
+      rejected++;
+      continue;
+    }
+    const left = range.start_ms / duration * 100;
+    const right = range.end_ms / duration * 100;
+    markers.push({ id: row.verification_id, start: range.start_ms, end: range.end_ms, left, width: right - left });
+  }
+  markers.sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
+  return { markers, rejected };
+}
+function reviewMarkerSeekable(player, marker) {
+  if (player.hidden || !player.isConnected || player.readyState < 1 || !Number.isFinite(player.duration) || marker.end / 1e3 > player.duration) return false;
+  for (let i = 0; i < player.seekable.length; i++) {
+    if (Number.isFinite(player.seekable.start(i)) && Number.isFinite(player.seekable.end(i)) && marker.start / 1e3 >= player.seekable.start(i) && marker.end / 1e3 <= player.seekable.end(i)) return true;
+  }
+  return false;
+}
 const videoInspectorKey = "aiwork:video-inspector:v1";
 let videoInspectorPreference;
+const videoInspectorWidthKey = "aiwork:video-inspector-width:v1";
+let videoInspectorWidthPreference;
+function savedVideoInspectorWidth() {
+  if (videoInspectorWidthPreference !== void 0) return videoInspectorWidthPreference ?? void 0;
+  try {
+    const saved = globalThis.localStorage?.getItem(videoInspectorWidthKey);
+    const width = saved && /^\d+$/.test(saved) ? Number(saved) : Number.NaN;
+    return Number.isSafeInteger(width) && width >= MIN_CHAT_PANEL_WIDTH ? width : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function videoInspectorCollapsed() {
   if (videoInspectorPreference !== void 0) return videoInspectorPreference;
   try {
@@ -2470,12 +3188,72 @@ function videoInspectorCollapsed() {
 function videoInspectorLayout(content, inspector, version) {
   inspector.id = "handoff-video-inspector-" + content.dataset.reviewResult;
   const toggle = el("button", { type: "button", class: "ghost-btn", "aria-controls": inspector.id });
+  const slider = el("input", {
+    type: "range",
+    min: MIN_CHAT_PANEL_WIDTH,
+    step: 1,
+    "aria-label": "审片检查器宽度",
+    "aria-controls": inspector.id
+  });
+  const widthLabel = el("span", {}, "检查器宽度");
+  const reset = el("button", { type: "button", class: "ghost-btn" }, "恢复默认宽度");
+  const widthControls = el("div", { class: "handoff-review-width" }, widthLabel, slider, reset);
+  let lastMeasuredMax;
+  const measure = () => {
+    if (!content.isConnected || !content.closest(".handoff-review-stage,.handoff-focused-page")) {
+      widthControls.hidden = true;
+      return;
+    }
+    const style = getComputedStyle(content);
+    const gap = Number.parseFloat(style.columnGap) || 0;
+    const w = content.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0) - gap + SPLIT_RESIZE_HANDLE_WIDTH;
+    const horizontal = Number.isFinite(w) && w >= MIN_CHAT_PANEL_WIDTH + SPLIT_RESIZE_HANDLE_WIDTH + MIN_WORKSPACE_PANEL_WIDTH && style.display === "grid";
+    content.dataset.inspectorLayout = horizontal ? "split" : "stacked";
+    widthControls.hidden = !horizontal || inspector.hidden;
+    if (!horizontal) {
+      content.style.removeProperty("--aiwork-review-inspector-width");
+      lastMeasuredMax = void 0;
+      return;
+    }
+    const saved = savedVideoInspectorWidth();
+    const layout = resolveProjectSplitLayout(w, {
+      width: saved ?? DEFAULT_CHAT_PANEL_WIDTH
+    });
+    lastMeasuredMax = layout.chatPanelMaxWidth;
+    content.style.setProperty("--aiwork-review-inspector-width", layout.chatPanelWidth + "px");
+    slider.max = String(layout.chatPanelMaxWidth);
+    slider.value = String(layout.chatPanelWidth);
+    slider.setAttribute("aria-valuetext", layout.chatPanelWidth + " 像素");
+    slider.disabled = layout.chatPanelMaxWidth <= MIN_CHAT_PANEL_WIDTH;
+    reset.disabled = saved === void 0;
+  };
+  widthControls.hidden = true;
+  slider.oninput = () => {
+    const width = Number(slider.value);
+    if (lastMeasuredMax === void 0 || !Number.isSafeInteger(width) || width < MIN_CHAT_PANEL_WIDTH || width > lastMeasuredMax || inspector.hidden) return;
+    videoInspectorWidthPreference = width;
+    try {
+      globalThis.localStorage?.setItem(videoInspectorWidthKey, String(width));
+    } catch {
+    }
+    measure();
+  };
+  reset.onclick = () => {
+    videoInspectorWidthPreference = null;
+    try {
+      globalThis.localStorage?.removeItem(videoInspectorWidthKey);
+    } catch {
+    }
+    measure();
+  };
   const apply2 = (collapsed = videoInspectorCollapsed()) => {
     if (collapsed && inspector.contains(document.activeElement)) toggle.focus({ preventScroll: true });
     inspector.hidden = collapsed;
     content.dataset.inspector = collapsed ? "collapsed" : "expanded";
     toggle.setAttribute("aria-expanded", String(!collapsed));
     toggle.textContent = collapsed ? "展开审片检查器" : "收起审片检查器";
+    widthControls.hidden = collapsed;
+    measure();
   };
   toggle.onclick = () => {
     const collapsed = !inspector.hidden;
@@ -2490,12 +3268,32 @@ function videoInspectorLayout(content, inspector, version) {
     "div",
     { class: "handoff-review-toolbar" },
     el("span", {}, "审片 · " + version),
+    widthControls,
     toggle
   ));
   apply2();
+  if (typeof requestAnimationFrame === "function" && typeof ResizeObserver === "function" && typeof MutationObserver === "function") {
+    requestAnimationFrame(() => {
+      if (!content.isConnected) return;
+      const observer = new ResizeObserver(measure);
+      const lifecycle = new MutationObserver(() => {
+        if (!content.isConnected) {
+          observer.disconnect();
+          lifecycle.disconnect();
+        } else if (Boolean(content.closest(".handoff-review-stage,.handoff-focused-page")) !== wasFocused) {
+          wasFocused = !wasFocused;
+          measure();
+        }
+      });
+      let wasFocused = Boolean(content.closest(".handoff-review-stage,.handoff-focused-page"));
+      lifecycle.observe(document.body, { childList: true, subtree: true });
+      observer.observe(content);
+      measure();
+    });
+  }
   return apply2;
 }
-function fixedVideoPlayer(result, action) {
+function fixedVideoPlayer(result, action, comparison = false, versionLabel = "固定版本") {
   const ref = result.raw.returnedVideo;
   const player = el("video", {
     controls: "",
@@ -2526,10 +3324,63 @@ function fixedVideoPlayer(result, action) {
   scrub.oninput = () => {
     if (!scrub.disabled && player.readyState >= 1) player.currentTime = Number(scrub.value) / 1e3;
   };
+  let metadataReady = false;
+  let readiness = () => {
+  };
+  const markerFacts = fixedReviewMarkers(result);
+  const markerFeedback = el("p", { class: "review-marker-message", role: "status" }, "原件核验并可定位后，选择历史退回时码。");
+  const markerButtons = markerFacts.markers.map((marker) => {
+    const time = videoTime(marker.start) + (marker.end === marker.start ? " · 单点" : " – " + videoTime(marker.end));
+    const fill = el("span", { class: "review-marker-fill", "aria-hidden": "true" });
+    fill.style.setProperty("--review-marker-left", marker.left + "%");
+    fill.style.setProperty("--review-marker-width", marker.width + "%");
+    const button2 = el(
+      "button",
+      {
+        type: "button",
+        class: "ghost-btn review-marker",
+        disabled: true,
+        "data-review-marker": marker.id,
+        "data-review-start-ms": String(marker.start),
+        "data-review-end-ms": String(marker.end),
+        "aria-label": "定位本版历史退回意见 " + time,
+        onclick: () => {
+          if (!url || !metadataReady || button2.disabled || !button2.isConnected || !reviewMarkerSeekable(player, marker)) return;
+          try {
+            player.pause();
+            player.currentTime = marker.start / 1e3;
+            markerFeedback.textContent = "已请求定位至 " + videoTime(marker.start) + "；以本机播放位置读回为准。";
+          } catch {
+            markerFeedback.textContent = "当前浏览器未接受该时码的定位请求。";
+          }
+        }
+      },
+      el("span", { class: "review-marker-time" }, time),
+      el("span", { class: "review-marker-track", "aria-hidden": "true" }, fill)
+    );
+    return { marker, button: button2 };
+  });
+  const markerPanel = markerButtons.length || markerFacts.rejected ? el(
+    "section",
+    { class: "review-marker-panel", "aria-label": "本版历史退回时码" },
+    el("h4", {}, versionLabel + " · 历史退回时码 · " + markerButtons.length),
+    ...markerFacts.rejected ? [el("p", { class: "view-hint" }, "有 " + markerFacts.rejected + " 条时码未核对，未提供定位。")] : [],
+    ...markerButtons.map((row) => row.button),
+    ...markerButtons.length ? [markerFeedback] : []
+  ) : null;
+  const refreshMarkers = () => {
+    for (const { marker, button: button2 } of markerButtons)
+      button2.disabled = !url || !metadataReady || !reviewMarkerSeekable(player, marker);
+  };
+  player.onprogress = player.oncanplay = player.ondurationchange = refreshMarkers;
   player.onloadedmetadata = () => {
+    if (!url) return;
+    metadataReady = true;
     scrub.disabled = false;
     timeline.hidden = false;
     showTime();
+    refreshMarkers();
+    readiness();
   };
   player.ontimeupdate = player.onseeked = showTime;
   const status = el("p", { role: "status" }, "外部送审代理：" + ref.width + " × " + ref.height + " · " + videoTime(ref.duration_ms) + "。容器已探查，不等于专业签收。");
@@ -2555,7 +3406,53 @@ function fixedVideoPlayer(result, action) {
   );
   let url;
   let observer;
+  const frameStatus = el("small", { class: "handoff-video-frame-proof", "data-frame-state": "unavailable" }, "尚未读取固定视频");
+  let frameGeneration = 0;
+  let frameHandle;
+  let lastFrameUpdate = -Infinity;
+  const resetFrame = (state, message2) => {
+    ++frameGeneration;
+    if (frameHandle !== void 0 && typeof player.cancelVideoFrameCallback === "function")
+      player.cancelVideoFrameCallback(frameHandle);
+    frameHandle = void 0;
+    lastFrameUpdate = -Infinity;
+    delete frameStatus.dataset.frameMs;
+    frameStatus.dataset.frameState = state;
+    frameStatus.textContent = message2;
+  };
+  const refreshFrameEvidence = () => {
+    if (!comparison) return;
+    resetFrame("pending", "等待实际呈现帧");
+    if (!url) {
+      resetFrame("unavailable", "尚未读取固定视频");
+      return;
+    }
+    if (typeof player.requestVideoFrameCallback !== "function" || typeof player.cancelVideoFrameCallback !== "function") {
+      resetFrame("unsupported", "此浏览器不支持呈现帧回执");
+      return;
+    }
+    const generation = frameGeneration, source = url;
+    const next = () => {
+      frameHandle = player.requestVideoFrameCallback((now, metadata) => {
+        if (generation !== frameGeneration || source !== url) return;
+        frameHandle = void 0;
+        const ms = Math.round(metadata.mediaTime * 1e3);
+        if (player.readyState >= 2 && Number.isSafeInteger(ms) && ms >= 0 && ms <= ref.duration_ms && (player.paused || now - lastFrameUpdate >= 250)) {
+          frameStatus.dataset.frameState = "presented";
+          frameStatus.dataset.frameMs = String(ms);
+          frameStatus.textContent = "呈现帧回执：" + videoTime(ms);
+          lastFrameUpdate = now;
+        }
+        next();
+      });
+    };
+    next();
+  };
+  if (comparison) player.addEventListener("seeking", () => {
+    if (frameStatus.dataset.frameState !== "pending") refreshFrameEvidence();
+  });
   const cleanup = () => {
+    if (comparison) resetFrame("unavailable", "尚未读取固定视频");
     observer?.disconnect();
     if (url) URL.revokeObjectURL(url);
     url = void 0;
@@ -2563,9 +3460,20 @@ function fixedVideoPlayer(result, action) {
     player.hidden = true;
     timeline.hidden = true;
     scrub.disabled = true;
+    metadataReady = false;
+    refreshMarkers();
+    markerFeedback.textContent = "原件核验并可定位后，选择历史退回时码。";
+    readiness();
+  };
+  const disposePreview = () => {
+    const hadSource = url !== void 0;
+    player.pause();
+    cleanup();
+    if (hadSource) player.load();
   };
   const readVideo = action("读取此固定视频", async () => {
-    cleanup();
+    if (comparison) disposePreview();
+    else cleanup();
     status.textContent = "正在核验该版视频字节…";
     try {
       const read = await api(
@@ -2586,13 +3494,17 @@ function fixedVideoPlayer(result, action) {
       };
       player.src = url;
       player.hidden = false;
+      refreshFrameEvidence();
       status.textContent = "已核对原始字节。本机播放仅作审稿，不代表交付或专业验收。";
       requestAnimationFrame(() => {
         if (player.isConnected && !player.hidden && document.activeElement === document.body)
           player.focus({ preventScroll: true });
       });
       observer = new MutationObserver(() => {
-        if (!panel.isConnected) cleanup();
+        if (!panel.isConnected) {
+          if (comparison) disposePreview();
+          else cleanup();
+        }
       });
       observer.observe(document.body, { childList: true, subtree: true });
     } catch (error) {
@@ -2600,21 +3512,205 @@ function fixedVideoPlayer(result, action) {
       throw error;
     }
   });
-  const panel = el(
+  const panel = comparison ? el(
+    "div",
+    { class: "handoff-video-panel handoff-video-comparison-player" },
+    el("div", { class: "handoff-video-compare-viewport" }, player),
+    el("div", { class: "handoff-video-controls" }, readVideo, status, frameStatus),
+    el(
+      "details",
+      { class: "handoff-video-independent-track" },
+      el("summary", {}, "独立时间轴", ...markerPanel ? [" · 历史时码"] : []),
+      timeline,
+      ...markerPanel ? [markerPanel] : []
+    )
+  ) : el(
     "div",
     { class: "handoff-video-panel" },
     player,
     timeline,
+    ...markerPanel ? [markerPanel] : [],
     el("div", { class: "handoff-video-controls" }, readVideo, status)
   );
-  return { panel, rangeFields, selectedRange: () => {
-    if (!start.value && !end.value) return;
-    const a = Math.round(start.valueAsNumber * 1e3);
-    const b = Math.round(end.valueAsNumber * 1e3);
-    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < a || b > ref.duration_ms)
-      throw new Error("请输入本版时长内有效的起止时间。");
-    return { start_ms: a, end_ms: b, sha256: ref.sha256 };
-  } };
+  return {
+    panel,
+    rangeFields,
+    previewPlayer: player,
+    disposePreview,
+    refreshFrameEvidence,
+    onPreviewReadiness: (callback) => {
+      readiness = callback;
+    },
+    previewDuration: () => {
+      const duration = Math.floor(player.duration * 1e3);
+      if (!url || !metadataReady || player.hidden || player.readyState < 1 || !Number.isSafeInteger(duration) || duration <= 0 || !Number.isSafeInteger(ref.duration_ms) || ref.duration_ms <= 0) return void 0;
+      if (!player.seekable.length || player.seekable.start(0) > 0) return void 0;
+      const seekableEnd = Math.floor(player.seekable.end(0) * 1e3);
+      if (!Number.isSafeInteger(seekableEnd) || seekableEnd <= 0) return void 0;
+      return Math.min(duration, ref.duration_ms, seekableEnd);
+    },
+    selectedRange: () => {
+      if (!start.value && !end.value) return;
+      const a = Math.round(start.valueAsNumber * 1e3);
+      const b = Math.round(end.valueAsNumber * 1e3);
+      if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < a || b > ref.duration_ms)
+        throw new Error("请输入本版时长内有效的起止时间。");
+      return { start_ms: a, end_ms: b, sha256: ref.sha256 };
+    }
+  };
+}
+function fixedVideoComparison(task, action) {
+  const entries = task.results.map((row, i) => ({ row, label: "返回版本 v" + (i + 1) })).filter(({ row }) => Boolean(row.raw.returnedVideo));
+  const choose = (name, position) => {
+    const select = el("select", { "aria-label": name }, ...entries.map(({ row, label: label2 }) => option(row.result_id, label2)));
+    select.value = entries[position].row.result_id;
+    return select;
+  };
+  const left = choose("左侧固定视频", entries.length - 2);
+  const right = choose("右侧固定视频", entries.length - 1);
+  const status = el("p", { role: "status" }, "选择两版并打开，分别读取固定视频。");
+  const output = el("div", { class: "handoff-video-compare-grid", "data-zoom": "100" });
+  const zoom = el("select", { "aria-label": "双版预览缩放" }, ...[100, 125, 150, 200].map((n) => option(String(n), n + "%")));
+  zoom.onchange = () => {
+    if (!["100", "125", "150", "200"].includes(zoom.value)) return;
+    output.dataset.zoom = zoom.value;
+    output.style.setProperty("--review-video-zoom", String(Number(zoom.value) / 100));
+  };
+  const shared = el("input", {
+    type: "range",
+    min: "0",
+    max: "0",
+    step: "1",
+    value: "0",
+    "aria-label": "两版共同经过时间（毫秒）"
+  });
+  shared.disabled = true;
+  const requested = el("output", { class: "review-clock" });
+  const actual = el("p", { class: "handoff-compare-hint" });
+  const readouts = el("div", { class: "handoff-video-controls" }, field("两版共同经过时间", shared), requested);
+  let pair = [];
+  let requestedMs = null;
+  let seekFailure = false;
+  const durations = () => {
+    const values = pair.map((side) => side.previewDuration());
+    return values.length === 2 && values.every((n) => n !== void 0) ? values : void 0;
+  };
+  const update = () => {
+    const times = durations();
+    shared.disabled = !times;
+    if (!times) {
+      requestedMs = null;
+      requested.textContent = "未就绪";
+      actual.textContent = "两版均须通过固定字节核验并读回可播放时长，才可共同定位。";
+      return;
+    }
+    const commonMs = Math.min(...times);
+    shared.max = String(commonMs);
+    shared.value = String(Math.min(requestedMs ?? 0, commonMs));
+    shared.setAttribute("aria-valuetext", videoTime(Number(shared.value)));
+    requested.textContent = requestedMs === null ? "尚未共同定位" : videoTime(Number(shared.value)) + "（请求）";
+    const observed = pair.map((side) => side.previewPlayer.currentTime);
+    const timeline = "共同经过时间至 " + videoTime(commonMs) + "。";
+    const values = observed.every(Number.isFinite) ? "左 " + videoTime(Math.round(observed[0] * 1e3)) + " / 右 " + videoTime(Math.round(observed[1] * 1e3)) : "当前时刻未读回";
+    actual.textContent = timeline + values + "。" + (seekFailure ? " 至少一侧没有接受定位请求。" : "") + (pair.some((side) => side.previewPlayer.seeking) ? " 正在定位。" : pair.some((side) => !side.previewPlayer.paused) ? " 独立播放中。" : " 已暂停或独立定位。") + "共同定位仅对齐经过时间，不证明画面或帧同步。";
+  };
+  const clear = () => {
+    const previous = pair;
+    pair = [];
+    for (const side of previous) side.disposePreview();
+    requestedMs = null;
+    seekFailure = false;
+    output.replaceChildren();
+    shared.value = "0";
+    shared.max = "0";
+    update();
+  };
+  left.onchange = right.onchange = () => {
+    clear();
+    status.textContent = "版本选择已更改。请打开并重新读取这一组固定视频。";
+  };
+  shared.oninput = () => {
+    const times = durations();
+    const ms = Number(shared.value);
+    if (!times || shared.disabled || !Number.isSafeInteger(ms) || ms < 0 || ms > Math.min(...times)) {
+      update();
+      return;
+    }
+    requestedMs = ms;
+    seekFailure = false;
+    for (const [index, side] of pair.entries()) {
+      const player = side.previewPlayer;
+      try {
+        player.pause();
+        const t = localTime(ms / 1e3, { offset: 0, duration: times[index] / 1e3 });
+        if (Math.abs(player.currentTime - t) > 5e-4) {
+          side.refreshFrameEvidence();
+          player.currentTime = t;
+        }
+      } catch {
+        seekFailure = true;
+      }
+    }
+    update();
+  };
+  const open = el("button", { type: "button", class: "ghost-btn", onclick: () => {
+    clear();
+    const a = entries.find((entry) => entry.row.result_id === left.value), b = entries.find((entry) => entry.row.result_id === right.value);
+    if (!a || !b || a.row.result_id === b.row.result_id) {
+      status.textContent = "请选择同一任务中的两个不同固定视频版本。";
+      return;
+    }
+    const selected = [a, b];
+    pair = selected.map(({ row, label: label2 }) => fixedVideoPlayer(row, action, true, label2));
+    for (const [index, side] of pair.entries()) {
+      const { row, label: label2 } = selected[index];
+      side.previewPlayer.setAttribute("aria-label", label2 + " 固定视频");
+      side.onPreviewReadiness(() => {
+        if (pair.includes(side)) update();
+      });
+      for (const event of ["timeupdate", "seeking", "seeked", "play", "pause", "error", "emptied", "progress", "canplay", "loadeddata", "durationchange"])
+        side.previewPlayer.addEventListener(event, () => {
+          if (pair.includes(side)) update();
+        });
+      const ref = row.raw.returnedVideo;
+      output.append(el(
+        "section",
+        { class: "handoff-video-compare-pane" },
+        el(
+          "header",
+          { class: "handoff-video-compare-head" },
+          el("h4", {}, label2),
+          el("small", {}, (row.raw.filename || row.result_id) + " · " + ref.width + " × " + ref.height + " · " + videoTime(ref.duration_ms)),
+          el("details", { class: "handoff-video-checksum" }, el("summary", {}, ref.sha256.slice(0, 19) + "…"), el("code", {}, ref.sha256))
+        ),
+        side.panel
+      ));
+    }
+    status.textContent = "已选中两个固定成果；请分别读取。只读对照，不改变审批、授权或交付状态。";
+    update();
+  } }, "打开两版审片");
+  const body = el(
+    "div",
+    { class: "handoff-comparison-body handoff-media-first" },
+    el("div", { class: "handoff-compare-controls" }, field("左侧版本", left), field("右侧版本", right), open, field("预览缩放", zoom)),
+    status,
+    readouts,
+    actual,
+    output
+  );
+  const focus = el("button", {
+    type: "button",
+    class: "ghost-btn handoff-compare-focus",
+    onclick: () => openReviewStage("固定视频并排审片", body, focus)
+  }, "进入双版专注审片");
+  update();
+  return el(
+    "details",
+    { class: "handoff-card handoff-video-comparison-card" },
+    el("summary", {}, "对比两个固定视频版本"),
+    focus,
+    body
+  );
 }
 function queueTask(project2, task) {
   const next = el("small", { "aria-live": "polite" });
@@ -2655,7 +3751,14 @@ function queueTask(project2, task) {
   );
 }
 let freshRequirement = null;
-function freshStart() {
+function bindFreshRequirement(projectId) {
+  if (freshRequirement && freshRequirement.project === null)
+    freshRequirement = { ...freshRequirement, project: projectId };
+}
+function freshRequirementText(projectId) {
+  return freshRequirement?.project === projectId ? freshRequirement.text : "";
+}
+function freshDemandForm() {
   const requirement = textBox("例如：制作一张新品发布图，交回可编辑原件。");
   requirement.required = true;
   const error = el("p", { role: "alert" });
@@ -2681,6 +3784,10 @@ function freshStart() {
     ),
     error
   );
+  return form;
+}
+function freshStart() {
+  const form = freshDemandForm();
   const isV3 = typeof document !== "undefined" && document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3";
   if (!isV3) return el(
     "section",
@@ -2690,9 +3797,10 @@ function freshStart() {
     el("p", {}, "整理清楚想完成的工作，再交给合适的专业软件或协作者。"),
     form
   );
-  const entry = (href, title, note) => el(
+  const entry = (href, title, note, icon) => el(
     "a",
     { class: "v3-home-entry", href },
+    el("span", { class: "v3-home-entry-icon", "aria-hidden": "true" }, icon),
     el("span", { class: "v3-home-entry-title" }, title),
     el("small", {}, note),
     el("span", { class: "v3-home-entry-arrow", "aria-hidden": "true" }, "↗")
@@ -2703,19 +3811,29 @@ function freshStart() {
     el(
       "header",
       { class: "v3-home-head" },
-      el("small", { class: "v3-home-kicker" }, "AIWORK · 本机工作台"),
-      el("h3", {}, "从这里开始"),
-      el("p", {}, "本机还没有项目与任务，所以这里不展示示例作品。下面每个入口都通向真实页面；需求成形以后再整理任务，表单按需展开。")
+      el(
+        "div",
+        {},
+        el("small", { class: "v3-home-kicker" }, "AIWORK · 本机工作台"),
+        el("h3", { tabindex: "-1", "data-route-focus": "true" }, "从这里开始"),
+        el("p", {}, "先浏览灵感、资料与专业工具，再决定需要交付什么。需求成形以后再整理任务。")
+      ),
+      el(
+        "div",
+        { class: "v3-home-tool-shortcut" },
+        el("a", { href: "#/tools", class: "ghost-btn" }, "浏览专业软件与连接"),
+        el("small", {}, "查看登记、连接和授权依据，不启动软件。")
+      )
     ),
     el(
       "div",
       { class: "v3-home-entries" },
-      entry("#/intake", "灵感", "登记想法与线索"),
-      entry("#/knowledge", "资料与提示词", "检索本机资料、提示词与专家规则"),
-      entry("#/prompts", "提示词资产", "模板、专家与品牌规则"),
-      entry("#/brand-systems", "品牌与系统", "已登记的品牌系统与设计规范"),
-      entry("#/projects", "项目", "本机项目与素材"),
-      entry("#/result-canvas", "成果画布", "按项目索引外部产物与固定版本")
+      entry("#/intake", "灵感", "登记想法与线索", "✦"),
+      entry("#/knowledge", "资料与规范", "检索本机资料、方法与专家规则", "≡"),
+      entry("#/knowledge?scope=prompt", "提示词资产", "浏览可复用提示词与固定修订", "⌘"),
+      entry("#/brand-systems", "品牌与系统", "已登记的品牌系统与设计规范", "◇"),
+      entry("#/projects", "项目", "本机项目与素材", "▤"),
+      entry("#/result-canvas", "成果画布", "按项目索引外部产物与固定版本", "▦")
     ),
     el(
       "details",
@@ -2725,7 +3843,7 @@ function freshStart() {
     )
   );
 }
-function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse) {
+function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse, homeSections = []) {
   freshRequirement = null;
   const queue = el("div", { "aria-live": "polite" });
   const records = el("div", { "aria-live": "polite" });
@@ -2741,19 +3859,29 @@ function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse) {
   );
   const focus = el("div", { "aria-live": "polite" });
   const load = el("button", { type: "button", class: "ghost-btn", onclick: refreshQueue }, "刷新跨项目待办");
-  const regular = el(
-    "div",
-    { class: "v2-queue" },
-    el(
-      "div",
-      { class: "actions v3-inspiration-shortcuts" },
-      el("a", { class: "ghost-btn", href: "#/knowledge" }, "浏览灵感与提示词"),
-      el("a", { class: "ghost-btn", href: "#/result-canvas" }, "查找项目成果")
-    ),
-    focus,
+  const queueContents = [
     el("div", { class: "v2-queue-filters" }, field("项目", projectFilter), field("状态", statusFilter), load),
     el("section", { class: "panel" }, el("h3", {}, "设计交接待办"), queue),
     el("section", { class: "panel" }, el("h3", {}, "工作与维护记录"), records)
+  ];
+  const regular = el(
+    "div",
+    { class: "v2-queue v3-home-flow" },
+    focus,
+    ...homeSections,
+    ...typeof document !== "undefined" && document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3" ? [el("details", { class: "v3-home-demand v3-new-demand" }, el("summary", {}, "从一条新需求开始"), freshDemandForm())] : [],
+    ...homeSections.length > 1 ? [] : [el(
+      "nav",
+      { class: "v3-home-shortcuts", "aria-label": "工作台常用入口" },
+      el("a", { class: "ghost-btn", href: "#/knowledge" }, "浏览灵感与提示词"),
+      el("a", { class: "ghost-btn", href: "#/result-canvas" }, "查找项目成果")
+    )],
+    el(
+      "details",
+      { class: "v3-home-task-list" },
+      el("summary", {}, "展开交接待办与维护记录"),
+      ...queueContents
+    )
   );
   const first = el("div", { hidden: "", class: "v2-start-route" }, freshStart());
   let previous;
@@ -2769,16 +3897,37 @@ function handoffQueue(legacyProjectsKnownEmpty = false, setFirstUse) {
     const registry = { unified: subset };
     const latest = [...ledger.tasks].filter((task) => !taskIsClosed(task) && subset.some((row) => row.project_id === task.project_id)).sort((left, right) => (right.updated_at ?? "").localeCompare(left.updated_at ?? ""))[0];
     const project2 = latest && subset.find((row) => row.project_id === latest.project_id);
+    const compact = (value, length) => {
+      const points = Array.from(value);
+      return points.length > length ? points.slice(0, length).join("") + "…" : value;
+    };
     focus.replaceChildren(...latest && project2 ? [el(
       "section",
-      { class: "v2-current-task" },
-      el("small", {}, "最近更新的未结束任务 · " + project2.display_name),
-      el("h3", {}, latest.title),
+      { class: "v3-home-resume", "aria-label": "最近任务" },
       el(
         "div",
-        { class: "actions" },
+        { class: "v3-home-resume-summary" },
+        el(
+          "div",
+          { class: "v3-home-resume-meta" },
+          el("h3", {}, "继续上次任务"),
+          el("span", { class: "tag neutral" }, lifecycleLabels[latest.lifecycle] ?? latest.lifecycle)
+        ),
+        el("p", { class: "v3-home-resume-title" }, compact(latest.title, 80)),
+        el("small", {}, compact(project2.display_name, 48))
+      ),
+      el(
+        "div",
+        { class: "v3-home-resume-actions" },
         el("a", { class: "primary-btn", href: latest.kind === "design" ? pageLink(project2.project_id, latest.task_id) : recordLink(project2.project_id, latest.task_id) }, "继续任务"),
         ...project2.source === "design" ? [el("a", { class: "ghost-btn", href: "#/result-canvas?" + new URLSearchParams({ project: project2.project_id }) }, "浏览本项目成果")] : []
+      ),
+      el(
+        "details",
+        { class: "v3-home-resume-details" },
+        el("summary", {}, "展开完整任务名"),
+        el("p", {}, latest.title),
+        el("small", {}, "项目：" + project2.display_name)
       )
     )] : []);
     const designProjects = registry.unified.filter((project22) => project22.source === "design");
@@ -2868,27 +4017,30 @@ const observedAttemptStates = {
 };
 function unifiedObservation(ongoingOnly) {
   const projects2 = el("select", { "aria-label": "观察项目", disabled: true }, option("", "全部项目"));
-  const content = el("div", { class: "observation-queue", "aria-live": "polite" });
+  const kindFilter = el("select", { "aria-label": "任务类型筛选", disabled: true }, option("", "全部类型"));
+  const content = el("div", { class: "observation-queue" });
   const inspectorTitle = el("h4", { tabindex: "-1" }, "任务核对");
   const inspectorStatus = el("div", { role: "status" });
   const inspectorBody = el("div", {});
   const close = el("button", { type: "button", class: "ghost-btn", onclick: () => clearSelection(true) }, "清除选择");
   const inspector = el(
     "aside",
-    { class: "observation-inspector", "aria-label": "任务核对" },
-    inspectorTitle,
+    { class: "observation-inspector", "aria-label": "任务核对", hidden: true },
+    el("header", { class: "observation-inspector-head" }, inspectorTitle, close),
     inspectorStatus,
-    inspectorBody,
-    close
+    inspectorBody
   );
   const reload = el("button", { type: "button", class: "ghost-btn", onclick: refresh2 }, "重新读取统一任务账本");
+  const tally = el("small", { class: "observation-count", role: "status" }, "任务数量未核对");
+  const displayKind = (kind) => kind === "design" ? "设计" : taskKinds[kind] ?? kind;
+  const workspace = el("div", { class: "observation-workspace", "data-inspecting": "false" }, content, inspector);
   const panel = el(
     "section",
     { class: "panel observation-panel", "aria-label": "统一任务观察" },
     el("h3", {}, ongoingOnly ? "统一任务 · 未结束" : "统一任务 · 全部记录"),
     el("p", {}, "按项目查看任务。选中任务后，分别核对执行、授权与返回版本。此页不派发、不审批。"),
-    el("div", { class: "actions" }, field("观察项目", projects2), reload),
-    el("div", { class: "observation-workspace" }, content, inspector),
+    el("div", { class: "observation-toolbar" }, field("观察项目", projects2), field("任务类型", kindFilter), reload, tally),
+    workspace,
     el(
       "details",
       { class: "v3-governance-summary" },
@@ -2911,7 +4063,7 @@ function unifiedObservation(ongoingOnly) {
     UNAVAILABLE: "当前授权不可用（可能已撤销、过期或不覆盖此包）",
     NOT_APPLICABLE: "当前任务包状态不适用"
   };
-  let request = 0;
+  let request2 = 0;
   let selection = 0;
   let active;
   projects2.onchange = () => {
@@ -2926,15 +4078,82 @@ function unifiedObservation(ongoingOnly) {
     inspectorStatus.textContent = "选择一条任务，核对当前尝试和已收回的固定版本。";
     inspectorBody.replaceChildren();
     close.hidden = true;
+    inspector.hidden = true;
+    workspace.setAttribute("data-inspecting", "false");
     if (restore) trigger?.focus();
   }
-  const fact = (label2, value) => el("div", {}, el("dt", {}, label2), el("dd", {}, value));
-  const reviewStatus = (review, missing) => review ? review.checks?.revision_requested ? "已退回修改" : (decisionLabels[review.outcome] ?? "未识别判定") + ` · ${review.outcome}` : missing;
+  const fact = (label2, value, wide = false) => el("div", wide ? { class: "observation-fact-wide" } : {}, el("dt", {}, label2), el("dd", {}, value));
+  const externalSummary = (value, task) => {
+    const unavailable = "外部运行证据未读回；不能据此确认运行、费用或授权。";
+    if (value === void 0 || value === null) return unavailable;
+    if (typeof value !== "object" || Array.isArray(value)) return "外部观察未核对：读回格式无效。";
+    const data = value;
+    if (data.schema !== "aiwork.external-agent-observation/v1" || data.project_id !== task.project_id || data.task_id !== task.task_id || data.attempt_id !== task.current_attempt_id)
+      return "外部观察未核对：任务或固定尝试身份不符。";
+    if (data.state === "NOT_READ" && data.origin === null && Array.isArray(data.spans) && !data.spans.length)
+      return unavailable;
+    if (data.state !== "OBSERVED" && data.state !== "PARTIAL" || !task.current_attempt_id || typeof data.origin !== "string" || !["live", "test", "demo"].includes(data.origin) || !Array.isArray(data.spans) || data.spans.length > 500)
+      return "外部观察未核对：读回格式无效。";
+    const seen = /* @__PURE__ */ new Set();
+    const operations = /* @__PURE__ */ new Set([
+      "invoke_agent",
+      "invoke_workflow",
+      "execute_tool",
+      "retrieval",
+      "chat",
+      "generate_content",
+      "text_completion",
+      "embeddings",
+      "UNKNOWN"
+    ]);
+    const inference = /* @__PURE__ */ new Set(["chat", "generate_content", "text_completion", "embeddings"]);
+    const counts = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 1e15;
+    let calls = 0, input = 0, output = 0, inRead = true, outRead = true;
+    for (const row of data.spans) {
+      if (!row || typeof row !== "object" || Array.isArray(row) || typeof row.span_ref !== "string" || row.span_ref.length !== 64 || !/^[0-9a-f]{64}$/.test(row.span_ref) || seen.has(row.span_ref) || !operations.has(row.operation) || !(row.input_tokens === null || counts(row.input_tokens)) || !(row.output_tokens === null || counts(row.output_tokens)))
+        return "外部观察未核对：事件身份重复或计量格式无效。";
+      seen.add(row.span_ref);
+      if (inference.has(row.operation)) {
+        calls++;
+        if (row.input_tokens === null) inRead = false;
+        else input += row.input_tokens;
+        if (row.output_tokens === null) outRead = false;
+        else output += row.output_tokens;
+      } else if (row.input_tokens !== null || row.output_tokens !== null) {
+        return "外部观察未核对：汇总事件不能重复计量。";
+      }
+    }
+    const source = data.origin === "live" ? "外部读回" : data.origin === "test" ? "测试读回" : "演示读回";
+    const suffix = "；实际费用未读回，不代表已验收。";
+    if (data.state === "PARTIAL") return source + " · 已读回 " + seen.size + " 条（部分事件，token 总量未读回）" + suffix;
+    if (!calls) return source + " · 已读回 " + seen.size + " 条；此范围未记录推理调用" + suffix;
+    const inText = inRead && Number.isSafeInteger(input) ? String(input) : "未读回";
+    const outText = outRead && Number.isSafeInteger(output) ? String(output) : "未读回";
+    return source + " · 已读回 " + seen.size + " 条；推理输入 " + inText + " / 输出 " + outText + " tokens" + suffix;
+  };
+  const reviewStatus = (review, fixed, missing) => {
+    if (!review) return missing;
+    if (!fixed || review.result_id !== fixed.result_id || typeof fixed.content_sha256 !== "string" || !fixed.content_sha256 || review.subject_fingerprint !== fixed.content_sha256)
+      return "核验记录与当前固定成果不符；未确认判定。";
+    if (review.checks?.revision_requested) return "已退回修改 · 账本记录";
+    const recorded = (decisionLabels[review.outcome] ?? "未识别判定") + ` · ${review.outcome}`;
+    if (review.outcome === "PASS") {
+      if (review.current_validity !== "CURRENT")
+        return "记录通过 · PASS · " + (review.current_validity || "有效性未读回") + "；未确认当前通过。";
+      if (!Array.isArray(review.evidence_refs) || !review.evidence_refs.length)
+        return "记录通过 · PASS，但证据引用未读回；未确认当前通过。";
+      if (review.axis === "professional" && (review.identity_state !== "ATTESTED_AT_LOCAL_GATE" || !review.approval_ref))
+        return "记录通过 · PASS，但本地人工签收未核对；未确认当前通过。";
+    }
+    return recorded + "（账本记录；当前完成支持未核对）";
+  };
   async function inspect(row, project2, trigger) {
     clearSelection();
     const selected = ++selection;
     active = trigger;
     trigger.setAttribute("aria-pressed", "true");
+    inspector.hidden = false;
+    workspace.setAttribute("data-inspecting", "true");
     inspectorTitle.textContent = row.title;
     inspectorTitle.focus({ preventScroll: true });
     inspectorStatus.textContent = "正在核对所选任务…";
@@ -2958,9 +4177,9 @@ function unifiedObservation(ongoingOnly) {
         throw new Error("固定结果编号或核验记录不完整。");
       const technical = fixed?.verifications.filter((review) => review.axis === "technical").at(-1);
       const professional = fixed?.verifications.filter((review) => review.axis === "professional").at(-1);
-      const auth = el("span", {}, exact?.pack_plan_id && isWorkRecord(row) ? "正在读回维护授权…" : "此处没有可核对的维护授权读回；不能推定获准执行。");
+      const auth = el("span", {}, exact?.pack_plan_id && isWorkRecord(row) ? "正在读回维护授权…" : row.kind === "design" ? "设计交接属于人工记录；此处未读回外部执行授权证据。" : "此处没有可核对的维护授权读回；不能推定获准执行。");
       const taskUrl = row.kind === "design" ? pageLink(row.project_id, row.task_id) : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : void 0;
-      inspectorStatus.textContent = `${project2.display_name} · ${taskKinds[row.kind] ?? row.kind}`;
+      inspectorStatus.textContent = `${project2.display_name} · ${displayKind(row.kind)}`;
       inspectorBody.replaceChildren(
         el(
           "dl",
@@ -2969,13 +4188,14 @@ function unifiedObservation(ongoingOnly) {
           fact("当前尝试", exact ? `${observedAttemptStates[exact.execution_state] ?? "未识别的尝试状态"} · ${exact.execution_state}` : "账本未记录当前尝试"),
           fact("执行授权", auth),
           fact("固定回件", fixed ? "已读回固定结果，不代表通过验收" : "当前尝试未登记回件；不影响追踪任务"),
-          fact("技术核验", reviewStatus(technical, fixed ? "此版本尚无技术判定" : "无当前回件可核对")),
-          fact("专业验收", reviewStatus(professional, fixed ? "此版本尚无专业裁决" : "无当前回件可核对"))
+          fact("外部运行观察", externalSummary(current.external_observation, row), true),
+          fact("技术核验", reviewStatus(technical, fixed, fixed ? "此版本尚无技术判定" : "无当前回件可核对")),
+          fact("专业验收", reviewStatus(professional, fixed, fixed ? "此版本尚无专业裁决" : "无当前回件可核对"))
         ),
         el(
           "div",
-          { class: "actions" },
-          ...taskUrl ? [el("a", { href: taskUrl, class: "ghost-btn" }, "打开此任务")] : [],
+          { class: "actions observation-inspector-actions" },
+          ...taskUrl ? [el("a", { href: taskUrl, class: "primary-btn" }, "打开此任务")] : [],
           ...fixed && row.kind === "design" ? [el("a", { href: resultLink(row.project_id, row.task_id, fixed.result_id), class: "ghost-btn" }, "打开当前固定结果")] : []
         )
       );
@@ -2993,17 +4213,58 @@ function unifiedObservation(ongoingOnly) {
     }
   }
   async function refresh2() {
-    const generation = ++request;
+    const generation = ++request2;
     const selected = projects2.value;
     clearSelection();
+    tally.textContent = "";
+    kindFilter.disabled = true;
+    kindFilter.onchange = null;
     reload.disabled = true;
+    tally.textContent = "正在读取账本数量…";
     content.replaceChildren(el("p", {}, "正在读回统一任务账本…"));
     try {
+      let renderRows = function() {
+        clearSelection();
+        const visible = displayed.filter((row) => !kindFilter.value || row.kind === kindFilter.value);
+        tally.textContent = `此范围 · 显示 ${visible.length}/${displayed.length} 条账本记录`;
+        content.replaceChildren(visible.length ? el("ul", { class: "list" }, ...visible.map((row) => {
+          const project2 = byId2.get(row.project_id);
+          const trigger = el(
+            "button",
+            {
+              type: "button",
+              class: "ghost-btn observation-task",
+              "aria-pressed": "false",
+              onclick: () => void inspect(row, project2, trigger)
+            },
+            el(
+              "div",
+              { class: "observation-task-identity" },
+              el("strong", {}, row.title),
+              el("span", { class: "observation-ledger-state" }, "账本 · " + (lifecycleLabels[row.lifecycle] ?? row.lifecycle))
+            ),
+            el("small", {}, `${project2.display_name} · ${displayKind(row.kind)}`),
+            el("small", {}, row.current_attempt_id ? "可核对当前尝试" : "尚无当前尝试")
+          );
+          return el("li", {}, trigger);
+        })) : el(
+          "div",
+          { class: "observation-empty" },
+          el("strong", {}, displayed.length ? "没有符合所选类型的任务" : ongoingOnly ? "当前没有未结束任务" : "当前没有任务记录"),
+          el("p", {}, displayed.length ? "已读回：当前类型没有匹配记录。" : ongoingOnly ? "已读回：此范围没有未结束任务。" : "已读回：此范围没有任务记录。"),
+          el(
+            "div",
+            { class: "actions" },
+            el("a", { class: "ghost-btn", href: "#/handoffs" }, "打开任务交接"),
+            el("a", { class: "ghost-btn", href: "#/projects" }, "查看项目")
+          )
+        ));
+      };
       const [registry, ledger] = await Promise.all([
         api("/v1/projects"),
         api("/v1/tasks" + (selected ? "?" + new URLSearchParams({ project_id: selected }).toString() : ""))
       ]);
-      if (generation !== request) return;
+      if (generation !== request2) return;
       if (!Array.isArray(registry.unified) || !Array.isArray(ledger.tasks) || registry.unified.some((row) => !id2(row?.project_id) || typeof row.display_name !== "string"))
         throw new Error("项目或任务账本回复不完整。");
       const byId2 = new Map(registry.unified.map((row) => [row.project_id, row]));
@@ -3015,30 +4276,20 @@ function unifiedObservation(ongoingOnly) {
       projects2.value = selected;
       projects2.disabled = false;
       const displayed = ledger.tasks.filter((row) => !ongoingOnly || !taskIsClosed(row)).slice().reverse();
-      content.replaceChildren(displayed.length ? el("ul", { class: "list" }, ...displayed.map((row) => {
-        const project2 = byId2.get(row.project_id);
-        const trigger = el(
-          "button",
-          {
-            type: "button",
-            class: "ghost-btn observation-task",
-            "aria-pressed": "false",
-            onclick: () => void inspect(row, project2, trigger)
-          },
-          el("strong", {}, row.title),
-          el("small", {}, `${project2.display_name} · ${taskKinds[row.kind] ?? row.kind} · ${lifecycleLabels[row.lifecycle] ?? row.lifecycle}`),
-          el("small", {}, row.current_attempt_id ? "可核对当前尝试" : "尚无当前尝试")
-        );
-        return el("li", {}, trigger);
-      })) : el("p", {}, ongoingOnly ? "已读回：此范围没有未结束任务。" : "已读回：此范围没有任务记录。"));
+      const selectedKind = kindFilter.value;
+      const kinds = Array.from(new Set(displayed.map((row) => row.kind)));
+      kindFilter.replaceChildren(option("", "全部类型"), ...kinds.map((kind) => option(kind, displayKind(kind))));
+      kindFilter.value = kinds.includes(selectedKind) ? selectedKind : "";
+      kindFilter.disabled = !kinds.length;
+      kindFilter.onchange = renderRows;
+      renderRows();
     } catch (error) {
-      if (generation === request) content.replaceChildren(el(
-        "p",
-        { class: "error" },
-        "统一任务账本未读回。" + errMsg(error)
-      ));
+      if (generation === request2) {
+        tally.textContent = "任务数量未核对";
+        content.replaceChildren(el("p", { class: "error" }, "统一任务账本未读回。" + errMsg(error)));
+      }
     } finally {
-      if (generation === request) reload.disabled = false;
+      if (generation === request2) reload.disabled = false;
     }
   }
   void refresh2();
@@ -3278,26 +4529,64 @@ async function workHandoffControls(task) {
   return controls;
 }
 function nativeReturnForm(prefix, attempt, pack, action, amendment) {
-  const file = el("input", { type: "file", accept: ".xcf" });
+  const file = el("input", { type: "file", accept: ".xcf,.psd" });
   const confirm = el("input", { type: "checkbox" });
   const link = el("input", { type: "checkbox", disabled: true });
   let registration;
+  let staging;
+  let running;
   file.addEventListener("change", () => {
+    running?.abort();
     link.checked = false;
     link.disabled = true;
     registration = void 0;
   });
-  const status = el("p", { role: "status" }, "仅登记字节。不会打开 GIMP、改变轮次或生成验收结果。");
+  const status = el("p", { role: "status" }, "只保全原件字节，不打开 Photoshop 或 GIMP，不生成预览或验收结果。");
   const panel = fold(
-    amendment ? "补交本轮可编辑原件（XCF）" : "单独保全 GIMP 原件（XCF）",
-    field("本轮 XCF 文件", file),
+    amendment ? "补交本轮可编辑原件" : "单独保全可编辑原件",
+    field(amendment ? "本轮 PSD 或 XCF 补件（最多 64 MiB）" : "本轮 PSD 或 XCF 文件（最多 64 MiB）", file),
     field("确认只登记到这轮，不提交验收", confirm),
-    ...amendment ? [el("p", {}, "保留旧版及其核验记录。补交会生成同轮新版本，仍需单独核验。")] : [field("将已登记的 XCF 附到本轮成果", link)],
-    action("登记本轮 XCF 文件", async () => {
+    ...amendment ? [el("p", {}, "保留旧版及其核验记录。补交会生成同轮新版本，仍需单独核验。")] : [field("将已登记的原件附到本轮成果", link)],
+    action("登记本轮原件", async () => {
       const selected = file.files?.[0];
-      if (!selected || !/\.xcf$/i.test(selected.name) || !selected.size || selected.size > 8 * 1024 * 1024)
-        throw new Error("请选择 8 MiB 以内的非空 XCF 文件。");
+      const format = selected?.name.split(".").at(-1)?.toLowerCase();
+      if (!selected || !/\.(xcf|psd)$/i.test(selected.name) || !isNativeFormat(format) || !selected.size || selected.size > NATIVE_LARGE_LIMIT)
+        throw new Error("请选择 64 MiB 内的 PSD（不含 PSB）或 XCF 文件。");
       if (!confirm.checked) throw new Error("请先确认只登记到这轮。");
+      if (selected.size > 8 * 1024 * 1024) {
+        if (running) throw new Error("已有大原件操作在进行。");
+        const current2 = new AbortController();
+        running = current2;
+        status.textContent = "正在逐块计算文件摘要。";
+        try {
+          const asset2 = await stageLargeOriginal(
+            prefix,
+            selected,
+            format,
+            pack.binding_sha256,
+            current2.signal,
+            (path) => {
+              staging = path;
+            },
+            (message2) => {
+              status.textContent = message2;
+            },
+            amendment?.base.result_id
+          );
+          if (asset2.attempt_id !== attempt.attempt_id || file.files?.[0] !== selected)
+            throw new Error("回执与当前选择不匹配。");
+          registration = { id: asset2.id, sha256: asset2.sha256 };
+          staging = void 0;
+          link.disabled = false;
+          status.textContent = amendment ? "大原件已按该版本登记。确认补交后才生成新版；旧版和验收记录不变。" : "大原件已核对摘要并登记。附到成果后，才能从固定版本取回；登记不是验收。";
+        } catch (error) {
+          status.textContent = "未确认登记。重新选择同一文件可按真实偏移续传；也可以取消暂存。";
+          throw error;
+        } finally {
+          running = void 0;
+        }
+        return;
+      }
       const bytes = new Uint8Array(await selected.arrayBuffer());
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
       const digest2 = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -3309,7 +4598,7 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
         endpoint,
         {
           confirmed: true,
-          file_format: "xcf",
+          file_format: format,
           binding_sha256: pack.binding_sha256,
           expected_sha256: "sha256:" + digest2,
           content_base64: btoa(binary),
@@ -3317,25 +4606,26 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
         }
       );
       const asset = reply.artifact;
-      if (reply.state !== "REGISTERED_ARTIFACT_ONLY" || asset.attempt_id !== attempt.attempt_id || asset.sha256 !== "sha256:" + digest2 || asset.byte_size !== bytes.length)
+      if (reply.state !== "REGISTERED_ARTIFACT_ONLY" || asset.attempt_id !== attempt.attempt_id || asset.format !== format || asset.sha256 !== "sha256:" + digest2 || asset.byte_size !== bytes.length)
         throw new Error("返回的登记回执与本轮原件不符。先核对，不要重新导入。");
+      if (file.files?.[0] !== selected) throw new Error("本轮已经登记前一份文件，当前所选文件未登记。");
       registration = { id: asset.id, sha256: asset.sha256 };
       link.disabled = false;
       status.replaceChildren(
-        el("span", {}, "本轮 XCF 字节已登记。是否附到成果由你选择，登记不是验收。"),
-        action("按登记回执取回本轮 XCF", async () => {
+        el("span", {}, "本轮 " + format.toUpperCase() + " 字节已登记。是否附到成果由你选择，登记不是验收。"),
+        action("按登记回执取回本轮原件", async () => {
           if (!endpoint.includes("/attempts/" + current + "/")) throw new Error("读取目标与当前轮不符。");
           const read = await api(
             endpoint + "?" + new URLSearchParams({ id: asset.id, sha256: asset.sha256 }).toString()
           );
-          if (read.state !== "REGISTERED_ARTIFACT_ONLY" || read.asset.id !== asset.id || read.asset.sha256 !== asset.sha256 || read.asset.attempt_id !== asset.attempt_id)
+          if (read.state !== "REGISTERED_ARTIFACT_ONLY" || read.asset.id !== asset.id || read.asset.format !== format || read.asset.sha256 !== asset.sha256 || read.asset.attempt_id !== asset.attempt_id)
             throw new Error("读回的原件不是本轮登记文件。");
           const contents = Uint8Array.from(atob(read.content_base64), (b) => b.charCodeAt(0));
           const verified = new Uint8Array(await crypto.subtle.digest("SHA-256", contents));
           if (contents.length !== bytes.length || !verified.every((b, i) => hash[i] === b))
-            throw new Error("读回的 XCF 内容与原登记字节不符。");
+            throw new Error("读回的原件内容与登记字节不符。");
           const url = URL.createObjectURL(new Blob([contents], { type: "application/octet-stream" }));
-          const anchor = el("a", { href: url, download: "registered-" + asset.id + ".xcf" });
+          const anchor = el("a", { href: url, download: "registered-" + asset.id + "." + format });
           document.body.append(anchor);
           anchor.click();
           anchor.remove();
@@ -3345,6 +4635,16 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
     }),
     status
   );
+  panel.append(action("取消大原件暂存", async () => {
+    running?.abort();
+    if (!staging) {
+      status.textContent = "没有已知的暂存会话。";
+      return;
+    }
+    await cancelLargeOriginal(staging);
+    staging = void 0;
+    status.textContent = "未登记的大原件暂存已取消。";
+  }));
   if (amendment) {
     const match = (row, ref) => row?.attempt_id === attempt.attempt_id && row.binding?.amends_result_id === amendment.base.result_id && row.raw.returnedEditableOriginal?.id === ref.id && row.raw.returnedEditableOriginal.sha256 === ref.sha256;
     let pending;
@@ -3366,14 +4666,14 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
     };
     panel.append(action("确认补交，生成同轮新版本", async () => {
       if (pending) throw new Error("眼下仍有一笔待核对，请先核对补交结果。");
-      if (!registration || !confirm.checked) throw new Error("请先确认并登记本轮 XCF。");
+      if (!registration || !confirm.checked) throw new Error("请先确认并登记本轮原件。");
       pending = registration;
       try {
-        const receipt = await api(
+        const receipt2 = await api(
           prefix + "/results",
           { amend_result_id: amendment.base.result_id, editable_original_ref: pending }
         );
-        if (!match(receipt.result, pending)) throw new Error("补交回执与预期不符。");
+        if (!match(receipt2.result, pending)) throw new Error("补交回执与预期不符。");
         amendment.reload();
       } catch {
         status.textContent = "补交结果待核对，尚不能确认。请用「核对补交结果」，不要重新上传。";
@@ -3381,6 +4681,70 @@ function nativeReturnForm(prefix, attempt, pack, action, amendment) {
     }), action("核对补交结果", readBack));
   }
   return { panel, selected: () => link.checked ? registration : void 0 };
+}
+function printExportForm(prefix, attempt, pack, action, dieline = false) {
+  const input = el("input", { type: "file", accept: ".pdf,application/pdf" });
+  const confirm = el("input", { type: "checkbox" });
+  const attach = el("input", { type: "checkbox", disabled: true });
+  const status = el("p", { role: "status" }, dieline ? "保全独立刀线 PDF，不替代印刷 PDF 或预览；不打开文件、不验证可编辑性。" : "保全印刷交付 PDF，不替代 PNG/JPEG 预览、PSD/XCF 原件，也不做 PDF/X 验收。");
+  let registered;
+  let session;
+  let active;
+  input.addEventListener("change", () => {
+    active?.abort();
+    registered = void 0;
+    attach.disabled = true;
+    attach.checked = false;
+  });
+  const panel = fold(
+    dieline ? "独立刀线 PDF" : "PDF 印刷交付档",
+    field(dieline ? "刀线 PDF 原件（最多 64 MiB）" : "PDF 交付原件（最多 64 MiB）", input),
+    field(dieline ? "确认只登记本轮刀线 PDF" : "确认只登记本轮印刷交付档", confirm),
+    field(dieline ? "把已登记的刀线附到本轮成果" : "把已登记的 PDF 附到本轮成果", attach),
+    action(dieline ? "登记独立刀线 PDF" : "登记 PDF 印刷交付档", async () => {
+      const file = input.files?.[0];
+      if (!file || !/\.pdf$/i.test(file.name) || file.size < 64 || file.size > NATIVE_LARGE_LIMIT || !confirm.checked)
+        throw new Error("请选择 64 MiB 内的 PDF 并确认只登记本轮。");
+      if (active) throw new Error("已有 PDF 暂存进行中。");
+      const controller = new AbortController();
+      active = controller;
+      try {
+        const record2 = await stageLargeOriginal(
+          prefix,
+          file,
+          "pdf",
+          pack.binding_sha256,
+          controller.signal,
+          (value) => {
+            session = value;
+          },
+          (message2) => {
+            status.textContent = message2;
+          },
+          void 0,
+          dieline
+        );
+        if (record2.attempt_id !== attempt.attempt_id || input.files?.[0] !== file)
+          throw new Error("PDF 回执与当前轮次或文件不符。");
+        registered = { id: record2.id, sha256: record2.sha256 };
+        attach.disabled = false;
+        session = void 0;
+        status.textContent = dieline ? "刀线 PDF 字节已核对并登记。勾选后才绑定此版；可编辑性未验证。" : "PDF 字节已核对并登记。勾选后才能随本轮成果交付；未做 PDF/X 验收。";
+      } finally {
+        active = void 0;
+      }
+    }),
+    action(dieline ? "取消刀线暂存" : "取消 PDF 暂存", async () => {
+      active?.abort();
+      if (session) {
+        await cancelLargeOriginal(session);
+        session = void 0;
+      }
+      status.textContent = "没有待保留的 PDF 暂存。";
+    }),
+    status
+  );
+  return { panel, selected: () => attach.checked ? registered : void 0 };
 }
 async function importImage(project2, file) {
   if (!["image/jpeg", "image/png"].includes(file.type) || !file.size || file.size > 32 * 1024 * 1024)
@@ -3396,6 +4760,28 @@ async function importImage(project2, file) {
   );
   if (asset.sha256 !== "sha256:" + key) throw new Error("保存后的原件与所选文件摘要不一致。");
   return asset;
+}
+function handoffNavigator(panel, left, projectName, onLayout) {
+  left.id = "handoff-project-navigation";
+  const toggle = el("button", { type: "button", class: "ghost-btn handoff-nav-toggle", "aria-controls": left.id });
+  const apply2 = (open) => {
+    if (!open && left.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    left.hidden = !open;
+    panel.classList.toggle("handoff-nav-collapsed", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "收起项目导航" : "展开项目导航";
+    toggle.setAttribute("aria-label", toggle.textContent + " · " + projectName);
+  };
+  toggle.onclick = () => apply2(left.hidden);
+  apply2(true);
+  onLayout?.(apply2);
+  return toggle;
+}
+function handoffStartLayout(panel, left, right, message2, freshText) {
+  panel.classList.add("handoff-start");
+  right.hidden = true;
+  left.prepend(el("p", { class: "handoff-start-intro" }, message2));
+  if (freshText) left.append(el("p", { class: "handoff-start-intro" }, "本次需求（尚未保存）：", freshText));
 }
 async function renderHandoffs(target) {
   const params = new URLSearchParams(window.location.hash.split("?")[1]);
@@ -3432,7 +4818,8 @@ async function renderHandoffs(target) {
   }
   const recordId = params.get("record");
   if (recordId !== null) {
-    const project22 = unified.find((row) => row.project_id === params.get("project"));
+    const matched = unified.filter((row) => row.project_id === params.get("project"));
+    const project22 = params.getAll("project").length === 1 && matched.length === 1 ? matched[0] : void 0;
     const back = el("a", { href: "#/dashboard" }, "返回总览");
     if (!project22) {
       target.append(section("工作任务记录", el("p", {}, "未找到链接中的项目。"), back));
@@ -3510,19 +4897,43 @@ ${delivery || "未填写"}
   const creating = params.get("create") === "1";
   const fresh = params.get("fresh") === "1";
   if (!fresh) freshRequirement = null;
-  const project2 = projectId !== null ? projects2.find((row) => row.project_id === projectId) : designProject !== null ? projects2.find((row) => row.root_path === designProject) : fresh || creating ? void 0 : projects2[0];
+  const explicit = projectId !== null || designProject !== null;
+  const candidates = projectId !== null ? projects2.filter((row) => row.project_id === projectId) : designProject !== null ? projects2.filter((row) => row.root_path === designProject) : [];
+  if (explicit && (params.getAll("project").length > 1 || params.getAll("designProject").length > 1 || projectId !== null && designProject !== null || candidates.length > 1)) {
+    target.append(section(
+      "项目身份未核对",
+      el("p", {}, "链接身份或统一登记不唯一，未切换到其他项目。"),
+      el("a", { href: "#/projects", class: "ghost-btn" }, "返回项目列表")
+    ));
+    return;
+  }
+  const project2 = explicit ? candidates[0] : fresh || creating ? void 0 : projects2[0];
   const notice = el("p", { role: "status", "aria-live": "polite", class: "handoff-notice" });
   const panel = el("fieldset", { class: "handoff-board", "aria-label": "任务交接" });
   const left = el("div", { class: "handoff-index" });
   const right = el("div", { class: "handoff-detail" });
   panel.append(left, right);
-  target.append(el(
+  let setNavigatorOpen;
+  const navigator2 = project2 && !reviewing && exactResult === null ? handoffNavigator(panel, left, project2.display_name, (apply2) => {
+    setNavigatorOpen = apply2;
+  }) : null;
+  const composeV3 = typeof document !== "undefined" && document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3";
+  const pageHeading = el("h2", { tabindex: "-1" }, reviewing ? "专注评审" : "任务交接");
+  const mediaContext = el("small", { class: "handoff-media-route-context", hidden: "" });
+  const page = el(
     "div",
     { class: reviewing ? "handoff-page handoff-focused-page" : "handoff-page" },
-    el("h2", {}, reviewing ? "专注评审" : "任务交接"),
+    el(
+      "header",
+      { class: "handoff-page-title" },
+      pageHeading,
+      mediaContext,
+      ...navigator2 ? [navigator2] : []
+    ),
     notice,
     panel
-  ));
+  );
+  target.append(page);
   function refresh2(projectId2 = project2?.project_id ?? "", taskId = params.get("task") ?? "", create = false) {
     if (!panel.isConnected) return;
     const next = pageLink(projectId2, taskId, create) + (create && fresh ? "&fresh=1" : "");
@@ -3629,21 +5040,32 @@ ${delivery || "未填写"}
   const name = el("input", { maxlength: 120, placeholder: "项目名称" });
   const createProject = action("创建项目", async () => {
     const created = await api("/v1/projects", { source: "design", name: needed(name.value, "请填写项目名称。") });
-    if (fresh && freshRequirement && !freshRequirement.project) freshRequirement.project = created.project_id;
+    if (fresh && created.source === "design" && /^[0-9a-f]{32}$/.test(created.project_id))
+      bindFreshRequirement(created.project_id);
     refresh2(created.project_id, "", creating);
   });
   const projectBox = el(
     "select",
-    { "aria-label": "选择设计项目", onchange: () => refresh2(projectBox.value, "", creating) },
+    { "aria-label": "选择设计项目", onchange: () => {
+      if (!projects2.some((p) => p.project_id === projectBox.value)) return;
+      if (fresh && creating) bindFreshRequirement(projectBox.value);
+      refresh2(projectBox.value, "", creating);
+    } },
     ...projects2.map((p) => option(p.project_id, p.display_name))
   );
   const createProjectFold = fold("新建设计项目", field("项目名称", name), createProject);
   left.append(section("设计项目", ...projects2.length ? [projectBox] : [], createProjectFold));
   if (!project2) {
+    if (composeV3) pageHeading.setAttribute("data-route-focus", "true");
     if (projects2.length) projectBox.selectedIndex = -1;
-    right.append(el("p", {}, designProject !== null ? "未找到本项目的统一交接记录。" : projects2.length ? "请选择现有项目。" : "创建一个设计项目，开始第一次任务交接。"));
+    handoffStartLayout(
+      panel,
+      left,
+      right,
+      designProject !== null ? "未找到本项目的统一交接记录。" : projects2.length ? "请选择现有项目。" : "创建一个设计项目，开始第一次任务交接。",
+      fresh && freshRequirement ? freshRequirement.text : void 0
+    );
     if (creating || !projects2.length || fresh) createProjectFold.open = true;
-    if (fresh && freshRequirement) right.append(el("p", {}, "本次需求（尚未保存）：", freshRequirement.text));
     return;
   }
   projectBox.value = project2.project_id;
@@ -3807,17 +5229,17 @@ ${delivery || "未填写"}
   let nextOffset = planList.next_offset;
   const morePlans = action("加载更多方案", async () => {
     if (nextOffset === null) return;
-    const page = await api(
+    const page2 = await api(
       `/projects/${project2.root_path}/assistance-plans?limit=100&offset=${nextOffset}`
     );
     const listed = new Set(Array.from(plans.options, (item) => item.value));
-    for (const row of page.plans) if (!listed.has(row.plan_id)) plans.append(option(row.plan_id, row.objective));
-    nextOffset = page.next_offset;
+    for (const row of page2.plans) if (!listed.has(row.plan_id)) plans.append(option(row.plan_id, row.objective));
+    nextOffset = page2.next_offset;
     morePlans.hidden = nextOffset === null;
   });
   morePlans.hidden = nextOffset === null;
   const objective = textBox("希望完成什么");
-  const freshText = fresh && freshRequirement?.project === project2.project_id ? freshRequirement.text : "";
+  const freshText = fresh ? freshRequirementText(project2.project_id) : "";
   if (freshText) objective.value = freshText;
   const output = el("select", {}, ...types.output_types.map((t) => option(t.value, t.label)));
   const promptText = textBox("可以修改带入的提示词；不会改动库中条目。", 8e3);
@@ -3941,22 +5363,52 @@ ${delivery || "未填写"}
   const title = el("input", {
     maxlength: 180,
     placeholder: "例如：修改启动页视觉",
-    "data-route-focus": creating ? "true" : null
+    "data-route-focus": creating && !composeV3 ? "true" : null
   });
   const criteria = textBox("收到成果时，你会检查什么");
   const materials = textBox("写下供执行者参考的材料、要求或说明");
   if (freshText) materials.value = freshText;
   const scoringPolicy = textBox("粘贴质量门政策 JSON", 16e3);
   const designCommands = textBox("粘贴命令数组 JSON", 16e3);
-  const newTask = fold(
-    "新建交接任务",
-    planForm,
+  let pickedContract;
+  const contractNotice = el("div", { role: "status" }, "默认不绑定行业交付合同。只有主动确认时才锁定版本。");
+  const contractOptIn = fold(
+    "包装交付合同（可选）",
+    contractNotice,
+    action("查看正式包装合同", async () => {
+      const read = await api("/domains");
+      const contract = read.packagingHandoffContract;
+      if (!contract || contract.state !== "AVAILABLE" || !contract.ref || !Array.isArray(contract.deliverables)) {
+        pickedContract = void 0;
+        contractNotice.textContent = "正式合同未能读回，当前任务不会绑定。";
+        return;
+      }
+      const ref = contract.ref;
+      contractNotice.replaceChildren(
+        el("span", {}, "包装设计 " + ref.pack_version + " · 合同 " + ref.contract_version),
+        el("ul", {}, ...contract.deliverables.filter((role) => role.required).map((role) => el("li", {}, role.name + "（" + role.format + "）"))),
+        el("p", {}, "可核对 PSD、独立刀线及印刷 PDF 字节；ZIP 未接入，刀线可编辑性与 PDF/X 未验证。"),
+        action("确认锁定此合同", async () => {
+          pickedContract = ref;
+          contractNotice.textContent = "已选择包装合同 " + ref.contract_version + "。创建任务后固定此版本。";
+        }),
+        action("不绑定合同", async () => {
+          pickedContract = void 0;
+          contractNotice.textContent = "当前任务不绑定行业合同。";
+        })
+      );
+    })
+  );
+  const taskCompose = el(
+    "div",
+    { class: "handoff-task-compose" },
     field("交接方案", plans),
     el("p", {}, pin ? `链接中的方案将固定使用 r${pin.revision}；改选其他方案时，生成任务包使用该方案的最新修订。` : "生成任务包时绑定该方案的最新修订。"),
     morePlans,
     field("任务名称", title),
     field("交接材料", materials),
     field("验收要求", criteria),
+    contractOptIn,
     fold(
       "能力命令（可选）",
       el("p", {}, "命令按能力名称声明。省略项目编号时，使用本项目。"),
@@ -4000,6 +5452,7 @@ ${delivery || "未填写"}
           materials: materials.value.trim(),
           ...commands ? { design_commands: commands } : {},
           ...policy !== void 0 ? { quality_scoring_policy: policy } : {},
+          ...pickedContract ? { handoff_contract_ref: pickedContract } : {},
           ...pin?.plan === id2 ? { revision_policy: "IMMUTABLE_PIN", plan_revision: pin.revision } : {},
           delivery: needed(criteria.value, "请填写验收要求。"),
           data_origin: project2.data_origin
@@ -4009,23 +5462,94 @@ ${delivery || "未填写"}
       refresh2(project2.project_id, created.task_id);
     })
   );
+  const newTask = fold("新建交接任务", el("div", { class: "handoff-compose-grid" }, planForm, taskCompose));
   newTask.open = creating || requestedPlan !== null || !tasks2.length;
-  planForm.open = !planList.plans.length;
+  planForm.open = !planList.plans.length || Boolean(freshText && requestedPlan === null);
+  if (freshText && requestedPlan === null) plans.selectedIndex = -1;
+  if (!selected && composeV3) {
+    panel.classList.add("handoff-compose");
+    pageHeading.setAttribute("data-route-focus", "true");
+    const context = freshText ? "本次需求已带入方案目标与交接材料；尚未创建交接任务。请按需保存方案，再填写验收要求。" : fresh && freshRequirement?.project && freshRequirement.project !== project2.project_id ? "本次需求已绑定另一项目，未自动复制到当前项目。返回原项目可继续编辑。" : "先选择已有方案或新建方案，再填写必要交接要求。创建任务前不会对外派发。";
+    right.append(el(
+      "section",
+      { class: "handoff-compose-context" },
+      el("h3", {}, project2.display_name + " · 开工"),
+      el("p", {}, context)
+    ), newTask);
+    return;
+  }
   left.append(newTask);
   if (!selected) {
     right.append(el("p", {}, "创建或选择任务后，可以导出交接包并接回原件。"));
     return;
   }
   const task = await api("/v1/tasks/" + selected.task_id);
+  const mediaRoute = composeV3 && typeof window.matchMedia === "function" && window.matchMedia("(min-width:900px)").matches && !creating && params.get("task") === task.task_id && task.project_id === project2.project_id && Array.isArray(task.results) && task.results.some((row) => Boolean(row.raw?.returnedVideo || row.raw?.returnedAsset));
+  if (mediaRoute) {
+    page.classList.add("handoff-media-route");
+    mediaContext.hidden = false;
+    mediaContext.textContent = "任务交接 / " + project2.display_name + " · " + originLabel(project2);
+    pageHeading.textContent = task.title;
+    pageHeading.setAttribute("data-route-focus", "true");
+    setNavigatorOpen?.(false);
+  }
   const { attempt, change, finished, nextStep } = handoffProgress(task);
   const reload = () => refresh2(project2.project_id, task.task_id);
   const origin = originLabel(project2);
-  right.append(section(
+  const taskIntro = mediaRoute ? el(
+    "details",
+    { class: "handoff-card handoff-media-context-detail" },
+    el("summary", {}, el("strong", {}, "下一步　"), nextStep),
+    el("p", {}, el("strong", {}, "交付要求　"), task.acceptance.delivery || "未填写交付要求"),
+    el("small", {}, (finished ? terminalLabels[task.lifecycle] : "人工交接") + " · " + origin)
+  ) : section(
     task.title,
     el("p", {}, task.acceptance.delivery || "未填写交付要求"),
     el("small", {}, (finished ? terminalLabels[task.lifecycle] : "人工交接") + " · " + origin),
     el("p", {}, el("strong", {}, "下一步　"), nextStep)
-  ));
+  );
+  const taskOverview = mediaRoute ? el("div", { class: "handoff-task-overview" }, taskIntro) : null;
+  right.append(taskOverview ?? taskIntro);
+  if (task.acceptance.handoff_contract_snapshot) {
+    const ref = task.acceptance.handoff_contract_snapshot.ref;
+    const roleLabels = {
+      "source-editable": "可编辑源稿",
+      "die-cut-template": "独立刀线模板",
+      "export-print": "PDF 印刷交付档",
+      "handoff-package": "ZIP 交付包"
+    };
+    const states = {
+      MISSING: "未附本版",
+      NOT_IMPLEMENTED: "目前未接入；此项必需",
+      BYTES_VERIFIED: "固定字节已核对",
+      BYTES_VERIFIED_PDF_X_NOT_RUN: "固定字节已核对；PDF/X 未验证",
+      BYTES_VERIFIED_EDITABILITY_NOT_RUN: "刀线 PDF 字节已核对；可编辑性未验证",
+      UNREADABLE: "已登记，但本版不可读",
+      FORMAT_NOT_IN_CONTRACT: "已附原件不符合该合同所列格式"
+    };
+    const proof = el("div", { role: "status" }, "正在读回固定合同及缺件…");
+    right.append(section("固定的包装交付合同", el("small", {}, ref.contract_id + " · " + ref.contract_version), proof));
+    try {
+      const support = await api(
+        "/v1/tasks/" + task.task_id + "/completion"
+      );
+      const contract = support.handoff_contract;
+      if (contract?.state !== "INCOMPLETE" || !Array.isArray(contract.roles)) {
+        proof.textContent = "固定合同未能核实。不得视为完整交付。";
+      } else {
+        proof.replaceChildren(
+          el("ul", {}, ...contract.roles.map((role) => el(
+            "li",
+            {},
+            (roleLabels[role.name] ?? role.name) + "：" + (states[role.state] ?? "未核实")
+          ))),
+          el("p", {}, "PDF/X 与专业验收未运行；整份合同未完成。")
+        );
+      }
+    } catch {
+      proof.textContent = "固定合同状态未能读回，不代表通过。";
+    }
+  }
   const snapshot = task.acceptance.design_project_state;
   if (snapshot) right.append(section(
     "任务固定阶段",
@@ -4036,7 +5560,7 @@ ${delivery || "未填写"}
     right.append(fold("任务能力命令", el("ul", {}, ...task.acceptance.design_commands.map((command) => el("li", {}, command.command_id, " · ", el("code", {}, command.capability), " · ", command.document)))));
   }
   if (!finished && (!attempt || attempt.execution_state === "PREPARED" || change)) {
-    right.append(section(change ? "再次交接" : "准备交接", action(change ? "生成下一轮任务包" : "生成任务包", async () => {
+    const nextCard = section(change ? "再次交接" : "准备交接", action(change ? "生成下一轮任务包" : "生成任务包", async () => {
       const prepared = attempt?.execution_state === "PREPARED" ? attempt : await api(
         `/v1/tasks/${task.task_id}/attempts`,
         {
@@ -4046,7 +5570,9 @@ ${delivery || "未填写"}
       );
       await api(`/v1/attempts/${prepared.attempt_id}/pack`, {});
       reload();
-    })));
+    }));
+    if (mediaRoute) nextCard.classList.add("handoff-media-next-action");
+    (taskOverview ?? right).append(nextCard);
   }
   const pack = attempt?.pack_ref;
   if (!finished && attempt && pack && (attempt.execution_state === "WAITING_HANDOFF" || attempt.execution_state === "HANDOFF_DECLARED")) {
@@ -4071,7 +5597,10 @@ ${delivery || "未填写"}
       const file = el("input", { type: "file", accept: "image/png,image/jpeg,video/mp4,.mp4" });
       const summary = textBox("这次交回了什么");
       const native = nativeReturnForm(prefix, attempt, pack, action);
-      right.append(native.panel);
+      const pdf = printExportForm(prefix, attempt, pack, action);
+      const dieline = task.acceptance.handoff_contract_snapshot ? printExportForm(prefix, attempt, pack, action, true) : null;
+      right.append(native.panel, pdf.panel);
+      if (dieline) right.append(dieline.panel);
       right.append(section(
         "等待外部结果",
         exportPack,
@@ -4082,8 +5611,10 @@ ${delivery || "未填写"}
           if (!selectedFile) throw new Error("请选择返回的原件。");
           const description = needed(summary.value, "请填写交付说明。");
           const attachment = native.selected();
+          const print = pdf.selected();
+          const cutting = dieline?.selected();
           if (selectedFile.type === "video/mp4" || /[.]mp4$/i.test(selectedFile.name)) {
-            if (attachment) throw new Error("本轮视频不能同时登记 XCF。");
+            if (attachment || print || cutting) throw new Error("本轮视频不能同时绑定原件或印刷交付档。");
             if (!selectedFile.size || selectedFile.size > 8 * 1024 * 1024)
               throw new Error("请选择不超过 8 MiB 的本机 MP4 代理。母版保留在外部软件。");
             const content = new Uint8Array(await selectedFile.arrayBuffer());
@@ -4113,6 +5644,8 @@ ${delivery || "未填写"}
           await api(prefix + "/results", {
             data_origin: attempt.data_origin,
             ...attachment ? { editable_original_ref: attachment } : {},
+            ...print ? { print_export_ref: print } : {},
+            ...cutting ? { dieline_ref: cutting } : {},
             result: {
               schemaVersion: "ai-work-lab/design-result/v1",
               resultId: "image-" + attempt.attempt_id,
@@ -4134,6 +5667,8 @@ ${delivery || "未填写"}
     }
   }
   if (task.results.filter((row) => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project2, task));
+  if (new Set(task.results.filter((row) => row.raw.returnedVideo).map((row) => row.result_id)).size >= 2)
+    right.append(fixedVideoComparison(task, action));
   renderResultHistory(project2, task, null, reload);
   if (reviewReturn?.taskHash === window.location.hash) {
     const saved = reviewReturn;
@@ -4150,15 +5685,17 @@ ${delivery || "未填写"}
     for (const [index, result] of task2.results.entries()) {
       if (fixedResult !== null && result.result_id !== fixedResult || focusedId !== null && result.result_id !== focusedId) continue;
       const asset = result.raw.returnedAsset;
-      const video = result.raw.returnedVideo ? fixedVideoPlayer(result, action) : null;
+      const packagingFiles = !!(task2.acceptance.handoff_contract_snapshot || result.raw.returnedPrintExport || result.raw.returnedDieline);
       const version = "返回版本 v" + (index + 1);
+      const video = result.raw.returnedVideo ? fixedVideoPlayer(result, action, false, version) : null;
       const heading = el("h3", {}, version);
       const content = el("div", {
         class: video ? "handoff-review-result handoff-video-review" : "handoff-review-result",
-        dataset: { reviewResult: result.result_id }
+        dataset: { reviewResult: result.result_id, ...packagingFiles ? { packagingFiles: "true" } : {} }
       });
       const media = el("div", { class: "handoff-review-source" });
-      const history = el("div", { class: "handoff-review-inspector" }, el("p", {}, result.raw.summary));
+      const completion = resultCompletionReadback(task2, result);
+      const history = el("div", { class: "handoff-review-inspector" }, completion.panel, el("p", {}, result.raw.summary));
       const box = el("section", { class: "handoff-card" }, heading);
       if (asset || video) content.append(media);
       content.append(history);
@@ -4186,6 +5723,8 @@ ${delivery || "未填写"}
       }
       box.append(content);
       right.append(box);
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => void completion.refresh());
+      else void completion.refresh();
       if (result.binding?.amends_result_id) {
         const oldIndex = task2.results.findIndex((row) => row.result_id === result.binding?.amends_result_id);
         history.append(el("p", {}, oldIndex >= 0 ? `同轮补件 · 基于返回版本 v${oldIndex + 1} · 旧版不变` : "同轮补件 · 未读回旧版"));
@@ -4227,14 +5766,17 @@ ${delivery || "未填写"}
             if (role?.state === "NOT_REGISTERED") return "本版本未登记";
             return "未读回";
           };
-          const exchange = files.roles.exchange?.state === "NOT_REGISTERED" ? "未登记；当前没有交换件登记通道，交接说明中的文件名不是已登记文件" : stateText(files.roles.exchange);
+          const exchange = files.roles.exchange?.state === "NOT_REGISTERED" ? "本版本未登记；交接说明中的文件名不是已登记文件" : files.roles.exchange?.state === "AVAILABLE" ? "登记版本的 PDF 字节可读；PDF/X 未验证" : stateText(files.roles.exchange);
+          const cut = files.roles.dieline;
+          const cutState = cut?.state === "AVAILABLE" ? "登记版本的 PDF 字节可读；可编辑性未验证" : cut ? stateText(cut) : "本版本未登记";
           roleNotice.replaceChildren(
             el(
               "ul",
-              {},
+              packagingFiles ? { class: "handoff-fixed-files" } : {},
               el("li", {}, "栅格预览：" + stateText(files.roles.preview)),
               el("li", {}, "可编辑原件：" + stateText(files.roles.editable_original, true)),
-              el("li", {}, "交换件：" + exchange),
+              el("li", {}, "印刷交付 PDF：" + exchange),
+              ...packagingFiles ? [el("li", {}, "刀线 PDF：" + cutState)] : [],
               ...result.raw.returnedVideo ? [el("li", {}, "视频原件：" + (files.roles.returned_video?.state === "AVAILABLE" ? "固定字节可读" : "该版当前不可读"))] : []
             ),
             el("p", {}, "这里只核对本版本的登记文件，不判定交付要求是否齐全，不代表技术验收或专业签收。")
@@ -4244,18 +5786,45 @@ ${delivery || "未填写"}
           throw error;
         }
       }), roleNotice);
+      const cutting = result.raw.returnedDieline;
+      if (cutting) history.append(action("下载此版本刀线 PDF", async () => {
+        const read = await api(
+          "/v1/results/" + result.result_id + "?view=dieline"
+        );
+        if (read.role !== "dieline_template" || read.asset?.id !== cutting.id || read.asset.sha256 !== cutting.sha256 || read.asset.attempt_id !== result.attempt_id || read.asset.format !== "pdf" || read.content_state !== "REQUIRES_FIXED_RESULT_STREAM")
+          throw new Error("刀线文件不是此版本带回的原件。");
+        await downloadLargeOriginal(result.result_id, read.asset, true);
+        notice.textContent = "固定刀线 PDF 已核对字节并发起下载；未验证可编辑性。";
+      }));
+      const print = result.raw.returnedPrintExport;
+      if (print) history.append(action("下载此版本 PDF 印刷交付档", async () => {
+        const read = await api(
+          "/v1/results/" + result.result_id + "?view=exchange"
+        );
+        if (read.role !== "print_export" || read.asset?.id !== print.id || read.asset.sha256 !== print.sha256 || read.asset.attempt_id !== result.attempt_id || read.asset.format !== "pdf" || read.content_state !== "REQUIRES_FIXED_RESULT_STREAM")
+          throw new Error("PDF 不是此版本的固定交付档。");
+        await downloadLargeOriginal(result.result_id, read.asset);
+        notice.textContent = "固定 PDF 已核对摘要并发起下载；未做 PDF/X 或专业印刷验收。";
+      }));
       const linked = result.raw.returnedEditableOriginal;
-      if (linked) history.append(action("取回该成果的固定 XCF", async () => {
+      if (linked) history.append(action(packagingFiles ? "下载此版本可编辑原稿" : "取回该成果的固定原件", async () => {
         const read = await api(
           `/v1/results/${result.result_id}?view=editable-original`
         );
         if (read.role !== "editable_original" || read.asset.id !== linked.id || read.asset.sha256 !== linked.sha256 || read.asset.attempt_id !== result.attempt_id) throw new Error("读回的工程不是该轮绑定原件。");
+        if (!isNativeFormat(read.asset.format)) throw new Error("固定原件格式无法确认。");
+        if (read.content_state === "REQUIRES_FIXED_RESULT_STREAM" && read.asset.transport === "FIXED_BINARY_STREAM") {
+          await downloadLargeOriginal(result.result_id, read.asset);
+          notice.textContent = "已核对固定原件完整字节并发起下载。未通过宿主打开验证，不代表可编辑或已验收。";
+          return;
+        }
+        if (typeof read.content_base64 !== "string") throw new Error("固定原件内容未读回。");
         const content2 = Uint8Array.from(atob(read.content_base64), (b) => b.charCodeAt(0));
         const val = new Uint8Array(await crypto.subtle.digest("SHA-256", content2));
         const sha = "sha256:" + Array.from(val, (b) => b.toString(16).padStart(2, "0")).join("");
         if (sha !== linked.sha256) throw new Error("固定工程的字节核验不符。");
         const url = URL.createObjectURL(new Blob([content2], { type: "application/octet-stream" }));
-        const a = el("a", { href: url, download: "historical-" + linked.id + ".xcf" });
+        const a = el("a", { href: url, download: "historical-" + linked.id + "." + read.asset.format });
         document.body.append(a);
         a.click();
         a.remove();
@@ -4264,18 +5833,22 @@ ${delivery || "未填写"}
       }));
       if (asset) {
         const preview22 = el("div");
-        media.append(action("查看原件 · " + (result.raw.filename || asset.id), async () => {
+        media.append(action((packagingFiles ? "查看本版栅格预览 · " : "查看原件 · ") + (result.raw.filename || asset.id), async () => {
           preview22.replaceChildren();
           const src = await fixedResultImage(result);
           preview22.replaceChildren(
             el("img", { src, alt: result.raw.summary, class: "handoff-preview" }),
-            el("a", { href: src, download: result.raw.filename || "原件" }, "保存原件")
+            el(
+              "a",
+              { href: src, download: result.raw.filename || (packagingFiles ? "栅格预览" : "原件") },
+              packagingFiles ? "下载本版栅格预览" : "保存原件"
+            )
           );
         }), preview22);
       }
       if (video) media.append(video.panel);
       for (const review of result.verifications) {
-        const label2 = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? review.checks?.automatic_technical ? "自动技术核验" : "技术核验" : "专业验收") + " · " + review.outcome;
+        const label2 = review.checks?.revision_requested ? "已退回修改" : (review.axis === "technical" ? review.checks?.automatic_technical ? "自动技术核验" : "技术核验" : "专业验收") + " · 历史记录 " + review.outcome;
         history.append(el(
           "p",
           { class: "handoff-review" },
@@ -4363,6 +5936,43 @@ ${delivery || "未填写"}
       }
     }
   }
+}
+const canvasPlacementLimit = 60;
+const canvasCoordinate = (n) => Math.min(1e4, Math.max(-1e4, Math.round(n)));
+const canvasDigest = (v) => typeof v === "string" && /^(?:sha256:)?[0-9a-f]{64}$/.test(v);
+const ident = (v) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+const rec = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const integer = (v, min, max) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+const pos = (v) => integer(v.x, -1e4, 1e4) && integer(v.y, -1e4, 1e4);
+const route$1 = (project2) => "/v1/projects/" + project2 + "/result-canvas";
+const layoutKey = (layout) => JSON.stringify([
+  layout.camera ? [layout.camera.x, layout.camera.y, layout.camera.zoom_bp] : null,
+  layout.placements.map((t) => [t.result_id, t.content_sha256, t.x, t.y])
+]);
+function receipt(v, project2) {
+  if (!rec(v) || v.schema_version !== "aiwork/result-canvas-layout/v1" || v.project_id !== project2 || !integer(v.revision, 0, Number.MAX_SAFE_INTEGER) || !rec(v.layout) || !Array.isArray(v.layout.placements) || !Array.isArray(v.unavailable_placements) || v.layout.placements.length > canvasPlacementLimit) throw new Error("画布回执不完整或项目不匹配。");
+  const viewpoint = v.layout.camera;
+  if (viewpoint !== null && (!rec(viewpoint) || !pos(viewpoint) || !integer(viewpoint.zoom_bp, 200, 2e4)))
+    throw new Error("画布视角不可读。");
+  const ids = /* @__PURE__ */ new Set();
+  for (const p of v.layout.placements) {
+    if (!rec(p) || !ident(p.result_id) || !canvasDigest(p.content_sha256) || !pos(p) || ids.has(p.result_id))
+      throw new Error("画布固定成果位置不可读。");
+    ids.add(p.result_id);
+  }
+  const unavailable = /* @__PURE__ */ new Set();
+  for (const row of v.unavailable_placements) {
+    if (!rec(row) || !ident(row.result_id) || !ids.has(row.result_id) || unavailable.has(row.result_id) || !["CANVAS_RESULT_VERSION_MISMATCH", "CANVAS_RESULT_OUT_OF_PROJECT"].includes(String(row.reason)))
+      throw new Error("画布固定成果状态不可读。");
+    unavailable.add(row.result_id);
+  }
+  return v;
+}
+async function readCanvasPresentation(project2, signal) {
+  return receipt(await api(route$1(project2), void 0, { signal }), project2);
+}
+async function writeCanvasPresentation(project2, expected_revision, layout) {
+  return receipt(await api(route$1(project2), { expected_revision, layout }), project2);
 }
 var __assign = function() {
   __assign = Object.assign || function __assign2(t) {
@@ -4969,6 +6579,10 @@ const id = (value) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value) 
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value) => typeof value === "string" ? value.trim() : "";
 const digest = (value) => typeof value === "string" && value.length === 71 && /^sha256:[0-9a-f]{64}$/.test(value);
+function validVideoRef(value) {
+  const bounded = (n, min, max) => typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;
+  return record(value) && value.role === "returned_video" && value.media_type === "video/mp4" && digest(value.sha256) && bounded(value.byte_size, 16, 8 * 1024 * 1024) && bounded(value.duration_ms, 1, 15 * 60 * 1e3) && bounded(value.width, 1, 3840) && bounded(value.height, 1, 2160) && value.codec === "h264" && value.inspection === "CONTAINER_PROBED";
+}
 class CanvasReadError extends Error {
   constructor(state, message2) {
     super(message2);
@@ -4993,6 +6607,15 @@ async function readProjects() {
   if (new Set(value.unified.map((project2) => project2.project_id)).size !== value.unified.length)
     throw new CanvasReadError("refused", "项目编号不唯一，无法确认项目身份。");
   return value.unified;
+}
+async function resolveUnifiedDesignProject(legacyId) {
+  if (!id(legacyId)) throw new CanvasReadError("refused", "旧项目编号无效。");
+  const projects2 = await readProjects();
+  const design = projects2.filter((p) => p.source === "design");
+  if (design.some((p) => !id(p.root_path))) throw new CanvasReadError("failed", "设计项目映射不完整。");
+  const matches = design.filter((p) => p.root_path === legacyId);
+  if (matches.length !== 1) throw new CanvasReadError("refused", matches.length ? "此项目有重复映射，未打开目标。" : "未找到此项目的统一登记，未切换到其他项目。");
+  return matches[0].project_id;
 }
 function imageRef(value) {
   if (!record(value) || typeof value.id !== "string" || !/^img-[0-9a-f]{64}$/.test(value.id) || value.id.length !== 68 || typeof value.version_id !== "string" || !value.version_id.startsWith("v-") || !id(value.version_id.slice(2)) || !digest(value.sha256)) return null;
@@ -5037,18 +6660,21 @@ async function readResults(project2) {
           throw new CanvasReadError("refused", "成果的任务、执行尝试或固定编号不符。");
         seen.add(row.result_id);
         const image = imageRef(row.raw.returnedAsset);
-        const videoRef = row.raw.returnedVideo;
-        const video = record(videoRef) && videoRef.role === "returned_video" && digest(videoRef.sha256);
+        const videoRef = validVideoRef(row.raw.returnedVideo) ? row.raw.returnedVideo : null;
+        const video = videoRef !== null;
+        if (image && video) throw new CanvasReadError("refused", "同一固定成果含有冲突的图片与视频原件引用。");
         const title = task.title;
         results.push({
           id: row.result_id,
           task: taskId,
           title,
           version: i + 1,
+          contentHash: canvasDigest(row.content_sha256) ? row.content_sha256 : null,
           label: text(row.raw.filename) || title,
           summary: text(row.raw.summary),
           image,
           video,
+          videoRef,
           missing: "returnedAsset" in row.raw || "returnedVideo" in row.raw ? "登记的媒体引用不完整。" : row.raw.returnedEditableOriginal ? "此版只登记了工程原件，未登记图片或视频预览。" : "此版未登记图片或视频原件。"
         });
       }
@@ -5076,7 +6702,99 @@ async function readImage(result, expected, alt, signal) {
   await image.decode();
   return image;
 }
-const missingPreview = /* @__PURE__ */ new Set(["RESULT_NOT_FOUND", "RESULT_PREVIEW_ABSENT", "RETURNED_ASSET_UNREADABLE"]);
+async function readVideoStill(result, expected, alt, signal) {
+  const value = await api("/v1/results/" + result + "?view=returned-video", void 0, { signal });
+  if (!record(value) || value.result_id !== result || !validVideoRef(value.video) || typeof value.content_base64 !== "string" || value.content_base64.length > 4 * Math.ceil(8 * 1024 * 1024 / 3)) throw new Error("固定视频响应不完整或身份不符。");
+  const actual = value.video;
+  if (actual.sha256 !== expected.sha256 || actual.byte_size !== expected.byte_size || actual.duration_ms !== expected.duration_ms || actual.width !== expected.width || actual.height !== expected.height) throw new Error("视频原件身份与固定版本不符。");
+  const bytes = Uint8Array.from(atob(value.content_base64), (byte) => byte.charCodeAt(0));
+  if (bytes.length !== expected.byte_size) throw new Error("视频原件字节数不符。");
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  if ("sha256:" + Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("") !== expected.sha256) throw new Error("视频原件字节摘要不符。");
+  if (signal.aborted) throw new Error("此版预览读取已取消。");
+  const player = el("video", { preload: "auto" });
+  player.muted = true;
+  const url = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
+  try {
+    await new Promise((resolve, reject) => {
+      let timer;
+      const dispose = () => {
+        clearTimeout(timer);
+        player.removeEventListener("loadeddata", loaded);
+        player.removeEventListener("error", failed);
+        signal.removeEventListener("abort", aborted);
+      };
+      const loaded = () => {
+        dispose();
+        resolve();
+      };
+      const failed = () => {
+        dispose();
+        reject(new Error("浏览器无法解码该版原件。"));
+      };
+      const aborted = () => {
+        dispose();
+        reject(new Error("此版预览读取已取消。"));
+      };
+      timer = setTimeout(failed, 1e4);
+      player.addEventListener("loadeddata", loaded, { once: true });
+      player.addEventListener("error", failed, { once: true });
+      signal.addEventListener("abort", aborted, { once: true });
+      if (signal.aborted) {
+        aborted();
+        return;
+      }
+      player.src = url;
+      if (player.readyState >= 2) loaded();
+    });
+    if (signal.aborted || player.readyState < 2 || !Number.isFinite(player.duration) || player.duration <= 0 || player.videoWidth !== expected.width || player.videoHeight !== expected.height) throw new Error("未能核对该版的可解码画面。");
+    const sample = Math.min(1.25, player.duration / 2);
+    if (sample > 0) await new Promise((resolve, reject) => {
+      let timer;
+      const cleanup = () => {
+        clearTimeout(timer);
+        player.removeEventListener("seeked", ready);
+        player.removeEventListener("error", failed);
+        signal.removeEventListener("abort", failed);
+      };
+      const ready = () => {
+        cleanup();
+        if (!signal.aborted && player.readyState >= 2 && Math.abs(player.currentTime - sample) < 0.125) resolve();
+        else reject(new Error("指定静帧未读回。"));
+      };
+      const failed = () => {
+        cleanup();
+        reject(new Error("指定静帧解码失败。"));
+      };
+      timer = setTimeout(failed, 1e4);
+      player.addEventListener("seeked", ready, { once: true });
+      player.addEventListener("error", failed, { once: true });
+      signal.addEventListener("abort", failed, { once: true });
+      if (signal.aborted) {
+        failed();
+        return;
+      }
+      try {
+        player.currentTime = sample;
+      } catch {
+        failed();
+      }
+    });
+    if (signal.aborted || player.seeking || player.readyState < 2) throw new Error("指定静帧未读回。");
+    const scale = Math.min(1, 480 / Math.max(expected.width, expected.height));
+    const canvas = el("canvas", { role: "img", "aria-label": alt + " · " + player.currentTime.toFixed(3) + " 秒定位", dataset: { snapshotSeconds: player.currentTime.toFixed(3) }, width: Math.max(1, Math.round(expected.width * scale)), height: Math.max(1, Math.round(expected.height * scale)) });
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("浏览器无法创建固定静帧预览。");
+    ctx.drawImage(player, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    URL.revokeObjectURL(url);
+  }
+}
+const missingPreview = /* @__PURE__ */ new Set(["RESULT_NOT_FOUND", "RESULT_PREVIEW_ABSENT", "RETURNED_ASSET_UNREADABLE", "VIDEO_RETURN_NOT_REGISTERED", "VIDEO_RETURN_UNREADABLE"]);
 function resultCard(project2, result, select, enqueue, signal) {
   const name = `${result.title} · 返回版本 v${result.version}`;
   const label2 = `${result.label} · v${result.version}`;
@@ -5086,8 +6804,8 @@ function resultCard(project2, result, select, enqueue, signal) {
     "aria-label": result.label === result.title ? `选择 ${label2}` : `选择 ${label2} · ${result.title}`
   });
   const kind = result.image ? "图片" : result.video ? "视频" : "缺少可预览原件";
-  const media = el("div", { class: "result-canvas-media", dataset: { state: result.image ? "unread" : result.video ? "video" : "missing" } });
-  const status = el("p", { role: "status" }, result.image ? "尚未读取此版图片。" : result.video ? "已登记视频；在固定版本页核验与播放。" : result.missing);
+  const media = el("div", { class: "result-canvas-media", dataset: { state: result.image || result.videoRef ? "unread" : "missing", ...result.image || result.videoRef ? { previewSlot: "" } : {} } });
+  const status = el("p", { role: "status" }, result.image ? "尚未读取此版图片。" : result.video ? "视频待核验；可读取固定静帧或进入审片。" : result.missing);
   const link = el(
     "a",
     { href: handoffHash(project2, result), "aria-label": `${result.video ? "审片" : "固定成果记录"} · ${name}` },
@@ -5097,42 +6815,43 @@ function resultCard(project2, result, select, enqueue, signal) {
     "article",
     { class: "result-canvas-card", "aria-label": name, dataset: { resultId: result.id } },
     toggle,
-    el("small", {}, `${result.title} · ${kind}`),
     media,
-    ...result.summary ? [el("p", {}, result.summary)] : [],
-    link
+    el("small", {}, `${result.title} · ${kind}`),
+    link,
+    ...result.summary ? [el("details", { class: "result-canvas-summary" }, el("summary", {}, "交付说明"), el("p", {}, result.summary))] : []
   );
   media.append(status);
   let visible = true;
   let release = () => {
   };
-  if (result.image) {
-    const expected = result.image;
-    const preview2 = button("读取本版图片", () => {
+  if (result.image || result.videoRef) {
+    const imageRef2 = result.image, videoRef = result.videoRef;
+    const kindName = imageRef2 ? "图片" : "视频静帧";
+    const preview2 = button("读取本版" + kindName, () => {
       if (preview2.getAttribute("aria-disabled") === "true") return;
       preview2.setAttribute("aria-disabled", "true");
       media.dataset.state = "loading";
       status.textContent = "正在读取并核对此版原件…";
       enqueue(async () => {
         try {
-          const image = await readImage(result.id, expected, `${name}的固定图片`, signal);
+          const image = imageRef2 ? await readImage(result.id, imageRef2, `${name}的固定图片`, signal) : await readVideoStill(result.id, videoRef, `${name}已核验视频的解码静帧`, signal);
           if (!media.isConnected || signal.aborted) return;
           media.dataset.previewSlot = "";
           media.prepend(image);
           media.dataset.state = "ready";
-          status.textContent = "已核对图片原件。";
-          setPreviewLabel("本版图片已读取");
+          status.textContent = imageRef2 ? "已核对图片原件。" : "已核验固定视频；" + image.dataset.snapshotSeconds + " 秒定位预览，非专业验收。";
+          setPreviewLabel("本版" + kindName + "已读取");
           release();
         } catch (error) {
           if (!media.isConnected || signal.aborted) return;
           const missing = missingPreview.has(errMsg(error));
           media.dataset.state = missing ? "missing" : "failed";
-          status.textContent = (missing ? "此版登记的图片原件缺失或不可读。" : "此版图片读取或核验失败。") + " 未显示替代文件。";
-          setPreviewLabel("重试读取本版图片");
+          status.textContent = (missing ? "此版登记的媒体原件缺失或不可读。" : "此版媒体读取或核验失败。") + " 未显示替代文件。";
+          setPreviewLabel("重试读取本版" + kindName);
           preview2.removeAttribute("aria-disabled");
         }
       });
-    }, { "data-canvas-action": "read-image" });
+    }, { "data-canvas-action": imageRef2 ? "read-image" : "read-video-still" });
     const setPreviewLabel = (value) => {
       preview2.textContent = value;
       preview2.setAttribute("aria-label", `${value} · ${name}`);
@@ -5142,13 +6861,18 @@ function resultCard(project2, result, select, enqueue, signal) {
       const image = media.querySelector("img");
       image?.removeAttribute("src");
       image?.remove();
+      const canvas = media.querySelector("canvas");
+      if (canvas) {
+        canvas.width = canvas.height = 0;
+        canvas.remove();
+      }
       media.dataset.state = "released";
-      status.textContent = "已释放视野外的图片；可重新读取并核对。";
-      setPreviewLabel("重新读取本版图片");
+      status.textContent = "已释放视野外的预览；可重新读取并核对。";
+      setPreviewLabel("重新读取本版" + kindName);
       preview2.removeAttribute("aria-disabled");
     };
     card.addEventListener("focusout", () => queueMicrotask(release));
-    setPreviewLabel("读取本版图片");
+    setPreviewLabel("读取本版" + kindName);
     media.append(preview2);
   }
   return { card, toggle, setVisible: (value) => {
@@ -5156,7 +6880,49 @@ function resultCard(project2, result, select, enqueue, signal) {
     release();
   } };
 }
-function resultBoard(project2, rows) {
+function createResultGroups(rows) {
+  const root = el("div", { class: "result-canvas-groups", "aria-label": "按所属任务查看固定成果" });
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    let g = groups.get(row.task);
+    if (!g) {
+      const count = el("span", { class: "result-canvas-group-count" });
+      const grid = el("div", { class: "result-canvas-grid" });
+      const section2 = el(
+        "section",
+        { class: "result-canvas-group", dataset: { taskId: row.task }, "aria-label": row.title || "未命名任务" },
+        el("header", { class: "result-canvas-group-head" }, el("h3", {}, row.title || "未命名任务"), count),
+        grid
+      );
+      g = { section: section2, grid, count, total: 0 };
+      groups.set(row.task, g);
+      root.append(section2);
+    }
+    g.total++;
+  }
+  return { root, place(cards, selected, aligned, alignmentActive, destination) {
+    const remaining = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      const card = cards.get(row.id);
+      const g = groups.get(row.task);
+      const floating = destination?.(row, card);
+      if (alignmentActive && selected.has(row.id)) aligned.append(card);
+      else if (floating) floating.append(card);
+      else {
+        g.grid.append(card);
+        remaining.set(row.task, (remaining.get(row.task) ?? 0) + 1);
+      }
+    }
+    for (const [task, g] of groups) {
+      const visible = remaining.get(task) ?? 0;
+      g.section.hidden = visible === 0;
+      g.count.textContent = visible === g.total ? `${g.total} 个固定版本` : `${visible}/${g.total} 个固定版本 · 其余在${alignmentActive ? "对齐区" : "固定摆放区"}`;
+      g.section.style.setProperty("--rc-group-cols", String(Math.min(3, Math.max(1, visible))));
+    }
+  } };
+}
+const localCanvasDrafts = /* @__PURE__ */ new Map();
+function resultBoard(project2, rows, initial) {
   const selected = /* @__PURE__ */ new Set();
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -5185,8 +6951,9 @@ function resultBoard(project2, rows) {
     el("h3", {}, "本次临时对齐"),
     aligned
   );
-  const grid = el("div", { class: "result-canvas-grid", "aria-label": "已读回的固定成果" });
-  const scene = el("div", { class: "result-canvas-scene" }, alignment, grid);
+  const groups = createResultGroups(rows);
+  const placed = el("div", { class: "result-canvas-placed", "aria-label": "固定摆放的成果" });
+  const scene = el("div", { class: "result-canvas-scene" }, alignment, groups.root, placed);
   const box = el("div", { class: "result-canvas-box", hidden: "", "aria-hidden": "true" });
   const viewport = el("div", {
     class: "result-canvas-view",
@@ -5199,18 +6966,25 @@ function resultBoard(project2, rows) {
   const refreshTools = () => {
     selection.textContent = selected.size ? `已选择 ${selected.size} 件` : "未选择成果";
     align.disabled = selected.size < 2;
+    refreshPresentationTools();
   };
   const tiles = rows.map((row) => resultCard(project2, row, () => {
     if (!selected.delete(row.id)) selected.add(row.id);
     byId2.get(row.id)?.toggle.setAttribute("aria-pressed", String(selected.has(row.id)));
     refreshTools();
   }, enqueue, signal));
+  const cards = new Map(rows.map((r, i) => [r.id, tiles[i].card]));
   const byId2 = new Map(rows.map((row, i) => [row.id, tiles[i]]));
   const byCard = new Map(tiles.map((tile) => [tile.card, tile]));
   const arrange = (alignSelection) => {
     const active = document.activeElement;
-    rows.forEach((row, index) => {
-      (alignSelection && selected.has(row.id) ? aligned : grid).append(tiles[index].card);
+    groups.place(cards, selected, aligned, alignSelection, (row, card) => {
+      const point = positions.get(row.id);
+      const floating = !alignSelection && Boolean(point && row.contentHash && point.content_sha256 === row.contentHash && !unavailable.has(row.id));
+      card.classList.toggle("result-canvas-card-placed", floating);
+      card.style.left = floating && point ? point.x + "px" : "";
+      card.style.top = floating && point ? point.y + "px" : "";
+      return floating ? placed : null;
     });
     alignment.hidden = !alignSelection;
     if (active instanceof HTMLElement && scene.contains(active)) active.focus({ preventScroll: true });
@@ -5221,7 +6995,7 @@ function resultBoard(project2, rows) {
   let camera;
   let painted = { x: 0, y: 0, scale: 1 };
   let mapDirty = true, mapFrame = 0;
-  let extent = { width: 1, height: 1 };
+  let extent = { left: 0, top: 0, width: 1, height: 1 };
   const svg = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
   const mapArt = svg("svg"), mapItems = svg("path"), mapWindow = svg("rect");
   mapArt.setAttribute("preserveAspectRatio", "none");
@@ -5244,8 +7018,9 @@ function resultBoard(project2, rows) {
       if (!viewport.isConnected) return;
       const { x, y, scale: z } = painted;
       if (mapDirty) {
-        extent = { width: Math.max(1, scene.offsetWidth), height: Math.max(1, scene.offsetHeight) };
-        mapArt.setAttribute("viewBox", `0 0 ${extent.width} ${extent.height}`);
+        const s = surfaceBounds();
+        extent = { left: s.left, top: s.top, width: s.right - s.left, height: s.bottom - s.top };
+        mapArt.setAttribute("viewBox", `${extent.left} ${extent.top} ${extent.width} ${extent.height}`);
         const origin = scene.getBoundingClientRect();
         mapItems.setAttribute("d", tiles.map(({ card }) => {
           const r = card.getBoundingClientRect();
@@ -5262,8 +7037,12 @@ function resultBoard(project2, rows) {
   const panTo = (x, y, z = camera?.getScale() ?? 1) => {
     if (!camera) return;
     const pad = Math.min(48, scene.offsetWidth * z / 2, scene.offsetHeight * z / 2);
-    const bound = (p, size, space) => Math.max((pad - size * z) / z, Math.min((space - pad) / z, p));
-    camera.pan(bound(x, scene.offsetWidth, viewport.clientWidth), bound(y, scene.offsetHeight, viewport.clientHeight));
+    const surface = surfaceBounds();
+    const bound = (p, min, max, space) => Math.max((pad - max * z) / z, Math.min((space - pad) / z - min, p));
+    camera.pan(
+      bound(x, surface.left, surface.right, viewport.clientWidth),
+      bound(y, surface.top, surface.bottom, viewport.clientHeight)
+    );
   };
   const zoomAt = (value, px = viewport.clientWidth / 2, py = viewport.clientHeight / 2) => {
     if (!camera) return;
@@ -5288,11 +7067,12 @@ function resultBoard(project2, rows) {
   };
   const fitView = () => {
     if (!camera || !viewport.clientWidth || !viewport.clientHeight) return;
-    const w = scene.offsetWidth, h = scene.offsetHeight;
+    const s = surfaceBounds();
+    const w = s.right - s.left, h = s.bottom - s.top;
     const best = Math.min(1, (viewport.clientWidth - 16) / w, (viewport.clientHeight - 16) / h);
     const z = Math.max(minScale, best);
     camera.zoom(z);
-    panTo((viewport.clientWidth / z - w) / 2, (viewport.clientHeight / z - h) / 2, z);
+    panTo((viewport.clientWidth / z - w) / 2 - s.left, (viewport.clientHeight / z - h) / 2 - s.top, z);
     updateScale();
     actionState.textContent = best < minScale ? "已缩至最小比例；其余成果可用缩略导航定位。" : "已缩放至适合视口。";
   };
@@ -5326,9 +7106,6 @@ function resultBoard(project2, rows) {
     setBoxMode(false);
     actionState.textContent = "已恢复初始排列与 100% 缩放，并清除选择。";
   }, { "data-canvas-action": "reset" });
-  arrange(false);
-  refreshTools();
-  updateScale();
   const nudge = (dx, dy) => {
     if (!camera) return;
     const z = camera.getScale(), { x, y } = camera.getPan();
@@ -5386,7 +7163,7 @@ function resultBoard(project2, rows) {
     refreshTools();
   };
   viewport.addEventListener("pointerdown", (event) => {
-    if (!camera || drag || event.pointerType !== "mouse" || event.button !== 0 || !(event.target instanceof Element) || event.target.closest("button,a,input,select,textarea,[contenteditable]")) return;
+    if (!camera || drag || event.pointerType !== "mouse" || event.button !== 0 || !(event.target instanceof Element) || event.target.closest("button,a,input,select,textarea,summary,[contenteditable]")) return;
     const { x, y } = localPoint(event);
     const view = camera.getPan();
     drag = {
@@ -5501,28 +7278,274 @@ function resultBoard(project2, rows) {
     const r = mapArt.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
     const z = camera.getScale();
-    const x = clamp((event.clientX - r.left) / r.width, 1) * extent.width;
-    const y = clamp((event.clientY - r.top) / r.height, 1) * extent.height;
+    const x = extent.left + clamp((event.clientX - r.left) / r.width, 1) * extent.width;
+    const y = extent.top + clamp((event.clientY - r.top) / r.height, 1) * extent.height;
     panTo(viewport.clientWidth / (2 * z) - x, viewport.clientHeight / (2 * z) - y);
   };
   map.addEventListener("keydown", (event) => {
     if (keyPan(event, 160)) event.preventDefault();
   }, { signal });
+  const presentationStatus = el("span", { role: "status", class: "result-canvas-layout-state" });
+  const staleSummary = el("p", { hidden: "", class: "result-canvas-layout-stale" });
+  const positions = /* @__PURE__ */ new Map();
+  const byResult = new Map(rows.map((row) => [row.id, row]));
+  let loaded = typeof initial === "string" ? null : initial;
+  let unavailable = /* @__PURE__ */ new Set();
+  let pendingLayout = false, conflict = false;
+  let baseline = "";
+  function surfaceBounds() {
+    let left = 0, top = 0, right = Math.max(1, scene.offsetWidth), bottom = Math.max(1, scene.offsetHeight);
+    for (const point of positions.values()) {
+      const card = byId2.get(point.result_id)?.card;
+      if (!card?.classList.contains("result-canvas-card-placed")) continue;
+      left = Math.min(left, point.x);
+      top = Math.min(top, point.y);
+      right = Math.max(right, point.x + card.offsetWidth + 16);
+      bottom = Math.max(bottom, point.y + card.offsetHeight + 16);
+    }
+    return { left, top, right, bottom };
+  }
+  function oneSelected() {
+    return selected.size === 1 ? byResult.get(selected.values().next().value) : void 0;
+  }
+  function markStatus(message2) {
+    presentationStatus.textContent = message2;
+  }
+  function paintUnavailable() {
+    staleSummary.hidden = !unavailable.size;
+    staleSummary.textContent = unavailable.size ? `${unavailable.size} 个固定位置的原版已不可用；未替换为新版。` : "";
+    dropMissing.hidden = !unavailable.size;
+  }
+  function setPlacements(receipt2, draft) {
+    positions.clear();
+    unavailable = new Set(receipt2?.unavailable_placements.map((item) => item.result_id) ?? []);
+    for (const point of draft?.placements ?? receipt2?.layout.placements ?? []) {
+      positions.set(point.result_id, { ...point });
+      if (byResult.get(point.result_id)?.contentHash !== point.content_sha256) unavailable.add(point.result_id);
+    }
+    paintUnavailable();
+  }
+  function applyCamera(value) {
+    if (!camera) return;
+    if (!value) {
+      homeView();
+      return;
+    }
+    const zoom = value.zoom_bp / 1e4;
+    camera.zoom(zoom);
+    panTo(value.x, value.y, zoom);
+    updateScale();
+  }
+  function snapshot() {
+    const view = camera?.getPan() ?? { x: 0, y: 0 };
+    return {
+      camera: {
+        x: canvasCoordinate(view.x),
+        y: canvasCoordinate(view.y),
+        zoom_bp: Math.round((camera?.getScale() ?? 1) * 1e4)
+      },
+      placements: Array.from(positions.values()).map((point) => ({ ...point }))
+    };
+  }
+  function savedStatus(receipt2) {
+    return receipt2.revision ? "已恢复固定布局 · 修订 " + receipt2.revision : "尚未保存固定布局。";
+  }
+  const movePosition = (dx, dy) => {
+    const row = oneSelected();
+    if (!row?.contentHash) return;
+    const old = positions.get(row.id);
+    if (!old && positions.size >= canvasPlacementLimit) {
+      markStatus("固定位置已达 60 件；先移除一个位置。");
+      return;
+    }
+    const bounds = byId2.get(row.id).card.getBoundingClientRect();
+    const origin = scene.getBoundingClientRect();
+    const x = old?.x ?? (bounds.left - origin.left) / painted.scale;
+    const y = old?.y ?? (bounds.top - origin.top) / painted.scale;
+    positions.set(row.id, {
+      result_id: row.id,
+      content_sha256: row.contentHash,
+      x: canvasCoordinate(x + dx),
+      y: canvasCoordinate(y + dy)
+    });
+    unavailable.delete(row.id);
+    arrange(false);
+    paintUnavailable();
+    refreshPresentationTools();
+    markStatus("固定位置已改，尚未保存。");
+  };
+  const goLeft = button("左移", () => movePosition(-32, 0), { "aria-label": "固定位置左移" });
+  const goRight = button("右移", () => movePosition(32, 0), { "aria-label": "固定位置右移" });
+  const goUp = button("上移", () => movePosition(0, -32), { "aria-label": "固定位置上移" });
+  const goDown = button("下移", () => movePosition(0, 32), { "aria-label": "固定位置下移" });
+  const pin = button("固定当前卡位置", () => movePosition(0, 0));
+  const unpin = button("取消固定位置", () => {
+    const row = oneSelected();
+    if (!row) return;
+    positions.delete(row.id);
+    unavailable.delete(row.id);
+    arrange(false);
+    paintUnavailable();
+    refreshPresentationTools();
+    markStatus("已移除此固定位置，尚未保存。");
+  });
+  const dropMissing = button("移除不可用位置", () => {
+    for (const id2 of unavailable) positions.delete(id2);
+    unavailable.clear();
+    arrange(false);
+    paintUnavailable();
+    refreshPresentationTools();
+    markStatus("已移除不可用的固定位置，尚未保存。");
+  }, { hidden: "" });
+  const savePresentation = button("保存画布布局", () => {
+    void saveBoard();
+  });
+  const loadPresentation = button("重新读取已保存布局", () => {
+    void reloadBoard();
+  });
+  function refreshPresentationTools() {
+    const row = oneSelected();
+    for (const control of [pin, goLeft, goRight, goUp, goDown]) control.disabled = !row?.contentHash || pendingLayout;
+    unpin.disabled = !row || !positions.has(row.id) || pendingLayout;
+    reapplyDraft.hidden = !loaded || !remembered || remembered.base === loaded.revision;
+    dropMissing.disabled = pendingLayout;
+    savePresentation.disabled = !loaded || pendingLayout || conflict || unavailable.size > 0;
+    loadPresentation.disabled = pendingLayout;
+  }
+  function startStored(receipt2, draft) {
+    loaded = receipt2;
+    conflict = false;
+    setPlacements(receipt2);
+    arrange(false);
+    applyCamera(receipt2.layout.camera);
+    baseline = layoutKey(snapshot());
+    if (draft) {
+      setPlacements(receipt2, draft);
+      arrange(false);
+      applyCamera(draft.camera);
+      markStatus("已找回本窗口未保存草稿；服务器未被写入。");
+    } else {
+      markStatus(savedStatus(receipt2));
+    }
+    refreshPresentationTools();
+  }
+  async function reloadBoard() {
+    if (pendingLayout) return;
+    if (baseline && layoutKey(snapshot()) !== baseline && !window.confirm("重新读取会舍弃当前未保存的摆放与视角，继续吗？")) return;
+    pendingLayout = true;
+    refreshPresentationTools();
+    try {
+      const receipt2 = await readCanvasPresentation(project2, signal);
+      if (!signal.aborted) {
+        localCanvasDrafts.delete(project2);
+        startStored(receipt2);
+      }
+    } catch (error) {
+      if (!signal.aborted) markStatus("布局未读回：" + errMsg(error));
+    } finally {
+      pendingLayout = false;
+      refreshPresentationTools();
+    }
+  }
+  async function saveBoard() {
+    if (!loaded || pendingLayout || conflict || unavailable.size) return;
+    const expected = loaded.revision;
+    const proposed = snapshot();
+    const key = layoutKey(proposed);
+    pendingLayout = true;
+    markStatus("正在保存当前视角与固定成果位置…");
+    refreshPresentationTools();
+    function finish(receipt2) {
+      if (layoutKey(receipt2.layout) !== key || receipt2.revision < expected || receipt2.unavailable_placements.length)
+        throw new Error("保存回执内容与本次布局不符。");
+      loaded = receipt2;
+      baseline = key;
+      if (!signal.aborted && layoutKey(snapshot()) === key) {
+        localCanvasDrafts.delete(project2);
+        markStatus("布局已保存 · 修订 " + receipt2.revision);
+      } else if (!signal.aborted) {
+        markStatus("本次布局已保存；其后还有未保存的更改。");
+      } else if (layoutKey(localCanvasDrafts.get(project2)?.layout ?? proposed) === key) {
+        localCanvasDrafts.delete(project2);
+      }
+    }
+    try {
+      finish(await writeCanvasPresentation(project2, expected, proposed));
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof WriteOutcomeUnknownError) {
+        conflict = true;
+        try {
+          finish(await readCanvasPresentation(project2, signal));
+          conflict = false;
+        } catch {
+          markStatus("保存结果待核对，草稿仍在。请先重新读取，不会自动重发。");
+        }
+      } else {
+        const message2 = errMsg(error);
+        conflict = message2.includes("CANVAS_REVISION_CONFLICT") || message2.includes("回执内容");
+        markStatus(conflict ? "布局可能已变化，当前草稿未被覆盖。请先重新读取。" : "未收到成功保存回执：" + message2);
+      }
+    } finally {
+      pendingLayout = false;
+      refreshPresentationTools();
+    }
+  }
+  const remembered = localCanvasDrafts.get(project2);
+  const startingDraft = remembered && loaded && remembered.base === loaded.revision ? remembered.layout : void 0;
+  const reapplyDraft = button("重新应用本窗口草稿", () => {
+    if (!loaded || !remembered) return;
+    const draft = remembered.layout;
+    if (!window.confirm("把旧草稿应用到当前画布？不会自动保存。")) return;
+    startStored(loaded, draft);
+  }, { hidden: "" });
+  const controls = el(
+    "details",
+    { class: "result-canvas-layout-controls" },
+    el("summary", {}, "固定摆放与保存"),
+    el(
+      "div",
+      { class: "result-canvas-layout-actions" },
+      el("div", { role: "group", "aria-label": "所选成果的位置" }, pin, goLeft, goRight, goUp, goDown, unpin),
+      el("div", { role: "group", "aria-label": "保存与恢复布局" }, savePresentation, loadPresentation, reapplyDraft, dropMissing)
+    ),
+    presentationStatus,
+    staleSummary
+  );
+  setPlacements(loaded, startingDraft);
+  if (loaded) markStatus(savedStatus(loaded));
+  else markStatus("布局未读回，仍可浏览固定成果：" + initial);
+  arrange(false);
+  refreshTools();
+  updateScale();
+  window.addEventListener("beforeunload", (event) => {
+    if (!baseline || layoutKey(snapshot()) === baseline) return;
+    event.preventDefault();
+    event.returnValue = "";
+  }, { signal });
   const workspace = el(
     "div",
     { class: "result-canvas-workspace" },
-    el("div", {
-      class: "result-canvas-tools",
-      role: "group",
-      "aria-label": "画布视图操作"
-    }, selection, smaller, scale, larger, home, fit, boxMode, align, reset),
+    el(
+      "div",
+      {
+        class: "result-canvas-tools",
+        role: "group",
+        "aria-label": "画布视图操作"
+      },
+      selection,
+      el("div", { class: "rc-tools-cluster", role: "group", "aria-label": "缩放" }, smaller, scale, larger),
+      el("div", { class: "rc-tools-cluster", role: "group", "aria-label": "视口定位" }, home, fit),
+      el("div", { class: "rc-tools-cluster", role: "group", "aria-label": "选择与视图排列" }, boxMode, align, reset)
+    ),
     actionState,
-    viewport,
+    controls,
+    el("div", { class: "result-canvas-stage" }, viewport, map),
     el("div", { class: "result-canvas-foot" }, el(
       "p",
       { id: "result-canvas-help", class: "result-canvas-help" },
       "拖动浏览 · Ctrl + 滚轮缩放 · Shift + 拖动框选。视口聚焦后可用方向键移动、+/− 缩放、Home 回原点；缩略图可点按或用方向键定位。"
-    ), map)
+    ))
   );
   requestAnimationFrame(() => {
     if (!workspace.isConnected) return;
@@ -5548,6 +7571,8 @@ function resultBoard(project2, rows) {
         scheduleMap();
       }
     });
+    if (loaded) startStored(loaded, startingDraft);
+    else baseline = layoutKey(snapshot());
     const sizes = new ResizeObserver(() => {
       mapDirty = true;
       scheduleMap();
@@ -5558,10 +7583,14 @@ function resultBoard(project2, rows) {
     const visibility = new IntersectionObserver((entries) => {
       for (const entry of entries) byCard.get(entry.target)?.setVisible(entry.isIntersecting);
     }, { root: viewport, rootMargin: "160px" });
-    for (const [i, tile] of tiles.entries()) if (rows[i].image) visibility.observe(tile.card);
+    for (const [i, tile] of tiles.entries()) if (rows[i].image || rows[i].videoRef) visibility.observe(tile.card);
     const removed = new MutationObserver(() => {
       if (workspace.isConnected) return;
       stopDrag(false);
+      if (loaded && baseline && layoutKey(snapshot()) !== baseline) {
+        if (localCanvasDrafts.size >= 10) localCanvasDrafts.delete(localCanvasDrafts.keys().next().value);
+        localCanvasDrafts.set(project2, { base: loaded.revision, layout: snapshot() });
+      }
       lifecycle.abort();
       pending.length = 0;
       cancelAnimationFrame(mapFrame);
@@ -5584,11 +7613,12 @@ async function renderResultCanvas(target, hash) {
   const page = el(
     "section",
     { class: "result-canvas" },
-    el("div", { class: "page-head" }, el(
+    el("div", { class: "page-head creative-canvas-head" }, el(
       "div",
       {},
+      el("small", { class: "creative-canvas-kicker" }, "创意制作 / 外部成果"),
       heading,
-      el("p", {}, "只读 · 选择、缩放和对齐仅在本次页面生效，刷新后归位；不修改原件或验收状态。")
+      el("p", {}, "成果保留原版本；临时对齐不会写入，固定摆放和视角需要明确保存。")
     )),
     status
   );
@@ -5633,14 +7663,19 @@ async function renderResultCanvas(target, hash) {
     state("loading", "正在读取本项目的任务与固定成果…");
     page.append(el(
       "nav",
-      { class: "result-canvas-tools", "aria-label": "成果画布导航" },
+      { class: "result-canvas-tools creative-canvas-links", "aria-label": "成果画布导航" },
       choose(),
       el("a", { href: handoffHash(projectId) }, "返回本项目交接")
     ));
     const rows = await readResults(projectId);
     const source = project2.data_origin === "test" ? "测试项目 · " : project2.data_origin === "demo" ? "演示项目 · " : "";
     state(rows.length ? "ready" : "empty", source + (rows.length ? `已读回 ${rows.length} 件固定成果。` : "本项目尚无已返回的设计成果。"));
-    if (rows.length) page.append(resultBoard(projectId, rows));
+    const layout = await readCanvasPresentation(projectId).catch((error) => {
+      if (error instanceof PageReadCancelledError) throw error;
+      return errMsg(error);
+    });
+    if (rows.length || typeof layout !== "string" && layout.revision > 0) page.append(resultBoard(projectId, rows, layout));
+    else if (typeof layout === "string") page.append(el("p", { role: "status" }, "画布布局未读回：" + layout));
   } catch (error) {
     if (error instanceof PageReadCancelledError) return;
     const message2 = errMsg(error);
@@ -6075,6 +8110,50 @@ const DETAIL_NAV_OWNER = {
   "capability-detail": "capabilities",
   "domain-detail": "design-domains"
 };
+const V3_HISTORICAL_RAIL_OWNER = {
+  "design-domains": "capabilities",
+  "domain-detail": "capabilities",
+  "model-selection": "creative-tools",
+  "target-profiles": "creative-tools",
+  "assistant": "intake",
+  "analysis": "intake",
+  "plan": "handoffs",
+  "deliverables": "result-canvas",
+  "preflight-qa": "result-canvas",
+  "research": "knowledge",
+  "collaboration": "current-work",
+  "ui-states": "settings",
+  "ui-components": "settings"
+};
+const V3_DETAIL_LABEL = {
+  "project-detail": "项目详情",
+  "project-material": "项目资料",
+  "capability-detail": "能力详情",
+  "domain-detail": "设计领域详情"
+};
+function syncV3RouteLocation(view, selectedArea, rail, breadcrumb) {
+  const typed = view;
+  const candidate = view === "unknown-route" || view === "workbench" ? null : view === "result-canvas" ? view : V3_HISTORICAL_RAIL_OWNER[typed] ?? DETAIL_NAV_OWNER[typed] ?? view;
+  let owner;
+  for (const item of rail) {
+    item.hidden = item.dataset.v3RailArea !== "common" && item.dataset.v3RailArea !== selectedArea;
+    if (!item.hidden && candidate !== null && item.dataset.v3Route === candidate) {
+      owner = item;
+      item.setAttribute("aria-current", candidate === view ? "page" : "location");
+    } else item.removeAttribute("aria-current");
+  }
+  breadcrumb.hidden = view === "workbench" || owner?.dataset.v3Route === view;
+  breadcrumb.replaceChildren();
+  if (breadcrumb.hidden) return;
+  const label2 = V3_DETAIL_LABEL[typed] ?? viewLabel(view);
+  const href = owner?.getAttribute("href");
+  const ownerView = owner?.dataset.v3Route;
+  if (href && ownerView) breadcrumb.append(
+    el("a", { href }, viewLabel(ownerView)),
+    el("span", { "aria-hidden": "true" }, "/")
+  );
+  breadcrumb.append(el("span", { "aria-current": "page" }, label2));
+}
 function searchGroupRows(path, data) {
   switch (path) {
     case "/capabilities":
@@ -6634,11 +8713,6 @@ async function renderDashboard(target) {
     el("summary", {}, "工作区状态、治理与传统入口")
   );
   const legacyKnownEmpty = !projects2.projects.length && !shapeFieldMissing(projects2, "projects") && health.status !== OFFLINE.health.status;
-  const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
-    pageHead.hidden = firstUse;
-    dashboardReference.hidden = firstUse;
-    homeNow.hidden = firstUse;
-  });
   const needsHuman = triageRows.filter((row) => row.bucket === "needs_human");
   const digestItem = (label2, value, href) => el(
     "li",
@@ -6653,7 +8727,7 @@ async function renderDashboard(target) {
       "div",
       { class: "v3-home-now-head" },
       el("h3", {}, "最近在做什么"),
-      el("p", { class: "view-hint" }, "这里只写本机服务真实读回的数量与入口；逐条明细在下方折叠区里。")
+      el("p", { class: "view-hint" }, "本机工作近况；选一项查看明细。")
     ),
     el(
       "ul",
@@ -6919,7 +8993,11 @@ async function renderDashboard(target) {
       el("a", { href: "#/knowledge" }, "查看参考与提示词")
     )
   ) : null;
-  target.replaceChildren(pageHead, ...entryProjects ? [entryProjects] : [], homeNow, taskHome, dashboardReference);
+  const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
+    pageHead.hidden = firstUse;
+    dashboardReference.hidden = firstUse;
+  }, [homeNow, ...entryProjects ? [entryProjects] : []]);
+  target.replaceChildren(pageHead, taskHome, dashboardReference);
   target.querySelectorAll("strong[data-count]").forEach((k) => animateKpiCount(k));
 }
 const EMPTY_PROJECTION = {
@@ -6964,8 +9042,8 @@ async function renderCurrentWork(target) {
       el(
         "div",
         {},
-        el("h2", {}, "当前工作"),
-        el("p", {}, "项目、执行状态、观察与用量均来自只读记录。"),
+        el("h2", { tabindex: "-1", "data-route-focus": "true" }, "当前工作"),
+        el("p", {}, "核对当前任务、执行授权和固定回件。项目、执行与用量来自只读记录。"),
         el("p", { class: "view-hint" }, "可在维护任务内查看并登记已有执行授权；暂无统一审批中心。执行授权不代表稿件通过。")
       ),
       el(
@@ -7002,36 +9080,41 @@ async function renderCurrentWork(target) {
       )
     ),
     el(
-      "section",
-      { class: "panel" },
-      el("h3", {}, "传统设计记录 · " + openHeading),
-      ...projects2.projects.length > probes.length ? [el("p", {}, `仅读取前 ${probes.length}/${projects2.projects.length} 个传统设计项目。`)] : [],
-      openRows.length ? el("ul", { class: "list" }, ...openRows.map((row) => el(
-        "li",
-        { class: "list-item" },
-        el(
-          "div",
-          {},
-          el("strong", {}, projectName(row.pid)),
-          el("small", {}, `${row.task.kind} · ${row.task.state} · attempt ${row.task.attempt.state}`)
-        ),
-        el(
-          "div",
-          { class: "actions" },
-          el("a", { href: "#/handoffs", class: "ghost-btn" }, "打开统一交接入口")
-        )
-      ))) : el("p", {}, tasksMissing ? "有项目的任务未读回，这里不把「没读到」写成「没有」。" : "服务端没有处于 in_flight 的任务。")
-    ),
-    el(
-      "section",
-      { class: "panel" },
-      el("h3", {}, "观察与用量"),
-      el("p", {}, clientsMissing ? "客户端活动未读回：投影缺少 client_activity。" : `客户端观察记录 ${clients.length} 条，其中 LIVE ${liveClients} 条。`),
-      el("p", {}, pricingMissing ? "用量估价未读回：投影缺少 usage_pricing。" : `有样本的模型 ${models.length} 个，其中有估价依据 ${pricedModels.length} 个。`),
+      "details",
+      { class: "observation-secondary" },
+      el("summary", {}, "传统设计记录、观察与用量"),
       el(
-        "p",
-        { class: "eyebrow" },
-        `服务状态 ${health.status} · 版本 ${health.version} · 作用域 ${health.scope}`
+        "section",
+        { class: "panel" },
+        el("h3", {}, "传统设计记录 · " + openHeading),
+        ...projects2.projects.length > probes.length ? [el("p", {}, `仅读取前 ${probes.length}/${projects2.projects.length} 个传统设计项目。`)] : [],
+        openRows.length ? el("ul", { class: "list" }, ...openRows.map((row) => el(
+          "li",
+          { class: "list-item" },
+          el(
+            "div",
+            {},
+            el("strong", {}, projectName(row.pid)),
+            el("small", {}, `${row.task.kind} · ${row.task.state} · attempt ${row.task.attempt.state}`)
+          ),
+          el(
+            "div",
+            { class: "actions" },
+            el("a", { href: "#/handoffs", class: "ghost-btn" }, "打开统一交接入口")
+          )
+        ))) : el("p", {}, tasksMissing ? "有项目的任务未读回，这里不把「没读到」写成「没有」。" : "服务端没有处于 in_flight 的任务。")
+      ),
+      el(
+        "section",
+        { class: "panel" },
+        el("h3", {}, "观察与用量"),
+        el("p", {}, clientsMissing ? "客户端活动未读回：投影缺少 client_activity。" : `客户端观察记录 ${clients.length} 条，其中 LIVE ${liveClients} 条。`),
+        el("p", {}, pricingMissing ? "用量估价未读回：投影缺少 usage_pricing。" : `有样本的模型 ${models.length} 个，其中有估价依据 ${pricedModels.length} 个。`),
+        el(
+          "p",
+          { class: "eyebrow" },
+          `服务状态 ${health.status} · 版本 ${health.version} · 作用域 ${health.scope}`
+        )
       )
     )
   );
@@ -7125,12 +9208,12 @@ async function renderExecutions(target) {
         "div",
         {},
         el("h2", {}, "执行记录"),
-        el("p", {}, "按项目查看执行尝试与服务回执；证据、用量估价和维护各有入口。")
+        el("p", {}, "查看执行尝试与服务回执，不在这里发起写操作。")
       )
     ),
     relatedViews("执行记录相关入口", [["#/records", "制作记录与失败原因"], ["#/evidence", "项目证据"], ["#/handoffs?workCreate=1", "新建维护任务"]]),
     unifiedObservation(false),
-    usagePricingPanel(),
+    el("details", { class: "workspace-disclosure" }, el("summary", {}, "用量估价与样本"), usagePricingPanel()),
     el(
       "section",
       { class: "panel" },
@@ -7287,15 +9370,27 @@ async function renderJuryReview(host) {
   }
   const picker = el("select", { class: "input", id: "jury-project" });
   for (const p of projects2.projects) picker.append(new Option(p.name, p.id));
+  let generation = 0;
+  const body = el("div", { class: "jury-body" });
   const load = async () => {
     const id2 = picker.value || projects2.projects[0].id;
-    const data = await apiOrEmpty(`/projects/${id2}/jury`, JURY_UNREADABLE);
-    const shape = shapeNotice(data);
-    body.replaceChildren(juryReadbackPanel(id2, data, load, shape));
+    const selected = ++generation;
+    const current = () => selected === generation && picker.value === id2;
+    body.replaceChildren(el("p", { class: "view-loading", role: "status" }, "正在读回当前评审项目…"));
+    try {
+      const data = await apiOrEmpty(`/projects/${id2}/jury`, JURY_UNREADABLE);
+      if (!current()) return;
+      const shape = shapeNotice(data);
+      body.replaceChildren(juryReadbackPanel(id2, data, async () => {
+        if (current()) await load();
+      }, shape));
+    } catch (error) {
+      if (!current()) return;
+      body.replaceChildren(el("p", { class: "error", role: "alert" }, "当前项目评审未读回：" + errMsg(error)));
+    }
   };
-  const body = el("div", { class: "jury-body" });
   picker.onchange = () => {
-    void load().catch((error) => setStatus(errMsg(error), true));
+    void load();
   };
   host.replaceChildren(el("label", { class: "muted" }, "评审项目", picker), body);
   await load();
@@ -7823,6 +9918,14 @@ function rightsReadbackPanel(projectId, data, reload, unread, outcome) {
     rightsDecisionForm(projectId, data, reload, outcome)
   );
 }
+const rightsIntents = /* @__PURE__ */ new Map();
+let rightsIntentSession = "";
+let rightsIntentView;
+function rightsRecordMatches(row, payload) {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const record2 = row;
+  return Object.entries(payload).every(([key, value]) => value === null ? record2[key] == null : record2[key] === value);
+}
 function rightsDecisionForm(projectId, data, reload, outcome) {
   const vocabulary = Array.isArray(data.decision_vocabulary) ? data.decision_vocabulary : [];
   const scope = el("input", {
@@ -7877,10 +9980,112 @@ function rightsDecisionForm(projectId, data, reload, outcome) {
     "提交权利决定"
   );
   if (!vocabulary.length) submit.disabled = true;
-  let decisionId = "";
-  let lastFingerprint = "";
+  if (rightsIntentSession !== token) {
+    rightsIntents.clear();
+    rightsIntentView = void 0;
+    rightsIntentSession = token;
+  }
+  const session = token;
+  const controls = [scope, signer, territory, licenseRef, note, supersedes, ...decisionInputs];
+  const pending = () => rightsIntentSession === session && token === session ? rightsIntents.get(projectId) : void 0;
+  const unresolved = (intent) => intent && ["submitting", "checking", "unknown", "retry-ready"].includes(intent.state);
+  const update = () => {
+    const intent = pending();
+    const locked = unresolved(intent);
+    for (const control of controls) control.disabled = Boolean(locked);
+    submit.disabled = !vocabulary.length || intent?.state === "submitting" || intent?.state === "checking";
+    submit.textContent = intent?.state === "unknown" ? "核对上一条提交" : intent?.state === "retry-ready" ? "按原编号重试" : "提交权利决定";
+  };
+  const intentLabel = (intent) => String(intent.payload.use_scope) + " · " + String(intent.payload.decision) + " · " + String(intent.payload.decision_id);
+  const refresh2 = () => {
+    const intent = pending();
+    if (intent?.lastNotice) outcome.textContent = intent.lastNotice;
+    else if (unresolved(intent)) outcome.textContent = "有待核对的原提交：" + intentLabel(intent) + "。新决定暂不可提交。";
+    update();
+  };
+  rightsIntentView = { projectId, session, refresh: refresh2 };
+  const sync = (intent) => {
+    if (pending() !== intent) return;
+    intent.lastNotice = outcome.textContent || "";
+    update();
+    const view = rightsIntentView;
+    if (view?.projectId === projectId && view.session === session && view.refresh !== refresh2) view.refresh();
+  };
+  refresh2();
+  const check = async (intent) => {
+    intent.state = "checking";
+    outcome.textContent = "正在核对原提交：" + intentLabel(intent) + "…";
+    sync(intent);
+    try {
+      const read = await api(`/projects/${projectId}/rights`);
+      if (read.project_id !== projectId || !Array.isArray(read.decisions) || read.decision_count !== read.decisions.length || read.error)
+        throw new Error("权利决定台账缺少对应项目或完整记录。");
+      const matches = read.decisions.filter((row) => row.decision_id === intent.payload.decision_id);
+      if (matches.length === 1 && rightsRecordMatches(matches[0], intent.payload)) {
+        intent.state = "recorded";
+        const refreshed = await reload();
+        outcome.textContent = "原决定编号及内容已读回；未重复提交。" + (intent.previousId ? " 替代关系需按项目记录另行核对。" : "") + (refreshed ? "" : " 当前面板刷新未完成。");
+      } else if (!matches.length) {
+        intent.state = "retry-ready";
+        outcome.textContent = "台账暂未读到原编号（仍可能迟到）；仅可显式按原编号、原内容重试：" + intentLabel(intent) + "。不会创建新决定。";
+      } else {
+        intent.state = "unknown";
+        outcome.textContent = "原编号与提交内容不符或不唯一；继续核对，不能重试或另签。";
+      }
+    } catch (error) {
+      if (intent.state === "checking") intent.state = "unknown";
+      outcome.textContent = "原提交仍待核对，未重发：" + errMsg(error);
+    } finally {
+      sync(intent);
+    }
+  };
+  const post = async (intent) => {
+    intent.state = "submitting";
+    outcome.textContent = "提交中…";
+    sync(intent);
+    try {
+      const reply = await api(`/projects/${projectId}/rights` + (intent.previousId ? `?supersedes=${encodeURIComponent(intent.previousId)}` : ""), intent.payload);
+      if (!rightsRecordMatches(reply, intent.payload)) {
+        intent.state = "unknown";
+        intent.wasUnknown = true;
+        outcome.textContent = "提交答复未确认原编号与内容；结果待核对，不是失败。";
+        return;
+      }
+      intent.state = "recorded";
+      const readback = await reload();
+      outcome.textContent = readback ? "已提交一条权利决定；上方读回来自服务端，不是本页记住的输入。" : "服务端已返回提交回执；当前项目权利状态尚未读回，不能据此宣称已清算。";
+    } catch (error) {
+      const failure = error;
+      const envelope = failure.serviceEnvelope;
+      const code = typeof envelope?.error === "string" ? envelope.error : errMsg(error);
+      const detail = typeof envelope?.detail === "string" ? envelope.detail : "";
+      if (intent.state === "recorded") {
+        outcome.textContent = "原提交已收到回执；当前面板刷新失败：" + code;
+      } else if (!intent.wasUnknown && typeof failure.httpStatus === "number" && failure.httpStatus >= 400 && failure.httpStatus < 500 && failure.httpStatus !== 408 && typeof envelope?.error === "string") {
+        intent.state = "refused";
+        outcome.textContent = `未提交：${code}${detail ? ` —— ${detail}` : ""}。服务端没有写入任何决定；上方读回仍是提交之前的状态，不是这次的结论。`;
+      } else {
+        intent.state = "unknown";
+        intent.wasUnknown = true;
+        outcome.textContent = `提交结果待核对（不是失败）：${code}${detail ? ` —— ${detail}` : ""}。 原编号 ` + String(intent.payload.decision_id) + "；先核对，不自动重发。";
+      }
+    } finally {
+      sync(intent);
+    }
+  };
   submit.onclick = () => {
+    if (submit.disabled) return;
     void (async () => {
+      const existing = pending();
+      if (existing?.state === "unknown") {
+        await check(existing);
+        return;
+      }
+      if (existing?.state === "retry-ready") {
+        await post(existing);
+        return;
+      }
+      if (existing?.state === "submitting" || existing?.state === "checking") return;
       const useScope = scope.value.trim();
       const chosen = decisionInputs.find((node) => node.checked);
       const actor = signer.value.trim();
@@ -7911,33 +10116,27 @@ function rightsDecisionForm(projectId, data, reload, outcome) {
         use_scope: useScope,
         decision: chosen.value,
         decided_by: actor,
-        // The page stamps the moment of signing from the browser clock and the service
-        // validates its RFC3339 shape; the human name is what the gate records, not this.
-        decided_at: (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"),
         territory: territory.value.trim() || null,
         license_ref: licenseRef.value.trim() || null,
         note: note.value.trim() || null
       };
-      const fingerprint = JSON.stringify(body);
-      if (fingerprint !== lastFingerprint) {
-        decisionId = "rights-" + Math.random().toString(16).slice(2, 34);
-        lastFingerprint = fingerprint;
+      const fingerprint = JSON.stringify([previousId, body]);
+      if (existing?.fingerprint === fingerprint && existing.state === "recorded") {
+        outcome.textContent = "该决定已收到回执或读回，未重复提交：" + intentLabel(existing) + "。";
+        return;
       }
-      const payload = { decision_id: decisionId, ...body };
-      submit.disabled = true;
-      outcome.textContent = "提交中…";
-      try {
-        await api(`/projects/${projectId}/rights` + (previousId ? `?supersedes=${encodeURIComponent(previousId)}` : ""), payload);
-        await reload();
-        outcome.textContent = "已提交一条权利决定；上方读回来自服务端，不是本页记住的输入。";
-      } catch (error) {
-        const envelope = error.serviceEnvelope;
-        const code = typeof envelope?.error === "string" ? envelope.error : errMsg(error);
-        const detail = typeof envelope?.detail === "string" ? envelope.detail : "";
-        outcome.textContent = `未提交：${code}${detail ? ` —— ${detail}` : ""}。服务端没有写入任何决定；上方读回仍是提交之前的状态，不是这次的结论。`;
-      } finally {
-        submit.disabled = false;
-      }
+      const intent = existing?.fingerprint === fingerprint ? existing : {
+        fingerprint,
+        previousId,
+        payload: {
+          decision_id: "rights-" + Math.random().toString(16).slice(2, 34),
+          ...body,
+          decided_at: (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z")
+        },
+        state: "refused"
+      };
+      rightsIntents.set(projectId, intent);
+      await post(intent);
     })();
   };
   return el(
@@ -7994,18 +10193,37 @@ async function renderRightsReview(host) {
   }
   const picker = el("select", { class: "input", id: "rights-project" });
   for (const p of projects2.projects) picker.append(new Option(p.name, p.id));
-  const outcome = el("p", { class: "view-hint", id: "rights-review-outcome" }, "");
+  let outcome = el("p", { class: "view-hint", id: "rights-review-outcome" }, "");
+  const outcomeHost = el("div", {}, outcome);
   const body = el("div", { class: "rights-body" });
+  let generation = 0;
   const load = async () => {
     const id2 = picker.value || projects2.projects[0].id;
-    const data = await apiOrEmpty(`/projects/${id2}/rights`, RIGHTS_UNREADABLE);
-    const shape = shapeNotice(data);
-    body.replaceChildren(rightsReadbackPanel(id2, data, load, shape, outcome));
+    const selected = ++generation;
+    const current = () => selected === generation && (picker.value || projects2.projects[0].id) === id2;
+    const selectedOutcome = outcome;
+    body.replaceChildren(el("p", { class: "view-loading", role: "status" }, "正在读回当前项目的权利决定…"));
+    try {
+      const data = await apiOrEmpty(`/projects/${id2}/rights`, RIGHTS_UNREADABLE);
+      if (!current()) return false;
+      const shape = shapeNotice(data) || disconnectedNotice(data);
+      if (!shape && !data.error && data.project_id !== id2) {
+        body.replaceChildren(el("p", { class: "error", role: "alert" }, "权利读回项目与当前选择不符，未显示决定或提交表单。"));
+        return false;
+      }
+      body.replaceChildren(rightsReadbackPanel(id2, data, async () => current() ? load() : false, shape, selectedOutcome));
+      return !shape && !data.error;
+    } catch (error) {
+      if (current()) body.replaceChildren(el("p", { class: "error", role: "alert" }, "当前项目权利决定未读回：" + errMsg(error)));
+      return false;
+    }
   };
   picker.onchange = () => {
-    void load().catch((error) => setStatus(errMsg(error), true));
+    outcome = el("p", { class: "view-hint", id: "rights-review-outcome" }, "");
+    outcomeHost.replaceChildren(outcome);
+    void load();
   };
-  host.replaceChildren(el("label", { class: "muted" }, "权利项目", picker), outcome, body);
+  host.replaceChildren(el("label", { class: "muted" }, "权利项目", picker), outcomeHost, body);
   await load();
 }
 const RESEARCH_UNREADABLE = {
@@ -9286,13 +11504,7 @@ async function renderAutomationConnectors(target) {
       el(
         "p",
         { class: "muted" },
-        answer.meaning,
-        "两个来源分别标记为 ",
-        el("span", { class: "value-mono" }, `注册表 ${answer.registry_state}`),
-        " 与 ",
-        el("span", { class: "value-mono" }, `投递包 ${answer.pack_state}`),
-        "。",
-        answer.unprobedMeans
+        "查看登记、证据与启用状态；本页不调用连接器。"
       )
     ),
     el("div", { class: "page-actions" })
@@ -9400,11 +11612,24 @@ async function renderAutomationConnectors(target) {
   );
   target.replaceChildren(
     pageHead,
-    kpis,
     ...notice ? [el("p", { class: "error", role: "alert" }, `未读回：${notice}`)] : [],
-    table,
-    closed,
-    claims
+    el("section", { class: "panel connector-register" }, el("h3", {}, "连接器登记"), table),
+    el(
+      "details",
+      { class: "workspace-disclosure" },
+      el("summary", {}, "读回口径与未启用范围"),
+      el("p", {}, answer.meaning, " · ", answer.unprobedMeans),
+      el(
+        "p",
+        {},
+        el("span", { class: "value-mono" }, `注册表 ${answer.registry_state}`),
+        " · ",
+        el("span", { class: "value-mono" }, `投递包 ${answer.pack_state}`)
+      ),
+      kpis,
+      closed,
+      claims
+    )
   );
 }
 async function renderDomains(target, opts = {}) {
@@ -9702,75 +11927,99 @@ async function renderSettings(target) {
   );
   const appearancePanel = document.documentElement?.getAttribute?.("data-palette") === "aiwork-v3" ? renderAppearancePanel() : null;
   const sections = [...appearancePanel ? [appearancePanel] : [], modelsPanel, targetProfilesPanel, importPanel, backupPanel];
-  const jump = el(
-    "nav",
-    { class: "kb-actions", "aria-label": "设置分区" },
-    ...[...appearancePanel ? ["外观"] : [], "模型服务", "目标工具档案", "导入更新", "备份与诊断"].map((label2, i) => {
-      const section2 = sections[i];
-      section2.tabIndex = -1;
-      return el("button", {
-        type: "button",
-        class: "ghost-btn",
-        "aria-controls": section2.id,
-        onclick: () => {
-          section2.focus({ preventScroll: true });
-          section2.scrollIntoView({ block: "start" });
-        }
-      }, label2);
-    })
-  );
-  target.replaceChildren(
-    pageHead,
-    jump,
-    ...appearancePanel ? [appearancePanel] : [],
-    el("div", { class: "two-col" }, modelsPanel, targetProfilesPanel),
-    el("div", { class: "two-col" }, importPanel, backupPanel),
+  const diagnostics = el(
+    "details",
+    { class: "advanced" },
+    el("summary", {}, "服务端路径诊断（默认收起）"),
     el(
-      "details",
-      { class: "advanced" },
-      el("summary", {}, "服务端路径诊断（默认收起）"),
+      "div",
+      { class: "advanced-body" },
       el(
         "div",
-        { class: "advanced-body" },
+        { class: "three-col" },
         el(
           "div",
-          { class: "three-col" },
+          { class: "panel" },
+          el("h3", {}, "项目根（服务声明可写，未探测）"),
           el(
-            "div",
-            { class: "panel" },
-            el("h3", {}, "项目根（服务声明可写，未探测）"),
-            el(
-              "ul",
-              { class: "list" },
-              ...Object.keys(env.roots).length ? Object.entries(env.roots).map(([name, root]) => el(
-                "li",
-                { class: "list-item" },
-                el("div", {}, el("strong", {}, name), el("small", {}, root.path)),
-                writablePill(root.writable)
-              )) : [emptyLi(env, "尚无根登记", "服务未返回 roots")]
-            )
-          ),
+            "ul",
+            { class: "list" },
+            ...Object.keys(env.roots).length ? Object.entries(env.roots).map(([name, root]) => el(
+              "li",
+              { class: "list-item" },
+              el("div", {}, el("strong", {}, name), el("small", {}, root.path)),
+              writablePill(root.writable)
+            )) : [emptyLi(env, "尚无根登记", "服务未返回 roots")]
+          )
+        ),
+        el(
+          "div",
+          { class: "panel" },
+          el("h3", {}, "外置输入（只读 · DECLARED_NOT_PROBED）"),
           el(
-            "div",
-            { class: "panel" },
-            el("h3", {}, "外置输入（只读 · DECLARED_NOT_PROBED）"),
-            el(
-              "ul",
-              { class: "list" },
-              ...Object.keys(env.shared_inputs).length ? Object.entries(env.shared_inputs).map(([name, input]) => el(
-                "li",
-                { class: "list-item" },
-                el("div", {}, el("strong", {}, name), el("small", {}, input.path)),
-                el("span", { class: "tag info" }, input.status)
-              )) : [emptyLi(env, "尚无外置输入", "服务未返回 shared_inputs")]
-            )
+            "ul",
+            { class: "list" },
+            ...Object.keys(env.shared_inputs).length ? Object.entries(env.shared_inputs).map(([name, input]) => el(
+              "li",
+              { class: "list-item" },
+              el("div", {}, el("strong", {}, name), el("small", {}, input.path)),
+              el("span", { class: "tag info" }, input.status)
+            )) : [emptyLi(env, "尚无外置输入", "服务未返回 shared_inputs")]
           )
         )
       )
-    ),
-    el("p", { class: "view-hint" }, "代理配置私有状态不可写：PRIVATE_NOT_INSPECTED · 不可写。本服务不读取、不打印任何凭据。"),
-    ...shapeNoticeRows(env, catalog, knowledge)
+    )
   );
+  const privateNote = el("p", { class: "view-hint" }, "代理配置私有状态不可写：PRIVATE_NOT_INSPECTED · 不可写。本服务不读取、不打印任何凭据。");
+  const labels = [...appearancePanel ? ["外观"] : [], "模型服务", "目标工具档案", "导入更新", "备份与诊断"];
+  const v3 = appearancePanel !== null;
+  const choose = (i, focus) => {
+    sections.forEach((section2, n) => {
+      if (v3) {
+        section2.hidden = n !== i;
+        if (n === i) buttons[n]?.setAttribute("aria-current", "true");
+        else buttons[n]?.removeAttribute("aria-current");
+      }
+    });
+    if (focus) {
+      sections[i]?.focus({ preventScroll: true });
+      if (!v3) sections[i]?.scrollIntoView({ block: "start" });
+    }
+  };
+  const buttons = sections.map((section2, i) => {
+    section2.tabIndex = -1;
+    return el("button", {
+      type: "button",
+      class: "ghost-btn",
+      "aria-controls": section2.id,
+      onclick: () => choose(i, true)
+    }, labels[i]);
+  });
+  const jump = el("nav", { class: "kb-actions settings-sections", "aria-label": "设置分区" }, ...buttons);
+  if (v3) {
+    backupPanel.append(diagnostics, privateNote);
+    choose(0, false);
+    target.replaceChildren(
+      pageHead,
+      el(
+        "div",
+        { class: "settings-workspace" },
+        jump,
+        el("div", { class: "settings-content" }, ...sections)
+      ),
+      ...shapeNoticeRows(env, catalog, knowledge)
+    );
+  } else {
+    target.replaceChildren(
+      pageHead,
+      jump,
+      el("div", { class: "two-col" }, modelsPanel, targetProfilesPanel),
+      el("div", { class: "two-col" }, importPanel, backupPanel),
+      diagnostics,
+      privateNote,
+      ...shapeNoticeRows(env, catalog, knowledge)
+    );
+  }
 }
 const KB_STRATEGY_MEANING = {
   BROWSE: "没有检索词，按写入时间从新到旧浏览",
@@ -9837,7 +12086,12 @@ function kbSourceRows(source) {
     )
   ];
 }
-function kbEntryBlocks(doc, vocabulary) {
+function kbReadbackVersion(detail, revision, doc) {
+  if (revision === null || !doc || doc.knowledge_entry_id !== detail.knowledge_entry_id || doc.revision !== revision || typeof doc.body !== "string" || !/^sha256:[0-9a-f]{64}$/.test(doc.content_sha256)) return null;
+  const rows = detail.revisions.filter((row) => row.revision === revision);
+  return rows.length === 1 && rows[0].readable === true && rows[0].content_sha256 === doc.content_sha256 && rows[0].entry_type === doc.entry_type ? doc : null;
+}
+function kbEntryBlocks(doc, vocabulary, recommendedRevision) {
   return [
     el(
       "div",
@@ -9845,8 +12099,8 @@ function kbEntryBlocks(doc, vocabulary) {
       el("span", { class: "tag info" }, kbTypeLabel(vocabulary, doc.entry_type)),
       el(
         "span",
-        { class: "tag " + (doc.recommended ? "ok" : "neutral") },
-        doc.recommended ? "推荐版本" : "非推荐版本"
+        { class: "tag " + (doc.revision === recommendedRevision ? "ok" : "neutral") },
+        doc.revision === recommendedRevision ? "推荐版本" : "非推荐版本"
       ),
       el("span", { class: "tag neutral" }, `r${doc.revision}`)
     ),
@@ -10063,35 +12317,41 @@ function kbJudgementPanel(detail, judge) {
     ...detail.judgements.length ? [kbJudgementList(detail.judgements)] : [el(
       "p",
       { class: "muted" },
-      "还没有人记下判断：下面两个表单是这条判断的第一次记录。"
+      "尚无人工判断。需要时展开记录。"
     )],
     el(
-      "div",
-      { class: "kb-judge-grid" },
+      "details",
+      { class: "kb-judge-disclosure" },
+      el("summary", {}, "记录推荐与来源判断"),
       el(
         "div",
-        {},
-        fieldRow("推荐哪一个已存版本", revision, "kb-judge-revision"),
-        fieldRow("理由", reason, "kb-judge-reason"),
-        fieldRow("记录人", decider, "kb-judge-name"),
-        el("div", { class: "kb-actions" }, recommendSubmit),
-        recommendNotice
-      ),
-      el(
-        "div",
-        {},
-        fieldRow("来源状态", stateValue, "kb-source-value"),
-        fieldRow("替代条目（仅失效时必填）", replacement, "kb-source-replacement"),
-        fieldRow("理由", sourceReason, "kb-source-reason"),
-        fieldRow("记录人", sourceDecider, "kb-source-name"),
-        el("div", { class: "kb-actions" }, sourceSubmit),
-        sourceNotice
+        { class: "kb-judge-grid" },
+        el(
+          "div",
+          {},
+          fieldRow("推荐哪一个已存版本", revision, "kb-judge-revision"),
+          fieldRow("理由", reason, "kb-judge-reason"),
+          fieldRow("记录人", decider, "kb-judge-name"),
+          el("div", { class: "kb-actions" }, recommendSubmit),
+          recommendNotice
+        ),
+        el(
+          "div",
+          {},
+          fieldRow("来源状态", stateValue, "kb-source-value"),
+          fieldRow("替代条目（仅失效时必填）", replacement, "kb-source-replacement"),
+          fieldRow("理由", sourceReason, "kb-source-reason"),
+          fieldRow("记录人", sourceDecider, "kb-source-name"),
+          el("div", { class: "kb-actions" }, sourceSubmit),
+          sourceNotice
+        )
       )
     )
   );
 }
 function kbDetailPanel(detail, vocabulary, actions) {
-  const current = detail.current;
+  const current = kbReadbackVersion(detail, detail.latest_revision, detail.current);
+  const recommended = kbReadbackVersion(detail, detail.recommended_revision, detail.recommended);
   const sameRevision = detail.recommended_revision !== null && detail.recommended_revision === detail.latest_revision;
   const headBadges = [
     el(
@@ -10131,63 +12391,92 @@ function kbDetailPanel(detail, vocabulary, actions) {
       }, detail.superseded_by)
     ));
   }
-  if (!current) {
-    children.push(el(
-      "p",
-      { class: "error" },
-      `最新版本的 JSON 无法解析（不可读版本 ${detail.unreadable_count} 个）：本次读回不展示正文，也不猜测它的内容。`
-    ));
-  } else {
-    children.push(...kbEntryBlocks(current, vocabulary));
-    children.push(el("h4", {}, "来源与许可"));
-    children.push(el("ul", { class: "list" }, ...kbSourceRows(current.source)));
+  const versionHost = el("section", { class: "kb-version-content", "aria-label": "固定版本正文" });
+  const latestButton = el("button", {
+    type: "button",
+    class: "ghost-btn",
+    id: "kb-view-latest",
+    "aria-pressed": "true"
+  }, `最新 r${detail.latest_revision ?? "？"}`);
+  const oldButton = el(
+    "button",
+    {
+      type: "button",
+      class: "ghost-btn",
+      id: "kb-view-recommended",
+      "aria-pressed": "false"
+    },
+    `推荐版本 r${detail.recommended_revision}（不是最新 r${detail.latest_revision}）`
+  );
+  const distinct = detail.recommended_revision !== null && !sameRevision;
+  function showVersion(doc, isLatest) {
+    latestButton.setAttribute("aria-pressed", String(isLatest));
+    oldButton.setAttribute("aria-pressed", String(!isLatest));
+    if (!doc) {
+      versionHost.replaceChildren(el(
+        "p",
+        { class: "error" },
+        "版本正文未核对：未读取替代内容（不可读版本 " + detail.unreadable_count + " 个）。"
+      ));
+      return;
+    }
+    const blocks = kbEntryBlocks(doc, vocabulary, detail.recommended_revision);
     const copyNote = el("p", { class: "view-hint", role: "status", id: "kb-copy-status" });
     const copyButton = el(
       "button",
       { type: "button", class: "ghost-btn", id: "kb-copy-body" },
-      "复制正文"
+      `复制 r${doc.revision} 正文`
     );
     copyButton.onclick = () => {
-      const text2 = current.body;
+      const text2 = doc.body;
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(text2).then(() => {
-          copyNote.textContent = `已复制正文 ${text2.length} 个字符：这只是复制到剪贴板，没有发送任何东西，也没有改动条目。`;
+          copyNote.textContent = `已复制 r${doc.revision} 正文 ${text2.length} 个字符：这只是复制到剪贴板，没有发送任何东西，也没有改动条目。`;
         }, () => showCopyFallback(text2, copyNote));
         return;
       }
       showCopyFallback(text2, copyNote);
     };
-    children.push(el(
-      "div",
-      { class: "kb-actions" },
+    const actionsForVersion = isLatest ? [
       el("button", {
         type: "button",
         class: "primary-btn",
-        onclick: () => actions.revise(current)
+        onclick: () => actions.revise(doc)
       }, "修订为新版本"),
       el("button", {
         type: "button",
         class: "ghost-btn",
-        onclick: () => actions.importReplace(current)
-      }, "导入新版本并替代"),
-      copyButton
-    ), copyNote);
+        onclick: () => actions.importReplace(doc)
+      }, "导入新版本并替代")
+    ] : [];
+    versionHost.replaceChildren(
+      ...blocks,
+      el("h4", {}, "来源与许可"),
+      el("ul", { class: "list" }, ...kbSourceRows(doc.source)),
+      el("div", { class: "kb-actions" }, ...actionsForVersion, copyButton),
+      copyNote
+    );
   }
-  if (detail.recommended && detail.recommended_revision !== detail.latest_revision) {
+  latestButton.onclick = () => showVersion(current, true);
+  oldButton.onclick = () => showVersion(recommended, false);
+  if (distinct) {
     children.push(el(
-      "h4",
-      {},
-      `推荐版本 r${detail.recommended_revision}（不是最新 r${detail.latest_revision}）`
+      "div",
+      { class: "kb-version-switch", role: "group", "aria-label": "选择固定版本" },
+      latestButton,
+      oldButton
     ));
     children.push(el(
       "p",
       { class: "view-hint" },
-      detail.recommendation_basis === "recorded-judgement" ? "这个推荐版本是后来有人记下的判断，不是写入时的标记，也不是自动排序；下面是那个版本的正文。" : "推荐版本是写入时记录下来的判断，不是自动排序；下面是那个版本的正文。"
+      detail.recommendation_basis === "recorded-judgement" ? "推荐来自后来记下的判断，不是自动排序或写入时标记。" : "推荐来自写入时判断，不是自动排序。"
     ));
-    children.push(...kbEntryBlocks(detail.recommended, vocabulary));
   }
+  showVersion(current, true);
+  children.push(versionHost);
   children.push(kbJudgementPanel(detail, actions.judge));
   children.push(el("h4", {}, "修订历史（旧版本保留，不覆盖）"));
+  children.push(el("p", { class: "view-hint" }, "其他历史版本本次只读回元数据，不以最新正文替代。"));
   children.push(el("ul", { class: "list" }, ...detail.revisions.map((revision) => el(
     "li",
     { class: "list-item" },
@@ -10198,7 +12487,7 @@ function kbDetailPanel(detail, vocabulary, actions) {
       el(
         "small",
         {},
-        `${revision.created_at} · ${revision.created_by}` + (revision.readable ? "" : " · JSON 不可读")
+        `${revision.created_at} · ${revision.created_by}` + (revision.readable ? "" : " · 固定版本不可读")
       ),
       el("small", { class: "value-mono" }, revision.content_sha256)
     ),
@@ -10207,8 +12496,8 @@ function kbDetailPanel(detail, vocabulary, actions) {
       { class: "kb-badges" },
       el(
         "span",
-        { class: "tag " + (revision.recommended ? "ok" : "neutral") },
-        revision.recommended ? "推荐" : "记录"
+        { class: "tag " + (revision.revision === detail.recommended_revision ? "ok" : "neutral") },
+        revision.revision === detail.recommended_revision ? "推荐" : "记录"
       )
     )
   ))));
@@ -10216,7 +12505,7 @@ function kbDetailPanel(detail, vocabulary, actions) {
     children.push(el(
       "p",
       { class: "error" },
-      `另有 ${detail.unreadable_count} 个版本行无法解析；它们仍计入历史，不会被隐藏。`
+      `另有 ${detail.unreadable_count} 个版本行内容校验或解析失败；它们仍计入历史，不会被隐藏。`
     ));
   }
   if (detail.does_not_say.length) {
@@ -10717,6 +13006,10 @@ async function renderKnowledgeLibrary(target) {
   let shown = 0;
   let selectedId = "";
   let visibleIds = /* @__PURE__ */ new Set();
+  let searchRevision = 0;
+  let detailRevision = 0;
+  let displayedFilterKey = null;
+  let searchPending = false;
   let pendingNotice = "";
   let committed2 = false;
   if (promptOnly) type.hidden = true;
@@ -10726,7 +13019,7 @@ async function renderKnowledgeLibrary(target) {
     el("summary", {}, "按标签筛选"),
     el("div", { class: "kb-tag-row" }, domain, task, targetTool)
   );
-  const searchForm = el("form", { class: "toolbar", onsubmit: (event) => {
+  const searchForm = el("form", { class: "toolbar kb-library-toolbar", onsubmit: (event) => {
     event.preventDefault();
     void runSearch(0);
   } }, query, type, searchButton, clearButton, tagFilters);
@@ -10739,8 +13032,7 @@ async function renderKnowledgeLibrary(target) {
     if (targetTool.value.trim()) params.set("target", targetTool.value.trim());
     return params;
   };
-  const load = async (offset) => {
-    const params = readFilters();
+  const load = async (offset, revision, params, initial) => {
     params.set("offset", String(offset));
     params.set("limit", "50");
     try {
@@ -10748,12 +13040,17 @@ async function renderKnowledgeLibrary(target) {
         `/knowledge-entries/search?${params.toString()}`,
         OFFLINE.knowledgeLibrary
       );
+      if (revision !== searchRevision) return null;
       pendingNotice = shapeNotice(answer);
       if (promptOnly && !disconnectedNotice(answer) && (answer.filters.type !== "PROMPT" || answer.entries.some((entry) => entry.entry_type !== "PROMPT")))
         throw new Error("服务没有返回有效的提示词筛选结果。没有改用其它类别。");
       return answer;
     } catch (error) {
-      if (!committed2) throw error;
+      if (revision !== searchRevision) return null;
+      if (initial && !committed2) throw error;
+      displayedFilterKey = null;
+      visibleIds.clear();
+      setDetailOutside(Boolean(selectedId));
       results.replaceChildren();
       moreHost.replaceChildren();
       notes.replaceChildren();
@@ -10783,25 +13080,40 @@ async function renderKnowledgeLibrary(target) {
       // readback re-rendered -- list badges included -- not a sentence this page wrote about a
       // POST it hopes succeeded.
       judge: async (body) => {
+        const revision = detailRevision;
         await api(
           `/knowledge-entries/${detail.knowledge_entry_id}/judgements`,
           body
         );
         await runSearch(0);
-        await openDetail(detail.knowledge_entry_id);
+        if (revision === detailRevision) await openDetail(detail.knowledge_entry_id);
       }
     }));
   }
   async function openDetail(id2) {
+    const revision = ++detailRevision;
+    selectedId = "";
+    detailNote.replaceChildren();
     detailContent.replaceChildren(el("p", { class: "view-loading" }, "正在读回条目…"));
     try {
       const detail = await api(`/knowledge-entries/${id2}`);
-      if (promptOnly && detail.current?.entry_type !== "PROMPT")
-        throw new Error("没有读回此提示词。不会用其它类别或旧内容替代。");
+      if (revision !== detailRevision) return;
+      if (detail.knowledge_entry_id !== id2)
+        throw new Error("服务未读回所选条目；不会显示其它条目的正文或写入操作。");
+      if (promptOnly && detail.current?.entry_type !== "PROMPT") {
+        const latest = Array.isArray(detail.revisions) ? detail.revisions.filter((row) => row.revision === detail.latest_revision) : [];
+        if (!(detail.current === null && latest.length === 1 && latest[0].entry_type === "PROMPT" && latest[0].readable === false))
+          throw new Error("没有读回此提示词。不会用其它类别或旧内容替代。");
+      }
       selectedId = id2;
+      for (const button2 of results.querySelectorAll(".kb-open")) {
+        if (button2.dataset.knowledgeEntry === id2) button2.setAttribute("aria-current", "true");
+        else button2.removeAttribute("aria-current");
+      }
       renderDetail(detail);
       setDetailOutside(!visibleIds.has(id2));
     } catch (error) {
+      if (revision !== detailRevision) return;
       detailContent.replaceChildren(el("p", { class: "error" }, `条目读回失败：${errMsg(error)}`));
     }
   }
@@ -10854,6 +13166,8 @@ async function renderKnowledgeLibrary(target) {
           {
             type: "button",
             class: "kb-open",
+            dataset: { knowledgeEntry: row.knowledge_entry_id },
+            ...selectedId === row.knowledge_entry_id ? { "aria-current": "true" } : {},
             onclick: () => {
               void openDetail(row.knowledge_entry_id);
             }
@@ -10964,11 +13278,29 @@ async function renderKnowledgeLibrary(target) {
       notes.replaceChildren();
     }
   };
-  async function runSearch(offset, focusId) {
-    const data = await load(offset);
-    if (!data) return;
-    renderAnswer(data, offset > 0);
-    if (focusId) await openDetail(focusId);
+  async function runSearch(offset, focusId, initial = false) {
+    const params = readFilters();
+    const filterKey = params.toString();
+    if (offset > 0) {
+      if (searchPending) return;
+      if (displayedFilterKey !== filterKey) offset = 0;
+    }
+    const revision = ++searchRevision;
+    const detailAtStart = detailRevision;
+    searchPending = true;
+    if (offset === 0) {
+      displayedFilterKey = null;
+      moreHost.replaceChildren();
+    }
+    try {
+      const data = await load(offset, revision, params, initial);
+      if (!data || revision !== searchRevision) return;
+      renderAnswer(data, offset > 0);
+      displayedFilterKey = filterKey;
+      if (focusId && detailAtStart === detailRevision) await openDetail(focusId);
+    } finally {
+      if (revision === searchRevision) searchPending = false;
+    }
   }
   clearButton.onclick = () => {
     query.value = "";
@@ -10988,13 +13320,13 @@ async function renderKnowledgeLibrary(target) {
           "/knowledge-entries/index-rebuild",
           {}
         );
-        const receipt = el(
+        const receipt2 = el(
           "p",
           { class: "view-hint" },
           `索引已重建：${response.indexed} 条 · ${response.rebuilt_at}。重建只动派生索引，不改任何条目。`
         );
         await runSearch(0);
-        meta.append(receipt);
+        meta.append(receipt2);
       } catch (error) {
         meta.replaceChildren(el("p", { class: "error" }, `重建失败：${errMsg(error)}`));
       } finally {
@@ -11015,7 +13347,13 @@ async function renderKnowledgeLibrary(target) {
         el("h2", {}, promptOnly ? "提示词库" : "知识与提示词库"),
         el("p", {}, promptOnly ? "保存与修订可复用的提示词正文。本页不发送到外部工具，也不等于已绑定任务。" : "检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。")
       ),
-      el("div", { class: "page-actions" }, newButton, importButton, rebuildButton)
+      el(
+        "div",
+        { class: "page-actions" },
+        newButton,
+        importButton,
+        el("details", { class: "kb-maintenance" }, el("summary", {}, "索引维护"), rebuildButton)
+      )
     ),
     relatedViews("资源库相关入口", promptOnly ? [["#/knowledge", "查看全部知识条目"], ["#/prompts", "按项目装配提示词"], ["#/brand-systems", "品牌登记版本"]] : [["#/knowledge?scope=prompt", "只看提示词"], ["#/tools", "查看工具与连接授权"], ["#/evidence", "查看项目许可依据"]]),
     searchForm,
@@ -11024,9 +13362,10 @@ async function renderKnowledgeLibrary(target) {
     // 而标签与检索词的匹配方式不同（一个是等值、一个是子串），不说清会让人以为
     // 往标签框里填半个词也能命中。
     el(
-      "p",
-      { class: "view-hint" },
-      "检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。"
+      "details",
+      { class: "kb-search-rules" },
+      el("summary", {}, "检索口径"),
+      el("p", { class: "view-hint" }, "检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。")
     ),
     meta,
     formHost,
@@ -11049,8 +13388,7 @@ async function renderKnowledgeLibrary(target) {
     )] : [],
     notes
   );
-  const initial = await load(0);
-  if (initial) renderAnswer(initial, false);
+  await runSearch(0, void 0, true);
 }
 const ASSIST_UNKNOWN = "UNKNOWN";
 const ASSIST_UNUSED = "UNUSED";
@@ -11835,7 +14173,8 @@ async function renderDesignAssistant(target) {
     await loadProjectChoices(selected);
   }
   function referenceRow(status) {
-    const stateLabel = status.state === "CURRENT" ? "当前" : status.state === "CHANGED" ? "已变化" : "找不到";
+    const unavailable = status.kind === "KNOWLEDGE" ? "当前固定内容不可用（缺失或校验失败）" : "找不到";
+    const stateLabel = status.state === "CURRENT" ? "当前" : status.state === "CHANGED" ? "已变化" : unavailable;
     const stateClass = status.state === "CURRENT" ? "ok" : status.state === "CHANGED" ? "warn" : "bad";
     const analysisLabel = status.analysis === "ANALYZED" ? "已分析" : status.analysis === "LINKED_ONLY" ? "仅登记链接" : "不适用";
     return el(
@@ -11856,7 +14195,7 @@ async function renderDesignAssistant(target) {
       el(
         "small",
         {},
-        `登记 r${status.recorded_revision} · 现为 ` + (status.current_revision === null ? "找不到" : `r${status.current_revision}`)
+        `登记 r${status.recorded_revision} · 现为 ` + (status.current_revision === null ? unavailable : `r${status.current_revision}`)
       )
     );
   }
@@ -13957,7 +16296,8 @@ async function projectPickerPanel(target, title, body, preamble, caption = "只�
         "p",
         { class: unread || offline ? "error" : "view-hint" },
         unread ? `${unread}，因此无法判断台账是否为空` : offline ? "台账未读回，不能断言为空" : "尚无项目。先在工作台新建项目，再读回此视图。"
-      )
+      ),
+      ...!unread && !offline ? [el("a", { href: "#/projects", class: "ghost-btn" }, "新建或选择项目")] : []
     );
     return;
   }
@@ -14013,6 +16353,38 @@ async function renderProjects(target) {
   target.replaceChildren(el("p", { class: "view-loading" }, "正在读回项目台账…"));
   const data = await apiOrEmpty("/projects", OFFLINE.projects);
   const n = data.projects.length;
+  const unread = Boolean(shapeNotice(data) || disconnectedNotice(data));
+  const isCount = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  const count = (value) => value === null ? "未建表" : isCount(value) ? String(value) : "未读回";
+  const total = (pick) => {
+    if (unread) return "—";
+    const values = data.projects.map(pick);
+    if (!values.every(isCount)) return "—";
+    const sum = values.reduce((a, b) => a + b, 0);
+    return Number.isSafeInteger(sum) ? String(sum) : "—";
+  };
+  const last = (value) => value === null ? "暂无已登记活动" : typeof value === "string" && Number.isFinite(Date.parse(value)) ? el("time", { datetime: value }, value) : "未读回";
+  const canvasStatus = el("p", { class: "view-hint", role: "status", "aria-live": "polite" });
+  let navigationGeneration = 0;
+  function destination(legacyId, kind) {
+    const btn = el("button", { type: "button", class: "ghost-btn", dataset: { projectDestination: kind }, onclick: async () => {
+      const generation = ++navigationGeneration;
+      const current = window.location.hash;
+      btn.disabled = true;
+      canvasStatus.textContent = "正在核对项目统一登记…";
+      try {
+        const id2 = await resolveUnifiedDesignProject(legacyId);
+        if (generation !== navigationGeneration || window.location.hash !== current || !btn.isConnected) return;
+        window.location.hash = kind === "canvas" ? resultCanvasHash(id2) : "#/handoffs?" + new URLSearchParams({ project: id2 });
+      } catch (error) {
+        if (generation === navigationGeneration && window.location.hash === current && btn.isConnected)
+          canvasStatus.textContent = "未打开所选项目：" + errMsg(error);
+      } finally {
+        btn.disabled = false;
+      }
+    } }, kind === "canvas" ? "成果画布" : "任务交接");
+    return btn;
+  }
   const pageHead = el(
     "div",
     { class: "page-head" },
@@ -14038,9 +16410,9 @@ async function renderProjects(target) {
   const kpis = el(
     "div",
     { class: "kpi-grid" },
-    kpiCard(String(n), "项目", "服务端台账读回"),
-    kpiCard("—", "进行中", "状态需在工作台查看"),
-    kpiCard("—", "已完成", "状态需在工作台查看")
+    kpiCard(unread ? "—" : String(n), "项目", "服务端台账读回"),
+    kpiCard(total((p) => p.objects?.assets), "参考素材记录", "仅已登记素材，并非制作完成"),
+    kpiCard(total((p) => p.waiting?.promptResultsUnsigned), "提示词待签", "计数缺席则不汇总；并非执行状态")
   );
   const list = el(
     "div",
@@ -14057,8 +16429,9 @@ async function renderProjects(target) {
         "tr",
         {},
         el("th", { scope: "col" }, "项目"),
-        el("th", { scope: "col" }, "ID"),
-        el("th", { scope: "col" }, "状态"),
+        el("th", { scope: "col" }, "资料与简报"),
+        el("th", { scope: "col" }, "待人工决定"),
+        el("th", { scope: "col" }, "最近登记活动"),
         el("th", { scope: "col" }, "操作")
       )),
       el(
@@ -14067,30 +16440,21 @@ async function renderProjects(target) {
         ...data.projects.length ? data.projects.map((p) => el(
           "tr",
           {},
-          el("th", { scope: "row" }, expandableTitle(p.name)),
-          el("td", {}, p.id),
-          // The roll-up now also carries objects/waiting/last_activity_at, but there is still no
-          // status field: a project record cannot say 进行中/已完成, so this column stays the
-          // read-back fact it was. The same page already refuses to guess one in its KPIs.
-          el("td", {}, el("span", { class: "tag neutral" }, "未读回")),
-          el("td", {}, el("button", {
-            type: "button",
-            class: "ghost-btn",
-            // B07 `/projects/:id` — reached from a row, never a nav item
-            // (ROUTE_VIEWS has 22 entries and the browser E2E asserts that nav item
-            // count; a parameterized detail route must not be added to the table.)
-            onclick: () => {
-              window.location.hash = projectDetailHash(p.id);
-            }
-          }, "打开"))
-        )) : [el("tr", {}, emptyTd(data, "尚无项目", "在工作台新建项目后出现。", 4))]
+          el("th", { scope: "row" }, expandableTitle(p.name), el("details", { class: "project-id-detail" }, el("summary", {}, "项目编号"), el("span", { class: "mono" }, p.id))),
+          el("td", {}, el("span", {}, "参考 " + count(p.objects?.assets)), el("br"), el("span", {}, "当前简报 " + count(p.objects?.currentBriefs))),
+          el("td", {}, el("span", {}, "提示词待签 " + count(p.waiting?.promptResultsUnsigned)), el("br"), el("span", {}, "知识待评审 " + count(p.waiting?.knowledgeCandidatesPendingReview))),
+          el("td", {}, last(p.last_activity_at)),
+          el("td", {}, el("div", { class: "actions project-entry-actions" }, el("button", { type: "button", class: "ghost-btn", onclick: () => {
+            window.location.hash = projectDetailHash(p.id);
+          } }, "打开"), destination(p.id, "handoffs"), destination(p.id, "canvas")))
+        )) : [el("tr", {}, emptyTd(data, "尚无项目", "在工作台新建项目后出现。", 5))]
       )
     )
   );
   target.replaceChildren(
     pageHead,
     kpis,
-    el("div", { class: "panel" }, el("h3", {}, `项目（${n}）`), list),
+    el("div", { class: "panel" }, el("h3", {}, unread ? "项目（未读回）" : `项目（${n}）`), canvasStatus, list),
     ...shapeNoticeRows(data)
   );
 }
@@ -14098,13 +16462,65 @@ const TOOL_ADAPTERS = [
   { name: "Illustrator / AI", kind: "illustrator", state: "declared", path: "宿主驱动" },
   { name: "Photoshop / PSD", kind: "photoshop", state: "declared", path: "宿主驱动" }
 ];
+function toolDirectoryTitle(row, kind) {
+  const metadata = kind === "connection" ? row.tool_ref : row.role;
+  return typeof metadata === "string" && metadata.trim() || (kind === "connection" ? row.connection_id : row.tool_id) || "未记录";
+}
+function toolDirectoryMatches(row, scope, query) {
+  if (scope !== "all" && !row.bound_capability.startsWith(scope + ".")) return false;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const text2 = [
+    row.tool_id,
+    row.connection_id,
+    row.tool_ref,
+    row.role,
+    row.entry,
+    row.note,
+    row.bound_capability,
+    row.operation,
+    row.state,
+    row.qualification,
+    row.authorization,
+    row.dependency
+  ].filter((value) => typeof value === "string").join(" ").toLowerCase();
+  return terms.every((term) => text2.includes(term));
+}
 function toolDirectoryPanel(hash) {
   const params = new URLSearchParams(hash.split("?")[1]);
   const focus = [...params].filter(([key]) => key === "tool" || key === "connection");
   const slug = (value) => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
   const valid = focus.length === 0 || focus.length === 1 && slug(focus[0][1]);
-  const groups = focus.length === 1 ? [focus[0][0]] : ["tool", "connection"];
-  const body = el("div", { "aria-live": "polite" });
+  const groups = focus.length === 1 ? [focus[0][0]] : ["connection", "tool"];
+  const body = el("div", { class: "tool-directory-groups" + (focus.length ? " tool-directory-exact" : ""), "aria-live": "polite" });
+  const search = el("input", {
+    type: "search",
+    class: "input",
+    maxlength: 160,
+    placeholder: "搜索软件、适配器、能力或状态",
+    "aria-label": "搜索工具目录"
+  });
+  const scope = el(
+    "select",
+    { class: "input", "aria-label": "工具所属领域" },
+    el("option", { value: "all" }, "全部登记"),
+    el("option", { value: "design" }, "创意制作"),
+    el("option", { value: "work" }, "Agent 治理")
+  );
+  const loaded = /* @__PURE__ */ new Map();
+  const filter = () => {
+    for (const group of loaded.values()) {
+      let shown = 0;
+      for (const entry of group.rows) {
+        const matches = toolDirectoryMatches(entry.row, scope.value, search.value);
+        entry.node.hidden = !matches;
+        if (matches) shown++;
+      }
+      group.count.textContent = `显示 ${shown}/${group.rows.length} 条已读回目录记录`;
+      group.empty.hidden = shown !== 0 || group.rows.length === 0;
+    }
+  };
+  search.oninput = filter;
+  scope.onchange = filter;
   const reload = el("button", { type: "button", class: "ghost-btn", onclick: refresh2 }, "重新读取工具目录");
   const panel = el(
     "section",
@@ -14124,8 +16540,10 @@ function toolDirectoryPanel(hash) {
       ...valid ? [reload] : [],
       el("a", { href: "#/automation", class: "ghost-btn" }, "查看自动化连接器登记"),
       el("a", { href: "#/capabilities", class: "ghost-btn" }, "查看能力目录"),
-      el("a", { href: "#/knowledge", class: "ghost-btn" }, "查看本机知识与来源")
+      el("a", { href: "#/knowledge", class: "ghost-btn" }, "查看本机知识与来源"),
+      el("a", { href: "#/knowledge?scope=prompt", class: "ghost-btn" }, "浏览提示词资产")
     ),
+    ...!focus.length && valid ? [el("div", { class: "tool-directory-filters" }, search, scope)] : [],
     body
   );
   const label2 = { tool: "本机处理组件", connection: "外部连接" };
@@ -14151,40 +16569,55 @@ function toolDirectoryPanel(hash) {
         throw new Error("目录条目不完整，不能推定可用状态。");
       const exact = focus.length === 1;
       const displayed = exact ? rows.filter((row) => rowId(row, kind) === focus[0][1]) : rows;
+      const indexed = displayed.map((row) => {
+        const id2 = rowId(row, kind);
+        const probe = row.evidence;
+        const evidence = el(
+          "details",
+          { ...exact ? { open: "" } : {} },
+          el("summary", {}, "证据与理由"),
+          probe ? el("p", {}, `记录结果 ${unknown(probe.outcome)} · 范围 ${unknown(probe.scope)} · 来源 ${unknown(probe.data_origin)} · ${probe.matches_running_candidate ? "对应当前候选" : "记录对应其他候选"} · 时间 ${unknown(probe.observed_at)} · 有效至 ${unknown(probe.expires_at)}`) : el("p", {}, "没有对应此操作的探测记录。未探测不等于不可用。"),
+          ...row.unavailable_reasons.map((reason) => el("p", {}, String(reason))),
+          ...typeof row.entry === "string" && row.entry ? [el("p", {}, "登记入口：" + row.entry)] : [],
+          ...typeof row.note === "string" && row.note ? [el("p", {}, "登记备注：" + row.note)] : []
+        );
+        const title = toolDirectoryTitle(row, kind);
+        const node = el("li", { class: "list-item tool-directory-row", dataset: { registryId: id2 } }, el(
+          "div",
+          {},
+          el("strong", {}, title),
+          el("small", {}, title === id2 ? "" : id2),
+          el("small", {}, `${row.bound_capability} · ${row.operation}`),
+          el("small", {}, `资格 ${row.qualification} · 连接 ${row.state} · 授权 ${row.authorization} · 依赖 ${row.dependency}`),
+          evidence
+        ), ...exact ? [] : [el("a", {
+          class: "ghost-btn",
+          href: "#/tools?" + new URLSearchParams({ [kind]: id2 }),
+          "aria-label": `查看固定读回 · ${id2}`
+        }, "固定读回")]);
+        return { row, node };
+      });
+      const count = el("small", { class: "tool-directory-count", role: "status" });
+      const empty = el("p", { hidden: "", class: "view-hint" }, "当前筛选没有匹配登记；清空条件可恢复完整读回。");
       holder.replaceChildren(
         heading,
         el("small", {}, "当前候选 · " + data.candidate_version.slice(0, 12)),
-        displayed.length ? el("ul", { class: "list" }, ...displayed.map((row) => {
-          const id2 = rowId(row, kind);
-          const probe = row.evidence;
-          const evidence = el(
-            "details",
-            { ...exact ? { open: "" } : {} },
-            el("summary", {}, "证据与理由"),
-            probe ? el("p", {}, `记录结果 ${unknown(probe.outcome)} · 范围 ${unknown(probe.scope)} · 来源 ${unknown(probe.data_origin)} · ${probe.matches_running_candidate ? "对应当前候选" : "记录对应其他候选"} · 时间 ${unknown(probe.observed_at)} · 有效至 ${unknown(probe.expires_at)}`) : el("p", {}, "没有对应此操作的探测记录。未探测不等于不可用。"),
-            ...row.unavailable_reasons.map((reason) => el("p", {}, String(reason)))
-          );
-          return el("li", { class: "list-item" }, el(
-            "div",
-            {},
-            el("strong", {}, id2),
-            el("small", {}, `${row.bound_capability} · ${row.operation}`),
-            el("small", {}, `资格 ${row.qualification} · 连接 ${row.state} · 授权 ${row.authorization} · 依赖 ${row.dependency}`),
-            evidence
-          ), ...exact ? [] : [el("a", {
-            class: "ghost-btn",
-            href: "#/tools?" + new URLSearchParams({ [kind]: id2 }),
-            "aria-label": `查看固定读回 · ${id2}`
-          }, "固定读回")]);
-        })) : el("p", {}, exact ? "未找到指定登记，未显示其他条目作为替代。" : "已读回：此组没有登记条目。")
+        ...!exact ? [count] : [],
+        indexed.length ? el("ul", { class: "list" }, ...indexed.map((entry) => entry.node)) : el("p", {}, exact ? "未找到指定登记，未显示其他条目作为替代。" : "已读回：此组没有登记条目。"),
+        ...!exact ? [empty] : []
       );
+      if (!exact) {
+        loaded.set(kind, { rows: indexed, count, empty });
+        filter();
+      }
     } catch (error) {
       holder.replaceChildren(heading, el("p", { class: "error" }, "目录未读回。" + errMsg(error)));
     }
   }
   async function refresh2() {
     reload.disabled = true;
-    const holders = groups.map(() => el("section", {}));
+    loaded.clear();
+    const holders = groups.map((kind) => el("section", { class: "tool-directory-group", dataset: { registryKind: kind } }));
     body.replaceChildren(...holders);
     try {
       await Promise.all(groups.map((kind, i) => renderGroup(kind, holders[i])));
@@ -14197,6 +16630,16 @@ function toolDirectoryPanel(hash) {
   return panel;
 }
 async function renderCreativeTools(target) {
+  const hash = window.location.hash;
+  const params = new URLSearchParams(hash.split("?")[1]);
+  if (params.has("tool") || params.has("connection")) {
+    target.replaceChildren(el(
+      "div",
+      { class: "page-head" },
+      el("div", {}, el("h2", {}, "创作工具"), el("p", {}, "仅核对指定目录登记。"))
+    ), toolDirectoryPanel(hash));
+    return;
+  }
   await projectPickerPanel(target, "创作工具", async (id2) => {
     const tasks2 = await apiOrEmpty(`/projects/${id2}/tasks`, OFFLINE.tasks);
     const env = await apiOrEmpty("/environment", OFFLINE.environment);
@@ -15094,12 +17537,17 @@ async function renderEvidence(target) {
     );
     const done = el(
       "div",
-      {},
-      kpis,
+      { class: "evidence-workspace" },
       bindingChain,
       evidenceJuryColumn(juryResp),
       evidenceRightsColumn(rightsResp, rightsUnread),
-      evidenceDeliveryColumn(id2, bundlesResp),
+      evidenceDeliveryColumn(id2, bundlesResp)
+    );
+    done.append(el(
+      "details",
+      { class: "workspace-disclosure" },
+      el("summary", {}, "版本契约与登记摘要"),
+      kpis,
       el(
         "div",
         { class: "panel" },
@@ -15127,16 +17575,15 @@ async function renderEvidence(target) {
         )
       ),
       systems,
-      el("p", { class: "view-hint" }, "版本链（brief / direction 逐版本）在工作台点单条时读回；本页为只读证据视图，不修改 lineage。交付登记的预检和收据需要选中交付包后读取。能力探测记录由上方卡片读取。"),
-      ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp)
-    );
+      el("p", { class: "view-hint" }, "版本链（brief / direction 逐版本）在工作台点单条时读回；本页为只读证据视图，不修改 lineage。交付登记的预检和收据需要选中交付包后读取。能力探测记录由上方卡片读取。")
+    ), ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp));
     return done;
   }, el(
     "div",
     {},
     el("p", { class: "view-hint" }, "这里查看设计项目证据。工作执行证据的区间查询尚未接入此界面。"),
     relatedViews("证据相关入口", [["#/deliverables", "查交付包与收据"], ["#/records", "查执行事件"], ["#/knowledge", "查知识来源与使用许可"]]),
-    qualificationEvidencePanel()
+    el("details", { class: "workspace-disclosure" }, el("summary", {}, "能力探测来源与读回"), qualificationEvidencePanel())
   ));
 }
 const PROJECT_STAGES = [
@@ -16446,6 +18893,25 @@ async function renderProjectDetail(id2, target) {
   const layer = layerResp.design_layer;
   const chosen = layer.chosen_direction ? `${layer.chosen_direction.title} · v${layer.chosen_direction.version}` : "（尚未选定方向）";
   const active = layer.active_binding ? `${layer.active_binding.design_system_name} · 绑定 ${layer.active_binding.direction_id}` : "（无活动绑定）";
+  let destinationGeneration = 0;
+  const destinationStatus = el("p", { class: "view-hint", role: "status", "aria-live": "polite" });
+  function openProjectDestination(kind) {
+    const btn = el("button", { type: "button", class: kind === "canvas" ? "ghost-btn" : "primary-btn", onclick: async () => {
+      const generation = ++destinationGeneration, current = window.location.hash;
+      btn.disabled = true;
+      destinationStatus.textContent = "正在核对项目统一登记…";
+      try {
+        const fixed = await resolveUnifiedDesignProject(id2);
+        if (generation !== destinationGeneration || window.location.hash !== current || !btn.isConnected) return;
+        window.location.hash = kind === "canvas" ? resultCanvasHash(fixed) : "#/handoffs?" + new URLSearchParams({ project: fixed });
+      } catch (error) {
+        if (generation === destinationGeneration && window.location.hash === current && btn.isConnected) destinationStatus.textContent = "未打开所选项目：" + errMsg(error);
+      } finally {
+        btn.disabled = false;
+      }
+    } }, kind === "canvas" ? "查看本项目成果" : "打开本项目的任务交接");
+    return btn;
+  }
   const pageHead = el(
     "div",
     { class: "page-head" },
@@ -16453,7 +18919,7 @@ async function renderProjectDetail(id2, target) {
       "div",
       {},
       el("h2", {}, named ? named.name : id2),
-      el("p", {}, `项目详情 · ${id2}。tasks 与 design-layer 为只读回读；下方简报区是真实写入，保存后从服务端读回。`)
+      el("p", {}, "汇集项目资料、任务与返回成果。")
     ),
     el(
       "div",
@@ -16465,10 +18931,7 @@ async function renderProjectDetail(id2, target) {
           window.location.hash = "#/projects";
         }
       }, "返回项目列表"),
-      ...named ? [el("a", {
-        href: "#/handoffs?" + new URLSearchParams({ designProject: id2 }),
-        class: "primary-btn"
-      }, "打开本项目的任务交接")] : []
+      ...named ? [openProjectDestination("canvas"), openProjectDestination("handoffs")] : []
     )
   );
   const kpis = el(
@@ -16512,7 +18975,14 @@ async function renderProjectDetail(id2, target) {
   const inspector = buildInspectorPanel(id2, layer);
   target.replaceChildren(
     pageHead,
-    kpis,
+    destinationStatus,
+    el(
+      "details",
+      { class: "creative-project-registry" },
+      el("summary", {}, "查看项目编号与台账读回"),
+      el("code", {}, id2),
+      kpis
+    ),
     stageNav,
     el(
       "div",
@@ -16720,7 +19190,7 @@ function mountAppShell() {
   const workspace = byId("workspace");
   const nav = el(
     "nav",
-    { class: "app-nav", "aria-label": "DESIGN-LAB 导航" },
+    { class: "app-nav", "aria-label": "AIWORK 导航" },
     // The owner's mark rides next to the wordmark rather than replacing it: the text is the
     // accessible name, so the glyph stays aria-hidden. The old sidebar tile this copies from
     // (shell.ts's commented-out legacy markup) renders at zero size, which is why the nav header
@@ -16729,7 +19199,7 @@ function mountAppShell() {
       "span",
       { class: "app-nav-brand" },
       el("i", { class: "app-nav-mark", "aria-hidden": "true" }),
-      "DESIGN-LAB"
+      "AIWORK"
     ),
     ...navGroupChunks(ROUTE_VIEWS, (route2) => el("button", {
       type: "button",
@@ -16741,7 +19211,7 @@ function mountAppShell() {
     }, route2.label)),
     el("span", { class: "app-nav-meta", id: "shell-connection" }, "未连接")
   );
-  const navDaily = NAV_DAILY_VIEWS;
+  const navDaily = [...NAV_DAILY_VIEWS, "workbench"];
   const navMore = el("button", {
     type: "button",
     class: "app-nav-more",
@@ -16808,6 +19278,7 @@ function mountAppShell() {
         routeView.replaceChildren();
         routeView.removeAttribute("aria-busy");
       }
+      resumeDeferredLegacyProject();
       return;
     }
     login.hidden = true;
@@ -16847,7 +19318,14 @@ function mountAppShell() {
       announceRoute(viewLabel(view));
       const routeFocus = target.querySelector?.("[data-route-focus]");
       if (routeFocus) routeFocus.focus();
-      else if (document.activeElement === document.body) target.focus({ preventScroll: true });
+      else if (document.activeElement === document.body) {
+        const readableHeading = Array.from(target.querySelectorAll('h1,h2,h3,[role="heading"]')).find((heading) => !heading.closest('[hidden],.sr-only,[aria-hidden="true"]') && heading.getClientRects().length > 0);
+        if (readableHeading) {
+          if (!readableHeading.hasAttribute("tabindex")) readableHeading.tabIndex = -1;
+          readableHeading.setAttribute("data-route-title-focus", "");
+          readableHeading.focus({ preventScroll: true });
+        } else target.focus({ preventScroll: true });
+      }
     }).catch((error) => {
       if (generation !== routeGeneration || current() !== view || token !== routeToken) return;
       target.replaceChildren(el("p", { class: "error" }, `视图读回失败：${errMsg(error)}`));
@@ -16953,7 +19431,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
       el(
         "div",
         {},
-        el("h1", {}, "AIWORKLAB"),
+        el("h1", {}, el("span", { class: "legacy-brand-title" }, "AIWORKLAB"), el("span", { class: "v3-index-brand-title" }, "AIWORK")),
         el("small", {}, "个人工作台")
       )
     ),
@@ -17097,8 +19575,15 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
     v3Toolbar,
     el(
       "div",
-      { class: "search", id: "openPalette", role: "button", tabindex: "0" },
-      `${modKey} K　搜索页面 / 命令 / 资源`
+      {
+        class: "search",
+        id: "openPalette",
+        role: "button",
+        tabindex: "0",
+        "aria-label": `${modKey} K　搜索页面 / 命令 / 资源`
+      },
+      el("span", { class: "v3-search-copy", "aria-hidden": "true" }, `搜索页面 / 命令 / 资源`),
+      el("kbd", { class: "v3-search-key", "aria-hidden": "true" }, modKey + " K")
     ),
     // DL-KB-06：右上角的设置入口。它是普通 .ghost-btn，不是 .app-nav-item —— 后者必须与
     // ROUTE_VIEWS 逐条相等（browser_design_layer_e2e.mjs），多一个按钮就多一条假路由。
@@ -17122,6 +19607,8 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
     { class: "muted", id: "b10-offline" },
     "未连接本机服务，当前显示的是空占位，不是真实数据。"
   );
+  const v3Breadcrumb = el("nav", { class: "v3-route-context", "aria-label": "当前功能位置" });
+  v3Breadcrumb.hidden = true;
   const app = el(
     "div",
     { class: "app", id: "b10-app" },
@@ -17133,7 +19620,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
       "main",
       { class: "main" },
       topbar,
-      el("section", { class: "content", id: "content", tabindex: "-1" }, offlineNotice, routeView)
+      el("section", { class: "content", id: "content", tabindex: "-1" }, offlineNotice, v3Breadcrumb, routeView)
     )
   );
   document.body.append(app);
@@ -17156,12 +19643,7 @@ function mountB10Shell(routeView, syncLegacyNavCue) {
       if (tab.getAttribute("data-v3-area") === selectedArea) tab.setAttribute("aria-current", "location");
       else tab.removeAttribute("aria-current");
     }
-    for (const item of v3Rail) {
-      item.hidden = item.dataset.v3RailArea !== "common" && item.dataset.v3RailArea !== selectedArea;
-      const activeView = view === "result-canvas" ? view : DETAIL_NAV_OWNER[view] ?? view;
-      if (item.getAttribute("data-v3-route") === activeView) item.setAttribute("aria-current", "page");
-      else item.removeAttribute("aria-current");
-    }
+    syncV3RouteLocation(view, selectedArea, v3Rail, v3Breadcrumb);
     offlineNotice.hidden = Boolean(token) || !devMode();
     if (legacyNav) legacyNav.toggleAttribute("hidden", routed);
     for (const node of legacyChrome) node.toggleAttribute("hidden", routed);
@@ -17433,6 +19915,8 @@ function mountB10Overlays() {
     void loadSearchObjects();
   };
   const closePalette = () => {
+    if (!palette.classList.contains("open")) return;
+    const restoreFocus = palette.contains(document.activeElement);
     palette.classList.remove("open");
     paletteInput.value = "";
     itemsBox.querySelectorAll(".item").forEach((i) => {
@@ -17441,8 +19925,8 @@ function mountB10Overlays() {
     itemsBox.querySelectorAll(".palette-group").forEach((g) => {
       g.hidden = false;
     });
-    if (document.activeElement === document.body && paletteInvoker && document.contains(paletteInvoker)) {
-      paletteInvoker.focus();
+    if (restoreFocus && paletteInvoker instanceof HTMLElement && paletteInvoker.isConnected) {
+      paletteInvoker.focus({ preventScroll: true });
     }
     paletteInvoker = null;
   };
@@ -17527,7 +20011,7 @@ const PALETTES = [
     id: "aiwork-v3",
     label: "AIWORK V3",
     schemes: ["dark"],
-    missingScheme: "V3 采用深色专业工作台；需要浅色可切换既有黑白或 V2 色板。"
+    missingScheme: "V3 使用当前外观预设（默认珍珠白与橙色），可在系统设置中调整。"
   }
 ];
 function paletteSpec(id2) {
@@ -17881,7 +20365,7 @@ function renderUiComponents(target) {
         el(
           "p",
           { class: "uif-spec-note" },
-          "色板与明暗开关在左侧导航底部，全站一份。下面六块是当前主题算出来的语义令牌：色块直接刷 var() 的值，所以它们显示的就是界面真正在用的颜色，不是抄来的第二份色表。"
+          "V3 的预设与自定义颜色在系统设置 → 外观调整；旧色板仍保留。下面六块是当前主题算出来的语义令牌：色块直接刷 var() 的值，所以它们显示的就是界面真正在用的颜色，不是抄来的第二份色表。"
         ),
         el(
           "p",
@@ -17901,7 +20385,7 @@ function renderUiComponents(target) {
         el(
           "p",
           { class: "uif-spec-note" },
-          "品牌色族与 --border-strong 不随色板切换：它们是被实测修正过的地板值。"
+          "V3 的品牌色、语义色和边界来自当前外观预设，经对比度核查；历史色板保留原有规则。"
         )
       ),
       el(
@@ -19467,13 +21951,13 @@ function planComposer(projectId) {
             ])
           }
         );
-        const receipt = readPlanReceipt(data);
+        const receipt2 = readPlanReceipt(data);
         status.textContent = "";
         outcome.replaceChildren(
           el(
             "p",
             { class: "view-hint" },
-            `已排队：${receipt.id} · 状态 ${receipt.state}`
+            `已排队：${receipt2.id} · 状态 ${receipt2.state}`
           ),
           el(
             "p",
@@ -19838,7 +22322,7 @@ function promptHonestyBlocks(document2) {
     el("p", { class: "uif-spec-note" }, `文档合同版本 ${document2.schemaVersion}。`)
   ];
 }
-function compositionReadbackPanel(readback) {
+function compositionReadbackPanel(readback, includeBody = true) {
   const doc = readback.document;
   const sectionRows = doc.sections.map((section2) => el(
     "tr",
@@ -19865,8 +22349,10 @@ function compositionReadbackPanel(readback) {
       el("span", { class: "mono" }, doc.composition_id),
       "（同样的存过记录与同样的目标得到同一个 ID，所以这份读回可以重算并比对）"
     ),
-    el("h4", {}, "提示词正文（服务端原文）"),
-    el("pre", { class: "mono plan-preview" }, doc.prompt_text),
+    ...includeBody ? [
+      el("h4", {}, "提示词正文（服务端原文）"),
+      el("pre", { class: "mono plan-preview" }, doc.prompt_text)
+    ] : [],
     el("h4", {}, `逐段出处（${doc.sections.length} 段）`),
     el(
       "div",
@@ -19897,7 +22383,7 @@ function compositionReadbackPanel(readback) {
     ...promptHonestyBlocks(doc)
   );
 }
-function reversalReadbackPanel(readback) {
+function reversalReadbackPanel(readback, includeBody = true) {
   const doc = readback.document;
   const layerRows = doc.layers.map((layer) => el(
     "tr",
@@ -19932,8 +22418,10 @@ function reversalReadbackPanel(readback) {
       { class: "uif-spec-note" },
       `观测模块 ${doc.observation.module || "（未填写）"} · 分解 ${doc.observation.decomposition_id || "未提供（服务端为本次观测派生了自己的分解身份）"} · RIR 摘要 ${doc.observation.rir_sha256} · 区域数 ` + String(doc.observation.object_count)
     ),
-    el("h4", {}, "反推正文（服务端原文）"),
-    el("pre", { class: "mono plan-preview" }, doc.prompt_text),
+    ...includeBody ? [
+      el("h4", {}, "反推正文（服务端原文）"),
+      el("pre", { class: "mono plan-preview" }, doc.prompt_text)
+    ] : [],
     el("h4", {}, `观测到的区域（${doc.layers.length} 个；置信度属于你提交的那个观测模块）`),
     el(
       "div",
@@ -19980,16 +22468,21 @@ function promptReviewStateLabel(row) {
       return `状态未读回（${row.review_state ?? "字段缺失"}）`;
   }
 }
-function promptResultsBody(projectId, data, reload, flags) {
-  const rows = data.results ?? [];
+function promptResultsBody(projectId, data, reload, flags, previousId) {
+  const rows = Array.isArray(data.results) ? data.results : [];
   const offline = disconnectedNotice(data);
+  function verified(row) {
+    const doc = row?.document;
+    return Boolean(row && !flags.resultsUnread && !offline && row.columns_match_document === true && row.executed === false && typeof row.result_id === "string" && /^(?:prompt|reversal)-[0-9a-f]{32}$/.test(row.result_id) && typeof row.content_sha256 === "string" && /^sha256:[0-9a-f]{64}$/.test(row.content_sha256) && Number.isSafeInteger(row.revision) && row.revision >= 1 && rows.filter((other) => other.result_id === row.result_id).length === 1 && doc && doc.project_id === projectId && doc.model?.executed === false && typeof doc.prompt_text === "string" && Array.isArray(doc.unknown) && Array.isArray(doc.claims_not_made) && (row.kind === "COMPOSITION" && doc.schemaVersion === "design-lab/prompt-composition/v1" && "composition_id" in doc && doc.composition_id === row.result_id && Array.isArray(doc.sections) && Array.isArray(doc.observed) && Array.isArray(doc.framing) || row.kind === "REVERSAL" && doc.schemaVersion === "design-lab/prompt-reversal/v1" && "reversal_id" in doc && doc.reversal_id === row.result_id && Array.isArray(doc.layers) && doc.asset && doc.observation));
+  }
+  const verifiedRows = rows.filter(verified);
   const target = el(
     "select",
     { class: "input", id: "prompt-review-result" },
-    el("option", { value: "" }, rows.length ? "选择一条已存结果" : "没有可签署的结果：本项目还没有产过提示词"),
+    el("option", { value: "" }, rows.some(verified) ? "选择一条已存结果" : "没有可核验的固定正文"),
     ...rows.map((row) => el(
       "option",
-      { value: row.result_id ?? "" },
+      { value: row.result_id ?? "", disabled: verified(row) ? null : "" },
       `第 ${row.revision ?? "?"} 版 · ${row.kind ?? "类型未记录"} · ${(row.result_id ?? "身份未记录").slice(-8)} · ${promptReviewStateLabel(row)}`
     ))
   );
@@ -20013,14 +22506,75 @@ function promptResultsBody(projectId, data, reload, flags) {
     type: "button",
     class: "primary-btn",
     id: "prompt-review-submit",
-    disabled: rows.length ? null : ""
+    disabled: ""
   }, "记录人工签署");
+  const preview2 = el(
+    "section",
+    { class: "panel", id: "prompt-fixed-preview" },
+    el("p", { class: "view-hint" }, "请先选择并审阅固定结果；不会使用其他版本代替。")
+  );
+  function selected() {
+    const matches = rows.filter((row) => row.result_id === target.value);
+    return matches.length === 1 ? matches[0] : void 0;
+  }
+  let reviewing = false;
+  const updatePreview = () => {
+    const row = selected();
+    submit.disabled = reviewing || !verified(row);
+    if (!verified(row)) {
+      preview2.replaceChildren(el("p", { class: "view-hint" }, "未读回可核验固定正文，不可签署或复制。"));
+      return;
+    }
+    const doc = row.document;
+    const copyStatus = el("p", { role: "status", class: "view-hint" });
+    const copy = el("button", { class: "ghost-btn", type: "button", onclick: async () => {
+      if (selected() !== row || !verified(row)) return;
+      try {
+        await navigator.clipboard.writeText(doc.prompt_text);
+        copyStatus.textContent = "已复制所选固定版本正文，未发送至外部工具。";
+      } catch (error) {
+        copyStatus.textContent = "复制失败，可手动选择正文：" + errMsg(error);
+      }
+    } }, "复制固定正文");
+    const readback = { status: "已存文档读回", document_sha256: row.content_sha256 };
+    preview2.replaceChildren(
+      el("div", { class: "section-head" }, el("h4", {}, `固定结果 · v${row.revision}`), copy),
+      el("pre", { class: "mono plan-preview" }, doc.prompt_text),
+      copyStatus,
+      el(
+        "details",
+        { class: "advanced", id: "prompt-fixed-evidence" },
+        el("summary", {}, "完整摘要、来源与证据边界"),
+        "composition_id" in doc ? compositionReadbackPanel({ ...readback, document: doc }, false) : reversalReadbackPanel({ ...readback, document: doc }, false)
+      )
+    );
+  };
+  const initial = previousId === void 0 ? verifiedRows.length === 1 ? verifiedRows[0].result_id : "" : verifiedRows.some((row) => row.result_id === previousId) ? previousId : "";
+  target.onchange = updatePreview;
+  if (initial) {
+    target.value = initial;
+    updatePreview();
+  }
+  const reviewHistory = Array.isArray(data.reviews) ? data.reviews : null;
+  const history = el(
+    "details",
+    { class: "advanced", id: "prompt-review-history" },
+    el("summary", {}, "历史签署记录（不等同当前正文）"),
+    ...reviewHistory === null || offline ? [el("p", { class: "view-hint" }, "历史签署未读回。")] : reviewHistory.length ? [el("ul", { class: "list" }, ...reviewHistory.map((row) => el("li", { class: "list-item" }, el(
+      "div",
+      {},
+      el("strong", {}, `历史签署 #${row.review_revision ?? "?"} · ${row.decision ?? "状态未记录"}`),
+      el("p", {}, `${row.reviewer ?? "裁决人未记录"} · ${row.reviewed_at ?? "时间未记录"}`),
+      el("p", { class: "value-mono" }, row.result_id ?? "身份未记录"),
+      el("p", { class: "value-mono" }, row.content_sha256 ?? "摘要未记录")
+    ))))] : [el("p", { class: "view-hint" }, "未登记历史签署。")]
+  );
   submit.onclick = () => {
     void (async () => {
-      const id2 = target.value;
+      const fixed = selected();
       const who = reviewer.value.trim();
-      if (!id2) {
-        status.textContent = "未提交：没有选中任何已存结果。";
+      if (reviewing || !verified(fixed)) {
+        status.textContent = "未提交：所选固定正文无法核对。";
         return;
       }
       if (!who) {
@@ -20034,12 +22588,14 @@ function promptResultsBody(projectId, data, reload, flags) {
         reviewed_at: (/* @__PURE__ */ new Date()).toISOString(),
         note: note.value.trim() || null
       };
+      reviewing = true;
       submit.disabled = true;
+      target.disabled = true;
       status.textContent = "提交中…";
       try {
-        await api(`/projects/${projectId}/prompt-results/${id2}/review`, body);
+        await api(`/projects/${projectId}/prompt-results/${fixed.result_id}/review`, body);
         await reload();
-        status.textContent = decision.value === "ACCEPTED" ? "已记录人工接受。接受只说明这个名字认领了这条摘要对应的字节：它没有导出、没有发送，也没有运行任何模型。" : "已记录人工拒绝。这条结果仍在库里——被拒绝本身也是留痕。";
+        status.textContent = body.decision === "ACCEPTED" ? "已记录人工接受。接受只说明这个名字认领了这条摘要对应的字节：它没有导出、没有发送，也没有运行任何模型。" : "已记录人工拒绝。这条结果仍在库里——被拒绝本身也是留痕。";
       } catch (error) {
         const envelope = error.serviceEnvelope;
         outcome.replaceChildren(promptRefusal(
@@ -20048,20 +22604,25 @@ function promptResultsBody(projectId, data, reload, flags) {
         ));
         status.textContent = `未记录：${typeof envelope?.error === "string" ? envelope.error : errMsg(error)}` + (typeof envelope?.detail === "string" && envelope.detail ? ` —— ${envelope.detail}` : "") + "。服务端未写入任何签署。";
       } finally {
-        submit.disabled = false;
+        reviewing = false;
+        target.disabled = false;
+        submit.disabled = !verified(selected());
       }
     })().catch((error) => setStatus(errMsg(error), true));
   };
   return el(
     "div",
     { class: "panel spaced-top", id: "prompt-results-panel" },
-    el("h3", {}, "已存提示词结果与人工签署"),
+    el("h3", {}, "已存提示词结果"),
     ...flags.notice ? [el("p", { class: "view-hint" }, flags.notice)] : [],
     el(
       "p",
       { class: "view-hint" },
       `${flags.countUnread ? "结果数未读回" : `读回 ${data.result_count ?? 0} 条结果`}，${flags.acceptedUnread ? "接受数未读回" : `其中 ${data.accepted_count ?? 0} 条有人工接受`}` + (data.unreadable_count ? `；另有 ${data.unreadable_count} 行的文档读不出来` : "") + "。每条结果的身份就是文档自带的 ID：同样的存过记录与同样的目标重新装配，得到的是同一条，而不是第二份。"
     ),
+    el("label", { class: "prompt-version-select" }, "固定版本", target),
+    preview2,
+    history,
     offline ? stateBlock({
       kind: "error",
       title: "没有读到服务端的结果清单",
@@ -20069,59 +22630,68 @@ function promptResultsBody(projectId, data, reload, flags) {
       producer: "GET /api/projects/{id}/prompt-results 没有返回可读回复。",
       next: "先确认本机设计服务仍在运行；这一面板不做本地清单，也不补一份内存里的假记录。"
     }) : el(
-      "table",
-      { class: "data" },
-      el("thead", {}, el(
-        "tr",
-        {},
-        el("th", {}, "修订"),
-        el("th", {}, "类型"),
-        el("th", {}, "身份尾号"),
-        el("th", {}, "摘要尾号"),
-        el("th", {}, "生成时间"),
-        el("th", {}, "签署状态")
-      )),
-      el("tbody", {}, ...rows.map((row) => el(
-        "tr",
-        {},
-        el("td", {}, String(row.revision ?? "未记录")),
-        el("td", {}, row.kind ?? "未记录"),
-        el("td", {}, (row.result_id ?? "未记录").slice(-8)),
-        el("td", {}, (row.content_sha256 ?? "未记录").replace(/^sha256:/, "").slice(-8)),
-        el("td", {}, row.created_at ?? "未记录"),
-        el(
-          "td",
+      "details",
+      { class: "advanced", id: "prompt-all-versions" },
+      el("summary", {}, "版本明细与签署状态"),
+      el("div", { class: "table-wrap" }, el(
+        "table",
+        { class: "data" },
+        el("thead", {}, el(
+          "tr",
           {},
-          el("span", { lang: "en" }, row.review_state ?? "unreadable"),
-          " · ",
-          promptReviewStateLabel(row),
-          row.review?.reviewer ? `（${row.review.reviewer} @ ${row.review.reviewed_at ?? "时间未读回"}）` : "",
-          row.executed === true ? " · 这一行声称执行过模型：服务端不该发出这样的文档" : ""
-        )
-      )))
+          el("th", {}, "修订"),
+          el("th", {}, "类型"),
+          el("th", {}, "身份尾号"),
+          el("th", {}, "摘要尾号"),
+          el("th", {}, "生成时间"),
+          el("th", {}, "签署状态")
+        )),
+        el("tbody", {}, ...rows.map((row) => el(
+          "tr",
+          {},
+          el("td", {}, String(row.revision ?? "未记录")),
+          el("td", {}, row.kind ?? "未记录"),
+          el("td", {}, (row.result_id ?? "未记录").slice(-8)),
+          el("td", {}, (row.content_sha256 ?? "未记录").replace(/^sha256:/, "").slice(-8)),
+          el("td", {}, row.created_at ?? "未记录"),
+          el(
+            "td",
+            {},
+            el("span", { lang: "en" }, row.review_state ?? "unreadable"),
+            " · ",
+            promptReviewStateLabel(row),
+            row.review?.reviewer ? `（${row.review.reviewer} @ ${row.review.reviewed_at ?? "时间未读回"}）` : "",
+            row.executed === true ? " · 这一行声称执行过模型：服务端不该发出这样的文档" : ""
+          )
+        )))
+      ))
     ),
     ...rows.length || offline ? [] : [el(
       "p",
       { class: "view-hint" },
-      flags.resultsUnread ? "results 字段未读回：这一屏不知道库里有没有结果，界面不替服务端填一个空清单。" : '表里没有行：不是"没有可签的"，而是这台服务还没为该项目产出过提示词。'
+      flags.resultsUnread ? "results 字段未读回：这一屏不知道库里有没有结果，界面不替服务端填一个空清单。" : data.unreadable_count ? "已存结果无法核验：旧签署保留，但不可用旧版正文代替。" : '表里没有行：不是"没有可签的"，而是这台服务还没为该项目产出过提示词。'
     )],
     ...(data.does_not_say ?? []).map((line) => el("p", { class: "uif-spec-note" }, line)),
     el(
-      "div",
-      { class: "uif-spec-block" },
-      el("h3", {}, "人工签署（Human Gate 的桌面入口）"),
+      "details",
+      { class: "advanced", id: "prompt-human-signature" },
+      el("summary", {}, "记录人工签署"),
       el(
-        "p",
-        { class: "uif-spec-note" },
-        '服务端只接受 reviewer_kind="human" 且具名的签署，页面因此不提供代理身份选项。名字与时间是你声称的，服务端不验证这个人是否真的看过内容；签署引用的是这条结果的 content_sha256，改了输入得到的是新文档与新摘要，旧签名不再描述现在这一份。'
-      ),
-      el("label", {}, "结果", target),
-      el("label", {}, "裁决", decision),
-      el("label", {}, "裁决人", reviewer),
-      el("label", {}, "备注（可选）", note),
-      el("div", { class: "uif-row" }, submit),
-      status,
-      outcome
+        "div",
+        { class: "uif-spec-block" },
+        el("h3", {}, "人工签署（Human Gate 的桌面入口）"),
+        el(
+          "p",
+          { class: "uif-spec-note" },
+          '服务端只接受 reviewer_kind="human" 且具名的签署，页面因此不提供代理身份选项。名字与时间是你声称的，服务端不验证这个人是否真的看过内容；签署引用的是这条结果的 content_sha256，改了输入得到的是新文档与新摘要，旧签名不再描述现在这一份。'
+        ),
+        el("label", {}, "裁决", decision),
+        el("label", {}, "裁决人", reviewer),
+        el("label", {}, "备注（可选）", note),
+        el("div", { class: "uif-row" }, submit),
+        status,
+        outcome
+      )
     )
   );
 }
@@ -20145,12 +22715,13 @@ async function promptIntelligencePanel(projectId) {
       {}
     );
     const notice = shapeNotice(data);
+    const previousId = resultsHost.querySelector("#prompt-review-result")?.value;
     resultsHost.replaceChildren(promptResultsBody(projectId, data, reloadResults, {
       notice,
       resultsUnread: shapeFieldMissing(data, "results"),
       countUnread: shapeFieldMissing(data, "result_count"),
       acceptedUnread: shapeFieldMissing(data, "accepted_count")
-    }));
+    }, previousId));
   };
   await reloadResults();
   const briefSelect = el(
@@ -20328,49 +22899,59 @@ async function promptIntelligencePanel(projectId) {
   };
   return el(
     "div",
-    { class: "grid-stack" },
+    { class: "grid-stack prompt-workspace" },
     el(
       "div",
-      { class: "intake-grid" },
+      { class: "prompt-actions intake-grid" },
       el(
-        "div",
-        { class: "uif-spec-block" },
-        el("h3", {}, "装配提示词（只读已存记录）"),
+        "details",
+        { class: "advanced", id: "prompt-compose-action" },
+        el("summary", {}, "＋ 装配新提示词"),
         el(
-          "p",
-          { class: "uif-spec-note" },
-          "每一句要么是某条存过字段的原文（带它自己的 spec_sha256），要么是本页的框架句（带规则名）。本页不推断画面内容：没有存过的受众、色板、情绪一律不出现在正文里，而是进 unknown 并说明为什么不知道。"
-        ),
-        el("label", {}, "简报", briefSelect),
-        el("label", {}, "方向（可留空）", directionSelect),
-        el("label", {}, "目标", targetSelect),
-        el("div", { class: "uif-row" }, composeButton),
-        composeStatus,
-        composeOutcome
+          "div",
+          { class: "uif-spec-block" },
+          el("h3", {}, "装配提示词（只读已存记录）"),
+          el(
+            "p",
+            { class: "uif-spec-note" },
+            "每一句要么是某条存过字段的原文（带它自己的 spec_sha256），要么是本页的框架句（带规则名）。本页不推断画面内容：没有存过的受众、色板、情绪一律不出现在正文里，而是进 unknown 并说明为什么不知道。"
+          ),
+          el("label", {}, "简报", briefSelect),
+          el("label", {}, "方向（可留空）", directionSelect),
+          el("label", {}, "目标", targetSelect),
+          el("div", { class: "uif-row" }, composeButton),
+          composeStatus,
+          composeOutcome
+        )
       ),
       el(
-        "div",
-        { class: "uif-spec-block" },
-        el("h3", {}, "反推提示词（观测由你提供）"),
+        "details",
+        { class: "advanced", id: "prompt-reverse-action" },
+        el("summary", {}, "＋ 根据观测反推提示词"),
         el(
-          "p",
-          { class: "uif-spec-note" },
-          "本仓没有合格的本地视觉后端（readiness 雷达 QUALIFIED_LOCAL=0，每条目 default_enabled 为 false），所以没有任何代码读过这些像素。正文里的文字与几何全部来自你在下面粘贴的观测，连同它们的置信度一起带出，不会被重新标注成本产品的观察。"
-        ),
-        el("label", {}, "资产", assetSelect),
-        el("label", {}, "观测模块", moduleInput),
-        el("label", {}, "detections（JSON 数组）", detectionsInput),
-        el("label", {}, "decomposition_id（可留空）", decompositionInput),
-        el("div", { class: "uif-row" }, reverseButton),
-        reverseStatus,
-        reverseOutcome
+          "div",
+          { class: "uif-spec-block" },
+          el("h3", {}, "反推提示词（观测由你提供）"),
+          el(
+            "p",
+            { class: "uif-spec-note" },
+            "本仓没有合格的本地视觉后端（readiness 雷达 QUALIFIED_LOCAL=0，每条目 default_enabled 为 false），所以没有任何代码读过这些像素。正文里的文字与几何全部来自你在下面粘贴的观测，连同它们的置信度一起带出，不会被重新标注成本产品的观察。"
+          ),
+          el("label", {}, "资产", assetSelect),
+          el("label", {}, "观测模块", moduleInput),
+          el("label", {}, "detections（JSON 数组）", detectionsInput),
+          el("label", {}, "decomposition_id（可留空）", decompositionInput),
+          el("div", { class: "uif-row" }, reverseButton),
+          reverseStatus,
+          reverseOutcome
+        )
       )
     ),
     resultsHost,
     el(
       "p",
       { class: "uif-spec-note" },
-      "本页写两条生成路由，两条都会把产出的文档存成一条可寻址的结果：装配返回的文档由存过记录推导，重发同一份请求得到同一个 ID，因此得到的是同一条结果而不是第二份；反推返回的文档绑定该资产的 sha256 与本次观测的 RIR 摘要。两者都不含模型执行与宿主调用，人工验收是下面那个面板里另一次具名写入，不是生成这一步的副作用。"
+      "本页写两条生成路由，两条都会把产出的文档存成一条可寻址的结果：装配返回的文档由存过记录推导，重发同一份请求得到同一个 ID，因此得到的是同一条结果而不是第二份；反推返回的文档绑定该资产的 sha256 与本次观测的 RIR 摘要。两者都不含模型执行与宿主调用，人工验收是已存结果区域内另一次具名写入，不是生成这一步的副作用。"
     ),
     ...assetsData.assets.length > reversalAssets.length ? [el(
       "p",
@@ -20388,8 +22969,8 @@ async function renderPromptIntelligence(target) {
     el(
       "div",
       {},
-      relatedViews("提示词工程相关入口", [["#/knowledge?scope=prompt", "浏览可复用提示词及修订"], ["#/brand-systems", "查看品牌登记版本"]]),
-      el("p", { class: "view-hint" }, "从项目简报与方向装配提示词，或根据项目资产记录整理描述。不运行模型。")
+      relatedViews("提示词工程相关入口", [["#/knowledge?scope=prompt", "提示词库 · 可复用资产与修订"], ["#/brand-systems", "查看品牌登记版本"]]),
+      el("p", { class: "view-hint" }, "当前为项目提示词工程：装配、反推、固定版本与人工记录。不运行模型。")
     ),
     "本页向本机服务提交生成请求并把产出存为一条结果（只写本机状态库，不外发）；签署同样只写本机，不导出、不发送，也不修改任何已交付版本。"
   );

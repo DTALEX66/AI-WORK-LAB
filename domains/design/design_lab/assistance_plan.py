@@ -40,6 +40,7 @@ import uuid
 
 from .assurance import utc_now_rfc3339
 from . import knowledge_library
+from .prompt_results import _locked_prompt_result, PromptResultError
 from .creative import store as cstore
 from .interop import InteropError, load_schema, resource_registry, schema_errors
 from .runtime.state_resources import repo_resource, state_schema
@@ -469,26 +470,54 @@ def _table_exists(conn, name):
                         (name,)).fetchone() is not None
 
 
-def _check_prompt_reuse(conn, identifier, row, entry):
+_KNOWLEDGE_COLUMNS = ('r.entry_id, r.revision, r.content_sha256, r.document_json, r.created_at, r.created_by, '
+                      'r.entry_type, r.title, r.summary, r.recommended, e.supersedes')
+
+
+def _knowledge_revision(conn, identifier, revision=None):
+    if not _table_exists(conn, 'knowledge_entry_revision'):
+        return None
+    sql = (f'SELECT {_KNOWLEDGE_COLUMNS} FROM knowledge_entry_revision r'
+           ' JOIN knowledge_entry e ON e.entry_id=r.entry_id WHERE r.entry_id=?')
+    if revision is None:
+        return conn.execute(sql + ' ORDER BY revision DESC LIMIT 1', (identifier,)).fetchone()
+    return conn.execute(sql + ' AND r.revision=?', (identifier, revision)).fetchone()
+
+
+def _verified_knowledge_document(row, identifier):
+    """Validate the fixed row identity, canonical bytes and full contract, never a fallback."""
+    if row is None or row['entry_id'] != identifier:
+        return None
+    document = knowledge_library._read_current_document(row)
+    if document is None:
+        return None
+    try:
+        knowledge_library._check(document, knowledge_library.ENTRY_SCHEMA_PATH, 'knowledge pin')
+        if knowledge_library._canonical(document) != row['document_json']:
+            return None
+    except knowledge_library.KnowledgeLibraryError as exc:
+        if exc.code != 'KNOWLEDGE_CONTRACT_VIOLATION':
+            raise
+        return None
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return document
+
+
+def _check_prompt_reuse(conn, identifier, row, entry, document):
     """Verify the selected source, before publishing any plan or revision."""
     if (row['revision'], row['content_sha256']) != (
             entry['expected_revision'], entry['expected_sha256']):
         raise AssistancePlanError(409, 'ASSISTANCE_PLAN_REFERENCE_STALE',
                                   'The prompt revision changed. Re-read it before saving.')
     try:
-        document = json.loads(row['document_json'])
         source = document['source']
-        owns_bytes = (document['knowledge_entry_id'] == identifier
-                      and document['revision'] == row['revision']
-                      and document['entry_type'] == 'PROMPT'
-                      and document['content_sha256'] == row['content_sha256']
-                      and knowledge_library._content_digest(document) == row['content_sha256'])
         permitted = (source['licenseStatus'] == 'reviewed'
                      and all(isinstance(source[key], str) and source[key] not in ('', 'UNKNOWN')
                              for key in ('license', 'allowedUsage', 'citationScope')))
     except (KeyError, TypeError, ValueError):
-        owns_bytes = permitted = False
-    if not owns_bytes or not permitted or conn.execute(
+        permitted = False
+    if document['entry_type'] != 'PROMPT' or not permitted or conn.execute(
             'SELECT 1 FROM knowledge_entry WHERE supersedes=?', (identifier,)).fetchone():
         raise AssistancePlanError(409, 'ASSISTANCE_PLAN_PROMPT_REUSE_UNAVAILABLE')
     if _table_exists(conn, 'knowledge_judgement'):
@@ -496,6 +525,17 @@ def _check_prompt_reuse(conn, identifier, row, entry):
             'SOURCE_STATE', {}).get(identifier)
         if state and state['value'] == 'INVALID':
             raise AssistancePlanError(409, 'ASSISTANCE_PLAN_PROMPT_REUSE_UNAVAILABLE')
+
+
+def _verified_prompt_document(row, project_id):
+    if row is None:
+        return None
+    try:
+        return _locked_prompt_result(row, project_id)
+    except PromptResultError as exc:
+        if exc.code != 'PROMPT_RESULT_INTEGRITY_MISMATCH':
+            raise
+        return None
 
 
 def _resolve_references(conn, project_id, references):
@@ -539,7 +579,7 @@ def _resolve_references(conn, project_id, references):
                 # (project_id, revision)). Prefer this project's row so a same-named result in
                 # another project cannot turn a valid reference into a project mismatch.
                 rows = conn.execute(
-                    'SELECT project_id, revision, content_sha256 FROM prompt_result'
+                    'SELECT * FROM prompt_result'
                     ' WHERE result_id=? ORDER BY revision DESC', (identifier,)).fetchall()
                 row = next((entry for entry in rows if entry['project_id'] == project_id),
                            rows[0] if rows else None)
@@ -551,10 +591,7 @@ def _resolve_references(conn, project_id, references):
             # and that revision's own content digest. A judgement that later moves the entry's
             # recommendation writes no revision, so this pin keeps pointing at the same bytes --
             # which is the whole of DL-KB-05 D5's 旧方案仍可读.
-            if _table_exists(conn, 'knowledge_entry_revision'):
-                row = conn.execute(
-                    'SELECT revision, content_sha256, document_json FROM knowledge_entry_revision'
-                    ' WHERE entry_id=? ORDER BY revision DESC LIMIT 1', (identifier,)).fetchone()
+            row = _knowledge_revision(conn, identifier)
             revision, digest = ((row['revision'], row['content_sha256']) if row else (None, None))
             # Global library: a knowledge entry belongs to no project, so there is no owner
             # to mismatch against. The pin is the entry's newest revision and its digest.
@@ -573,8 +610,19 @@ def _resolve_references(conn, project_id, references):
                 409, 'ASSISTANCE_PLAN_REFERENCE_NOT_READY',
                 f'{kind} {identifier} has no current revision to pin (an asset without an active '
                 'version, for example), so the plan cannot record what it used')
-        if 'expected_revision' in entry:
-            _check_prompt_reuse(conn, identifier, row, entry)
+        if kind == 'PROMPT_RESULT' and _verified_prompt_document(row, project_id) is None:
+            raise AssistancePlanError(
+                409, 'ASSISTANCE_PLAN_REFERENCE_INTEGRITY_MISMATCH',
+                f'PROMPT_RESULT {identifier} does not match its recorded content and source')
+        if kind == 'KNOWLEDGE':
+            document = _verified_knowledge_document(row, identifier)
+            if document is None:
+                raise AssistancePlanError(
+                    409, 'ASSISTANCE_PLAN_REFERENCE_INTEGRITY_MISMATCH',
+                    'The referenced knowledge revision cannot be verified. Restore its original '
+                    'record or choose another verified revision before saving.')
+            if 'expected_revision' in entry:
+                _check_prompt_reuse(conn, identifier, row, entry, document)
         resolved.append({'kind': kind, 'id': identifier, 'revision': revision,
                          'sha256': digest})
     return resolved
@@ -794,7 +842,7 @@ class AssistancePlans:
         for entry in references:
             kind, identifier = entry['kind'], entry['id']
             current_revision = current_sha = None
-            analysis = None
+            analysis = recorded_integrity = None
             if kind == 'ASSET':
                 row = conn.execute(
                     'SELECT v.version_no, v.content_sha256 FROM asset a JOIN asset_version v'
@@ -802,10 +850,11 @@ class AssistancePlans:
                     ' ORDER BY v.version_no DESC LIMIT 1', ('ACTIVE', identifier)).fetchone()
                 current_revision = row['version_no'] if row else None
                 current_sha = row['content_sha256'] if row else None
-                if current_sha and _table_exists(conn, 'prompt_result') and conn.execute(
-                        'SELECT 1 FROM prompt_result WHERE project_id=? AND kind=? AND asset_id=?'
-                        ' AND asset_sha256=? LIMIT 1',
-                        (project_id, 'REVERSAL', identifier, current_sha)).fetchone() is not None:
+                if current_sha and _table_exists(conn, 'prompt_result') and any(
+                        _verified_prompt_document(candidate, project_id) is not None
+                        for candidate in conn.execute(
+                            'SELECT * FROM prompt_result WHERE project_id=? AND kind=? AND asset_id=?'
+                            ' AND asset_sha256=?', (project_id, 'REVERSAL', identifier, current_sha))):
                     analysis = 'ANALYZED'
                     analyzed += 1
                 else:
@@ -822,32 +871,48 @@ class AssistancePlans:
                 current_revision = row['version'] if row else None
                 current_sha = ('sha256:' + row['spec_sha256']) if row else None
             elif kind == 'PROMPT_RESULT' and _table_exists(conn, 'prompt_result'):
-                row = conn.execute('SELECT revision, content_sha256 FROM prompt_result'
-                                   ' WHERE project_id=? AND result_id=?',
-                                   (project_id, identifier)).fetchone()
-                current_revision = row['revision'] if row else None
-                current_sha = row['content_sha256'] if row else None
-            elif kind == 'KNOWLEDGE' and _table_exists(conn, 'knowledge_entry_revision'):
-                # The newest revision of the entry, which is not the recommended one: a
-                # judgement can move the recommendation and this reading stays put, because
-                # MAX(revision) is computed from the revision rows alone.
-                row = conn.execute('SELECT revision, content_sha256 FROM'
-                                   ' knowledge_entry_revision WHERE entry_id=?'
-                                   ' ORDER BY revision DESC LIMIT 1', (identifier,)).fetchone()
-                current_revision = row['revision'] if row else None
-                current_sha = row['content_sha256'] if row else None
-            if current_revision is None:
+                row = conn.execute(
+                    'SELECT * FROM prompt_result'
+                    ' WHERE project_id=? AND result_id=?', (project_id, identifier)).fetchone()
+                if _verified_prompt_document(row, project_id) is not None:
+                    current_revision, current_sha = row['revision'], row['content_sha256']
+                # An unverified row is not a live reference. The immutable
+                # historical plan retains its original identifier and digest.
+            elif kind == 'KNOWLEDGE':
+                # Current version discovery and the fixed historical pin are separate.
+                # A verified V2 never certifies the V1 bytes a plan actually named.
+                current_row = _knowledge_revision(conn, identifier)
+                verified_current = _verified_knowledge_document(current_row, identifier)
+                if verified_current is not None:
+                    current_revision = verified_current['revision']
+                    current_sha = verified_current['content_sha256']
+                if current_row is not None and current_row['revision'] == entry['revision']:
+                    pinned_row = current_row
+                    verified_pin = verified_current
+                else:
+                    pinned_row = _knowledge_revision(conn, identifier, entry['revision'])
+                    verified_pin = _verified_knowledge_document(pinned_row, identifier)
+                if pinned_row is None:
+                    recorded_integrity = 'MISSING'
+                elif verified_pin is None or verified_pin['content_sha256'] != entry['sha256']:
+                    recorded_integrity = 'UNVERIFIED'
+                else:
+                    recorded_integrity = 'VERIFIED'
+            if current_revision is None or recorded_integrity in ('MISSING', 'UNVERIFIED'):
                 state = 'MISSING'
             elif (current_revision, current_sha) == (entry['revision'], entry['sha256']):
                 state = 'CURRENT'
             else:
                 state = 'CHANGED'
-            statuses.append({'kind': kind, 'id': identifier,
-                             'recorded_revision': entry['revision'],
-                             'recorded_sha256': entry['sha256'],
-                             'current_revision': current_revision,
-                             'current_sha256': current_sha,
-                             'state': state, 'analysis': analysis})
+            status = {'kind': kind, 'id': identifier,
+                      'recorded_revision': entry['revision'],
+                      'recorded_sha256': entry['sha256'],
+                      'current_revision': current_revision,
+                      'current_sha256': current_sha,
+                      'state': state, 'analysis': analysis}
+            if recorded_integrity is not None:
+                status['recorded_integrity'] = recorded_integrity
+            statuses.append(status)
         return statuses, {'analyzed': analyzed, 'linked_only': linked}
 
     def detail(self, project_id, plan_id) -> dict:

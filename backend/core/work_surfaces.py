@@ -129,7 +129,7 @@ def observer_snapshot(api, handler):
             store, index, revision=revision, events_url=None,
             transport_state="ON_DEMAND_READ", freshness_state="NOT_PROBED",
             generated_at=_now(), workspace_evidence=None,
-            register_root=api.workspace_root)
+            register_root=api.workspace_root, artifact_root=api.workspace_root)
     except Exception as exc:  # noqa: BLE001
         return _blocked(handler, "WORK_SNAPSHOT_UNAVAILABLE",
                         type(exc).__name__ + ": " + str(exc)[:300],
@@ -312,7 +312,14 @@ def control_descriptor(api, handler):
     descriptor = plane.descriptor()
     descriptor["served_by"] = "backend.core.work_surfaces (unified kernel)"
     descriptor["evidence_ceiling"] = plane.evidence_ceiling
+    from backend.core.control_preview import HTTP_CONFIG_TARGETS
+
     descriptor["project_root"] = str(plane.project_root)
+    descriptor["unified_http_operations"] = {
+        "mode": "READ_ONLY_PUBLIC_CONFIG_PREVIEW",
+        "operations": ["config.diff"],
+        "targets": sorted(HTTP_CONFIG_TARGETS),
+    }
     return handler.send_json(200, descriptor)
 
 
@@ -326,20 +333,7 @@ def control_receipts(api, handler, match):
 
 
 def control_execute(api, handler):
-    """The single CONTROL write entry, with the migrated gate intact.
-
-    The plane itself runs the jsonschema contract, the OPERATIONS allowlist,
-    scope/boundary checks and the PermissionGate; a HIGH-risk target needs a human
-    and a grant that resolves. This mount adds the kernel guard (already applied),
-    the loopback peer rule the standalone server enforced, and a data-origin stamp
-    so a control receipt written by this build can never be read as live evidence
-    without a resolved grant.
-    """
-    try:
-        plane = control_plane(api)
-    except Exception as exc:  # noqa: BLE001
-        return _blocked(handler, "CONTROL_PLANE_UNAVAILABLE",
-                        type(exc).__name__ + ": " + str(exc)[:300], subject="control plane")
+    """Narrow loopback mount: closed request contract with a read-only config preview."""
     address = getattr(handler, "client_address", None)
     peer = str(address[0]) if address else ""
     if not peer:
@@ -354,12 +348,18 @@ def control_execute(api, handler):
                                            "reason": "控制面只接受环回对端"})
     except ValueError:
         return handler.send_json(403, {"status": "REFUSED", "code": "PEER_UNPARSEABLE"})
-    body = handler.body(fields={}, optional={}, limit=65536)
-    if not isinstance(body, dict):
-        return handler.send_json(400, {"status": "REFUSED", "code": "CONTROL_REQUEST_MALFORMED"})
-    result = plane.execute(body)
-    status = 200 if str(result.get("status") or "").upper() not in (
-        "REFUSED", "DENIED", "FAILED") else 409
+    try:
+        plane = control_plane(api)
+    except Exception as exc:  # noqa: BLE001
+        return _blocked(handler, "CONTROL_PLANE_UNAVAILABLE",
+                        type(exc).__name__, subject="control plane")
+    from backend.core.control_preview import preview_config
+
+    request_schema = plane._validator.schema
+    required = set(request_schema["required"])
+    permitted = set(request_schema["properties"])
+    body = handler.body(fields=required, optional=permitted - required, limit=65536)
+    status, result = preview_config(plane, body)
     return handler.send_json(status, result)
 
 
@@ -393,7 +393,9 @@ def surface_map(api, handler):
         "schema": "ai-work-lab/work-surface-map/v1",
         "compatibility_map": COMPATIBILITY_MAP,
         "observer_writes": "refused with a recorded 405; see GET /api/work/observer/refusals",
+        # Compatibility key for existing clients; this unified mount is not a write authority.
         "control_write_entry": "POST /api/work/control/operations",
+        "control_http_mode": "READ_ONLY_PUBLIC_CONFIG_PREVIEW",
         "single_state_owner": "domains/work/workflow_core/canonical_store via backend.core.workpacks",
         "sidecar_importable": availability is True,
         "import_blocker": None if availability is True else availability,

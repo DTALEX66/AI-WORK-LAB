@@ -48,12 +48,20 @@ def project_client_activity(store, *, now: datetime | None = None) -> dict:
             state = "UNAUTHORIZED"
         elif not known:
             state = "UNKNOWN"
-        elif any(age > 2 * HEARTBEAT_SECONDS or row.get("transport_state") != "LIVE"
-                 for row, age in zip(rows, ages, strict=True)):
-            state = "STALE"
         else:
-            active = sum(row["state"] in ACTIVE_STATES for row in rows)
-            state = "LIVE" if active else "ACTUAL_ZERO"
+            horizon = 2 * HEARTBEAT_SECONDS
+            # A verified historical terminal execution stays on the ledger,
+            # but cannot require a heartbeat forever. Unresolved executions
+            # still count toward freshness: do not estimate a total while
+            # a possibly running task has stopped reporting.
+            current = [(row, age) for row, age in zip(rows, ages, strict=True)
+                       if row["state"] not in INACTIVE_STATES or age <= horizon]
+            if not current or any(age > horizon or row.get("transport_state") != "LIVE"
+                                  for row, age in current):
+                state = "STALE"
+            else:
+                active = sum(row["state"] in ACTIVE_STATES for row, _ in current)
+                state = "LIVE" if active else "ACTUAL_ZERO"
         clients.append({"project_id": project, "client_id": agent, "state": state,
                         "authorized": authorized, "active_observed_executions": active})
     return {"scope": "canonical_execution_observations", "read_only": True, "clients": clients}

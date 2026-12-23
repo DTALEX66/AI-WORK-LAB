@@ -787,14 +787,15 @@ def test_contracts_control_request_documents_accepted_and_refused_with_named_cod
     assert plane.execute(_control_request(schema_version="worklab/control-operation/v0"))[
         "reason_code"] == "INVALID_REQUEST"
 
-    # The unified HTTP mount is NOT a live consumer of this contract today, and the register
-    # line treats it as one. `control_execute` calls `handler.body(fields={}, optional={})`
-    # (backend/core/work_surfaces.py::control_execute) and that helper refuses any body with keys
-    # (domains/design/design_lab/http_service.py:539-541), so no request ever reaches
-    # plane.execute over POST. Pinned so a future fix has to re-classify this row.
+    # A valid contract on HTTP cannot open any write mode. The deliberately
+    # narrower mount accepts only public configuration previews.
     status, body = server.client.post("/api/work/control/operations", _control_request())
-    assert status == 400 and body.get("error") == "INVALID_PROJECT_FIELDS", (status, body)
-    assert "reason_code" not in body, body
+    assert (status, body.get("status"), body.get("reason_code")) == (
+        409, "NOT_IMPLEMENTED", "CONTROL_HTTP_OPERATION_NOT_IMPLEMENTED"), (status, body)
+    assert body["receipt"] is None and body["readback"] is None, body
+    status, body = server.client.post(
+        "/api/work/control/operations", _control_request(idempotency_key=_DELETE))
+    assert (status, body.get("error")) == (400, "INVALID_PROJECT_FIELDS"), body
 
 
 def test_contracts_control_result_envelope_matches_published_result_contract(server):
@@ -1319,7 +1320,8 @@ def test_contracts_published_inventory_and_consumed_set_do_not_drift(server, mon
     # the declared branch is not a free pass: name exactly which published contracts are NOT the
     # bytes the migration wrote, and prove that a third kind of change still reads as stale
     reworked = sorted(tail for tail, state in states.items() if state == "declared_rework")
-    assert reworked == ["schemas-design/capability-library.schema.json",
+    assert reworked == ["schemas-design/assistance-plan-readback-v1.schema.json",
+                        "schemas-design/capability-library.schema.json",
                         "schemas-design/model-catalog-v1.schema.json",
                         "schemas/workflow/software-update-postflight.schema.json"], reworked
     assert all(len(_contract("packages/contracts/" + tail).read_bytes())

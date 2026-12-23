@@ -33,6 +33,7 @@ from ..control.sidecar_lock import SingleInstanceLock
 DEFAULT_TICK_SECONDS = 30.0
 MAX_RETRIES_PER_FINGERPRINT = 3
 WINDOW_SECONDS = 3600.0
+COLLECTOR_KINDS = ("telemetry", "usage", "ci", "quality", "platform")
 
 
 class CollectorError(RuntimeError):
@@ -172,6 +173,8 @@ class DurableWorker:
         class plus the leading clause of its message, because "ValueError" alone would not distinguish a
         sensitive-name refusal from a shape refusal, and the count is only useful if it is attributable.
         """
+        if not records and kind not in COLLECTOR_KINDS:
+            raise CollectorError("COLLECTOR_KIND_UNSUPPORTED")
         stored = 0
         refusals: dict[str, int] = {}
         samples: dict[str, str] = {}
@@ -194,6 +197,20 @@ class DurableWorker:
             self.store.record_ci_run(record)
         elif kind == "quality":
             self.store.append_quality(record)
+        elif kind == "platform":
+            # The platform collector writes its keyed facts before returning them.
+            # Verify the committed readback rather than silently count or write twice.
+            project = record.get("project_id")
+            platform = record.get("platform")
+            payload = record.get("payload", "{}")
+            if not all(isinstance(value, str) and value for value in (project, platform, payload)):
+                raise CollectorError("PLATFORM_OBSERVATION_INVALID")
+            rows = self.store.query_platform_observations(project)
+            if len(rows) != 1 or (rows[0].get("project_id"), rows[0].get("platform"),
+                                 rows[0].get("payload")) != (project, platform, payload):
+                raise CollectorError("PLATFORM_OBSERVATION_NOT_READ_BACK")
+        else:
+            raise CollectorError("COLLECTOR_KIND_UNSUPPORTED")
 
     def _record_collector_health(self, name: str, *, ok: bool, refused_total: int | None = None,
                                  delivered_total: int | None = None,

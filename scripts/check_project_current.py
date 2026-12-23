@@ -765,7 +765,11 @@ def named_receipt(root: Path):
     import csv as _csv
     with register.open(encoding="utf-8-sig", newline="") as handle:
         names = {row["运行收据"] for row in _csv.DictReader(handle)}
-    names = [name for name in names if name and not name.startswith("UNMEASURED")]
+    # Accept only the canonical closure-generator sentinel, not arbitrary text with
+    # the same prefix. Historical English UNMEASURED is kept for existing receipts.
+    local_unmeasured = "未在本机测量（收据 .project-local/audit/20261031-fullclosure/CLOSURE-STATE.json 不在 Git 内）"
+    names = [name for name in names
+             if name and name != local_unmeasured and not name.startswith("UNMEASURED")]
     if len(names) != 1:
         return None
     name = names[0]

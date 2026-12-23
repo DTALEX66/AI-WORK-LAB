@@ -59,8 +59,8 @@ import type {
   TokenDocumentRecord,
 } from './contracts.js';
 import { handoffQueue, renderHandoffs, unifiedObservation } from './handoffs.js';
-import { renderResultCanvas } from './result-canvas.js';
-import { api, byId, cancelPendingReads, connected, errMsg, projects, setStatus, token } from './workbench.js';
+import { renderResultCanvas, resultCanvasHash, resolveUnifiedDesignProject } from './result-canvas.js';
+import { api, byId, cancelPendingReads, connected, errMsg, projects, setStatus, token, resumeDeferredLegacyProject } from './workbench.js';
 // W03 reuses the SAME pure domain helpers the legacy single-page brief flow uses
 // (design.ts): one validation rule, one error vocabulary, one idempotency key
 // source. Sharing them is what "统一旧单页与新路由的用户流程" means here.
@@ -445,6 +445,56 @@ const DETAIL_NAV_OWNER: Partial<Record<AppView, RouteView>> = {
   'capability-detail': 'capabilities',
   'domain-detail': 'design-domains',
 };
+
+// V3 uses a short desktop rail; secondary routes still retain their precise
+// labels and addresses in the full-function index. Do not change legacy owners.
+const V3_HISTORICAL_RAIL_OWNER: Partial<Record<AppView, AppView>> = {
+  'design-domains': 'capabilities',
+  'domain-detail': 'capabilities',
+  'model-selection': 'creative-tools',
+  'target-profiles': 'creative-tools',
+  'assistant': 'intake',
+  'analysis': 'intake',
+  'plan': 'handoffs',
+  'deliverables': 'result-canvas',
+  'preflight-qa': 'result-canvas',
+  'research': 'knowledge',
+  'collaboration': 'current-work',
+  'ui-states': 'settings',
+  'ui-components': 'settings',
+};
+const V3_DETAIL_LABEL: Partial<Record<AppView, string>> = {
+  'project-detail': '项目详情',
+  'project-material': '项目资料',
+  'capability-detail': '能力详情',
+  'domain-detail': '设计领域详情',
+};
+
+function syncV3RouteLocation(view: string, selectedArea: string, rail: HTMLElement[], breadcrumb: HTMLElement): void {
+  const typed = view as AppView;
+  const candidate = view === 'unknown-route' || view === 'workbench' ? null
+    : view === 'result-canvas' ? view : V3_HISTORICAL_RAIL_OWNER[typed] ?? DETAIL_NAV_OWNER[typed] ?? view;
+  let owner: HTMLElement | undefined;
+  for (const item of rail) {
+    item.hidden = item.dataset.v3RailArea !== 'common' && item.dataset.v3RailArea !== selectedArea;
+    if (!item.hidden && candidate !== null && item.dataset.v3Route === candidate) {
+      owner = item;
+      item.setAttribute('aria-current', candidate === view ? 'page' : 'location');
+    } else item.removeAttribute('aria-current');
+  }
+  // A parent location is not the exact page. Only synthesize a one-line path
+  // when an exact route is absent from this area's short rail.
+  breadcrumb.hidden = view === 'workbench' || owner?.dataset.v3Route === view;
+  breadcrumb.replaceChildren();
+  if (breadcrumb.hidden) return;
+  const label = V3_DETAIL_LABEL[typed] ?? viewLabel(view);
+  const href = owner?.getAttribute('href');
+  const ownerView = owner?.dataset.v3Route;
+  if (href && ownerView) breadcrumb.append(
+    el('a', { href }, viewLabel(ownerView)),
+    el('span', { 'aria-hidden': 'true' }, '/'));
+  breadcrumb.append(el('span', { 'aria-current': 'page' }, label));
+}
 
 /**
  * One search group's rows, keyed by the route it reads.
@@ -995,11 +1045,6 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   const dashboardReference = el('details', { class: 'v2-dashboard-reference' },
     el('summary', {}, '工作区状态、治理与传统入口'));
   const legacyKnownEmpty = !projects.projects.length && !shapeFieldMissing(projects, "projects") && health.status !== OFFLINE.health.status;
-  const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
-    pageHead.hidden = firstUse;
-    dashboardReference.hidden = firstUse;
-    homeNow.hidden = firstUse;
-  });
     // 2026-09-30 — 活跃生产 + 最近交付 + Host/Capability 状态 + Quick Launch。
     // 全部来自真实读回：活跃生产 = in_flight triage；最近交付 = /bundles 读回；
     // Host 状态 = /environment shared_inputs + 能力登记表（诚实 UNKNOWN 占位，
@@ -1013,7 +1058,7 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   const homeNow = el('section', { class: 'v3-home-now', 'aria-label': '工作台近况' },
     el('div', { class: 'v3-home-now-head' },
       el('h3', {}, '最近在做什么'),
-      el('p', { class: 'view-hint' }, '这里只写本机服务真实读回的数量与入口；逐条明细在下方折叠区里。')),
+      el('p', { class: 'view-hint' }, '本机工作近况；选一项查看明细。')),
     el('ul', { class: 'v3-home-summary' },
       digestItem('待审（需人工处理）', readable === 0 ? '未读回' : `${needsHuman.length} 项`, '#/current-work'),
       digestItem('进行中作业', readable === 0 ? '未读回' : `${activeProductionRows.length} 项`, '#/current-work'),
@@ -1140,7 +1185,11 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   el('div', { class: 'v3-project-followups' },
     el('a', { href: '#/result-canvas' }, '浏览固定成果'),
     el('a', { href: '#/knowledge' }, '查看参考与提示词'))) : null;
-  target.replaceChildren(pageHead, ...(entryProjects ? [entryProjects] : []), homeNow, taskHome, dashboardReference);
+  const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
+    pageHead.hidden = firstUse;
+    dashboardReference.hidden = firstUse;
+  }, [homeNow, ...(entryProjects ? [entryProjects] : [])]);
+  target.replaceChildren(pageHead, taskHome, dashboardReference);
   // B10 count-up in browser (no-op under vm unit-smoke where performance is undefined)
   target.querySelectorAll<HTMLElement>('strong[data-count]').forEach((k) => animateKpiCount(k));
 }
@@ -1218,8 +1267,8 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
     ...(taskNotices.length ? [el('p', { class: 'error' }, taskNotices.join('；'))] : []),
     el('div', { class: 'page-head' },
       el('div', {},
-        el('h2', {}, '当前工作'),
-        el('p', {}, '项目、执行状态、观察与用量均来自只读记录。'),
+        el('h2', { tabindex: '-1', 'data-route-focus': 'true' }, '当前工作'),
+        el('p', {}, '核对当前任务、执行授权和固定回件。项目、执行与用量来自只读记录。'),
         el('p', { class: 'view-hint' }, '可在维护任务内查看并登记已有执行授权；暂无统一审批中心。执行授权不代表稿件通过。')),
       el('div', { class: 'page-actions' },
         el('a', { href: '#/handoffs?create=1', class: 'primary-btn' }, '新建设计任务'),
@@ -1235,7 +1284,9 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
         clientsMissing ? '投影缺少 client_activity' : 'LIVE / 全部观察记录'),
       kpiCard(pricingMissing ? '未读回' : String(pricedModels.length), '有估价依据的模型',
         pricingMissing ? '投影缺少 usage_pricing' : 'price_status=ESTIMATED 且带币种的条目'))),
-    el('section', { class: 'panel' },
+    el('details', { class: 'observation-secondary' },
+      el('summary', {}, '传统设计记录、观察与用量'),
+      el('section', { class: 'panel' },
       el('h3', {}, '传统设计记录 · ' + openHeading),
       ...(projects.projects.length > probes.length ? [el('p', {}, `仅读取前 ${probes.length}/${projects.projects.length} 个传统设计项目。`)] : []),
       openRows.length
@@ -1248,7 +1299,7 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
         : el('p', {}, tasksMissing
           ? '有项目的任务未读回，这里不把「没读到」写成「没有」。'
           : '服务端没有处于 in_flight 的任务。')),
-    el('section', { class: 'panel' },
+      el('section', { class: 'panel' },
       el('h3', {}, '观察与用量'),
       el('p', {}, clientsMissing
         ? '客户端活动未读回：投影缺少 client_activity。'
@@ -1257,7 +1308,7 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
         ? '用量估价未读回：投影缺少 usage_pricing。'
         : `有样本的模型 ${models.length} 个，其中有估价依据 ${pricedModels.length} 个。`),
       el('p', { class: 'eyebrow' },
-        `服务状态 ${health.status} · 版本 ${health.version} · 作用域 ${health.scope}`)));
+        `服务状态 ${health.status} · 版本 ${health.version} · 作用域 ${health.scope}`))));
 }
 
 // ---------------------------------------------------------------------------
@@ -1337,10 +1388,10 @@ export async function renderExecutions(target: HTMLElement): Promise<void> {
     el('div', { class: 'page-head' },
       el('div', {},
         el('h2', {}, '执行记录'),
-        el('p', {}, '按项目查看执行尝试与服务回执；证据、用量估价和维护各有入口。'))),
+        el('p', {}, '查看执行尝试与服务回执，不在这里发起写操作。'))),
     relatedViews('执行记录相关入口', [['#/records', '制作记录与失败原因'], ['#/evidence', '项目证据'], ['#/handoffs?workCreate=1', '新建维护任务']]),
     unifiedObservation(false),
-    usagePricingPanel(),
+    el('details', { class: 'workspace-disclosure' }, el('summary', {}, '用量估价与样本'), usagePricingPanel()),
     el('section', { class: 'panel' },
       el('h3', {}, '传统设计记录 · ' + heading),
       ...(projects.projects.length > probes.length ? [el('p', {}, `仅读取前 ${probes.length}/${projects.projects.length} 个传统设计项目。`)] : []),
@@ -1481,14 +1532,24 @@ export async function renderJuryReview(host: HTMLElement): Promise<void> {
   }
   const picker = el('select', { class: 'input', id: 'jury-project' } as never);
   for (const p of projects.projects) picker.append(new Option(p.name, p.id));
+  let generation = 0;
+  const body = el('div', { class: 'jury-body' });
   const load = async (): Promise<void> => {
     const id = picker.value || projects.projects[0].id;
-    const data = await apiOrEmpty<JuryReadback>(`/projects/${id}/jury`, JURY_UNREADABLE);
-    const shape = shapeNotice(data);
-    body.replaceChildren(juryReadbackPanel(id, data, load, shape));
+    const selected = ++generation;
+    const current = () => selected === generation && picker.value === id;
+    body.replaceChildren(el('p', { class: 'view-loading', role: 'status' }, '正在读回当前评审项目…'));
+    try {
+      const data = await apiOrEmpty<JuryReadback>(`/projects/${id}/jury`, JURY_UNREADABLE);
+      if (!current()) return;
+      const shape = shapeNotice(data);
+      body.replaceChildren(juryReadbackPanel(id, data, async () => { if (current()) await load(); }, shape));
+    } catch (error) {
+      if (!current()) return;
+      body.replaceChildren(el('p', { class: 'error', role: 'alert' }, '当前项目评审未读回：' + errMsg(error)));
+    }
   };
-  const body = el('div', { class: 'jury-body' });
-  picker.onchange = (): void => { void load().catch((error) => setStatus(errMsg(error), true)); };
+  picker.onchange = (): void => { void load(); };
   host.replaceChildren(el('label', { class: 'muted' }, '评审项目', picker), body);
   await load();
 }
@@ -1982,7 +2043,7 @@ function evidenceRightsColumn(data: RightsReadback, unread: string): HTMLElement
 }
 
 function rightsReadbackPanel(projectId: string, data: RightsReadback,
-                             reload: () => Promise<void>, unread: string,
+                             reload: () => Promise<boolean>, unread: string,
                              outcome: HTMLElement): HTMLElement {
   if (unread) {
     return el('div', {}, el('p', { class: 'error' },
@@ -2001,8 +2062,27 @@ function rightsReadbackPanel(projectId: string, data: RightsReadback,
 // The form: one click files ONE decision for ONE use scope. `supersedes` is offered as a
 // select over the decision ids the readback named, never as free text, because a
 // supersession pointing at an id from memory would either 404 or replace the wrong row.
+interface RightsIntent {
+  fingerprint: string;
+  previousId: string;
+  payload: Record<string, unknown>;
+  state: 'submitting' | 'checking' | 'unknown' | 'retry-ready' | 'recorded' | 'refused';
+  lastNotice?: string;
+  wasUnknown?: boolean;
+}
+// One last intention per project, scoped to the current browser connection. No private draft is written to disk.
+const rightsIntents = new Map<string, RightsIntent>();
+let rightsIntentSession = '';
+let rightsIntentView: { projectId: string; session: string; refresh: () => void } | undefined;
+
+function rightsRecordMatches(row: unknown, payload: Record<string, unknown>): boolean {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+  const record = row as Record<string, unknown>;
+  return Object.entries(payload).every(([key, value]) => value === null ? record[key] == null : record[key] === value);
+}
+
 function rightsDecisionForm(projectId: string, data: RightsReadback,
-                           reload: () => Promise<void>,
+                           reload: () => Promise<boolean>,
                            outcome: HTMLElement): HTMLElement {
   // The contract's enum as the readback states it. An absent vocabulary means the page has
   // no words to offer, so it files nothing rather than offering a guessed set.
@@ -2034,14 +2114,107 @@ function rightsDecisionForm(projectId: string, data: RightsReadback,
   const submit = el('button', { type: 'button', class: 'primary-btn', id: 'rights-submit' },
                      '提交权利决定');
   if (!vocabulary.length) submit.disabled = true;
-  // One decision_id per distinct document. A retry of the identical submission replays
-  // (rights_review.py recognises the id), while a fresh id for the same words would file a
-  // second signature for one human judgement; a CHANGED document must take a fresh id,
-  // because the store refuses an id whose content moved.
-  let decisionId = '';
-  let lastFingerprint = '';
+  if (rightsIntentSession !== token) { rightsIntents.clear(); rightsIntentView = undefined; rightsIntentSession = token; }
+  const session = token;
+  const controls = [scope, signer, territory, licenseRef, note, supersedes, ...decisionInputs];
+  const pending = () => rightsIntentSession === session && token === session ? rightsIntents.get(projectId) : undefined;
+  const unresolved = (intent: RightsIntent | undefined) => intent &&
+    ['submitting', 'checking', 'unknown', 'retry-ready'].includes(intent.state);
+  const update = () => {
+    const intent = pending();
+    const locked = unresolved(intent);
+    for (const control of controls) control.disabled = Boolean(locked);
+    submit.disabled = !vocabulary.length || intent?.state === 'submitting' || intent?.state === 'checking';
+    submit.textContent = intent?.state === 'unknown' ? '核对上一条提交'
+      : intent?.state === 'retry-ready' ? '按原编号重试' : '提交权利决定';
+  };
+  const intentLabel = (intent: RightsIntent) => String(intent.payload.use_scope) + ' · '
+    + String(intent.payload.decision) + ' · ' + String(intent.payload.decision_id);
+  const refresh = () => {
+    const intent = pending();
+    if (intent?.lastNotice) outcome.textContent = intent.lastNotice;
+    else if (unresolved(intent)) outcome.textContent = '有待核对的原提交：' + intentLabel(intent!) + '。新决定暂不可提交。';
+    update();
+  };
+  rightsIntentView = { projectId, session, refresh };
+  const sync = (intent: RightsIntent) => {
+    if (pending() !== intent) return;
+    intent.lastNotice = outcome.textContent || '';
+    update();
+    const view = rightsIntentView;
+    if (view?.projectId === projectId && view.session === session && view.refresh !== refresh) view.refresh();
+  };
+  refresh();
+  const check = async (intent: RightsIntent): Promise<void> => {
+    intent.state = 'checking';
+    outcome.textContent = '正在核对原提交：' + intentLabel(intent) + '…';
+    sync(intent);
+    try {
+      const read = await api<RightsReadback>(`/projects/${projectId}/rights`);
+      if (read.project_id !== projectId || !Array.isArray(read.decisions) || read.decision_count !== read.decisions.length || read.error)
+        throw new Error('权利决定台账缺少对应项目或完整记录。');
+      const matches = read.decisions.filter(row => row.decision_id === intent.payload.decision_id);
+      if (matches.length === 1 && rightsRecordMatches(matches[0], intent.payload)) {
+        intent.state = 'recorded';
+        const refreshed = await reload();
+        outcome.textContent = '原决定编号及内容已读回；未重复提交。'
+          + (intent.previousId ? ' 替代关系需按项目记录另行核对。' : '')
+          + (refreshed ? '' : ' 当前面板刷新未完成。');
+      } else if (!matches.length) {
+        intent.state = 'retry-ready';
+        outcome.textContent = '台账暂未读到原编号（仍可能迟到）；仅可显式按原编号、原内容重试：'
+          + intentLabel(intent) + '。不会创建新决定。';
+      } else {
+        intent.state = 'unknown';
+        outcome.textContent = '原编号与提交内容不符或不唯一；继续核对，不能重试或另签。';
+      }
+    } catch (error) {
+      if (intent.state === 'checking') intent.state = 'unknown';
+      outcome.textContent = '原提交仍待核对，未重发：' + errMsg(error);
+    } finally { sync(intent); }
+  };
+  const post = async (intent: RightsIntent): Promise<void> => {
+    intent.state = 'submitting';
+    outcome.textContent = '提交中…';
+    sync(intent);
+    try {
+      const reply = await api(`/projects/${projectId}/rights`
+        + (intent.previousId ? `?supersedes=${encodeURIComponent(intent.previousId)}` : ''), intent.payload);
+      if (!rightsRecordMatches(reply, intent.payload)) {
+        intent.state = 'unknown'; intent.wasUnknown = true;
+        outcome.textContent = '提交答复未确认原编号与内容；结果待核对，不是失败。';
+        return;
+      }
+      intent.state = 'recorded';
+      const readback = await reload();
+      outcome.textContent = readback ? '已提交一条权利决定；上方读回来自服务端，不是本页记住的输入。'
+        : '服务端已返回提交回执；当前项目权利状态尚未读回，不能据此宣称已清算。';
+    } catch (error) {
+      const failure = error as Error & { serviceEnvelope?: Record<string, unknown>; httpStatus?: number };
+      const envelope = failure.serviceEnvelope;
+      const code = typeof envelope?.error === 'string' ? envelope.error : errMsg(error);
+      const detail = typeof envelope?.detail === 'string' ? envelope.detail : '';
+      if (intent.state === 'recorded') {
+        outcome.textContent = '原提交已收到回执；当前面板刷新失败：' + code;
+      } else if (!intent.wasUnknown && typeof failure.httpStatus === 'number' && failure.httpStatus >= 400
+          && failure.httpStatus < 500 && failure.httpStatus !== 408 && typeof envelope?.error === 'string') {
+        intent.state = 'refused';
+        outcome.textContent = `未提交：${code}${detail ? ` —— ${detail}` : ''}。`
+          + '服务端没有写入任何决定；上方读回仍是提交之前的状态，不是这次的结论。';
+      } else {
+        intent.state = 'unknown'; intent.wasUnknown = true;
+        outcome.textContent = `提交结果待核对（不是失败）：${code}${detail ? ` —— ${detail}` : ''}。`
+          + ' 原编号 ' + String(intent.payload.decision_id) + '；先核对，不自动重发。';
+      }
+    } finally { sync(intent); }
+  };
   submit.onclick = (): void => {
+    if (submit.disabled) return;
     void (async (): Promise<void> => {
+      const existing = pending();
+      if (existing?.state === 'unknown') { await check(existing); return; }
+      if (existing?.state === 'retry-ready') { await post(existing); return; }
+      if (existing?.state === 'submitting' || existing?.state === 'checking') return;
       const useScope = scope.value.trim();
       const chosen = decisionInputs.find((node) => node.checked);
       const actor = signer.value.trim();
@@ -2079,41 +2252,23 @@ function rightsDecisionForm(projectId: string, data: RightsReadback,
         use_scope: useScope,
         decision: chosen.value,
         decided_by: actor,
-        // The page stamps the moment of signing from the browser clock and the service
-        // validates its RFC3339 shape; the human name is what the gate records, not this.
-        decided_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
         territory: territory.value.trim() || null,
         license_ref: licenseRef.value.trim() || null,
         note: note.value.trim() || null,
       };
-      const fingerprint = JSON.stringify(body);
-      if (fingerprint !== lastFingerprint) {
-        decisionId = 'rights-' + Math.random().toString(16).slice(2, 34);
-        lastFingerprint = fingerprint;
+      const fingerprint = JSON.stringify([previousId, body]);
+      if (existing?.fingerprint === fingerprint && existing.state === 'recorded') {
+        outcome.textContent = '该决定已收到回执或读回，未重复提交：' + intentLabel(existing) + '。';
+        return;
       }
-      const payload = { decision_id: decisionId, ...body };
-      submit.disabled = true;
-      outcome.textContent = '提交中…';
-      try {
-        await api(`/projects/${projectId}/rights`
-          + (previousId ? `?supersedes=${encodeURIComponent(previousId)}` : ''), payload);
-        // Read back from the service rather than echoing what was just typed: the scope
-        // list changing is proof the decision was stored, not proof the browser remembered.
-        await reload();
-        outcome.textContent = '已提交一条权利决定；上方读回来自服务端，不是本页记住的输入。';
-      } catch (error) {
-        const envelope = (error as Error & {
-          serviceEnvelope?: Record<string, unknown>;
-        }).serviceEnvelope;
-        const code = typeof envelope?.error === 'string' ? envelope.error : errMsg(error);
-        const detail = typeof envelope?.detail === 'string' ? envelope.detail : '';
-        // The refusal replaces this box outright: a previous 已提交 standing next to a
-        // request the service refused would leave two contradictory verdicts on one screen.
-        outcome.textContent = `未提交：${code}${detail ? ` —— ${detail}` : ''}。`
-          + '服务端没有写入任何决定；上方读回仍是提交之前的状态，不是这次的结论。';
-      } finally {
-        submit.disabled = false;
-      }
+      const intent = existing?.fingerprint === fingerprint ? existing : {
+        fingerprint, previousId,
+        payload: { decision_id: 'rights-' + Math.random().toString(16).slice(2, 34), ...body,
+          decided_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') },
+        state: 'refused' as const,
+      };
+      rightsIntents.set(projectId, intent);
+      await post(intent);
     })();
   };
   return el('details', { class: 'advanced' },
@@ -2158,18 +2313,38 @@ export async function renderRightsReview(host: HTMLElement): Promise<void> {
   }
   const picker = el('select', { class: 'input', id: 'rights-project' } as never);
   for (const p of projects.projects) picker.append(new Option(p.name, p.id));
-  // The outcome line lives OUTSIDE the re-rendered body: a success or a refusal that was
-  // written into the panel would be detached by the very reload that earned it.
-  const outcome = el('p', { class: 'view-hint', id: 'rights-review-outcome' }, '');
+  // Preserve the outcome across same-project readback, but never across a project switch.
+  let outcome = el('p', { class: 'view-hint', id: 'rights-review-outcome' }, '');
+  const outcomeHost = el('div', {}, outcome);
   const body = el('div', { class: 'rights-body' });
-  const load = async (): Promise<void> => {
+  let generation = 0;
+  const load = async (): Promise<boolean> => {
     const id = picker.value || projects.projects[0].id;
-    const data = await apiOrEmpty<RightsReadback>(`/projects/${id}/rights`, RIGHTS_UNREADABLE);
-    const shape = shapeNotice(data);
-    body.replaceChildren(rightsReadbackPanel(id, data, load, shape, outcome));
+    const selected = ++generation;
+    const current = () => selected === generation && (picker.value || projects.projects[0].id) === id;
+    const selectedOutcome = outcome;
+    body.replaceChildren(el('p', { class: 'view-loading', role: 'status' }, '正在读回当前项目的权利决定…'));
+    try {
+      const data = await apiOrEmpty<RightsReadback>(`/projects/${id}/rights`, RIGHTS_UNREADABLE);
+      if (!current()) return false;
+      const shape = shapeNotice(data) || disconnectedNotice(data);
+      if (!shape && !data.error && data.project_id !== id) {
+        body.replaceChildren(el('p', { class: 'error', role: 'alert' }, '权利读回项目与当前选择不符，未显示决定或提交表单。'));
+        return false;
+      }
+      body.replaceChildren(rightsReadbackPanel(id, data, async () => current() ? load() : false, shape, selectedOutcome));
+      return !shape && !data.error;
+    } catch (error) {
+      if (current()) body.replaceChildren(el('p', { class: 'error', role: 'alert' }, '当前项目权利决定未读回：' + errMsg(error)));
+      return false;
+    }
   };
-  picker.onchange = (): void => { void load().catch((error) => setStatus(errMsg(error), true)); };
-  host.replaceChildren(el('label', { class: 'muted' }, '权利项目', picker), outcome, body);
+  picker.onchange = (): void => {
+    outcome = el('p', { class: 'view-hint', id: 'rights-review-outcome' }, '');
+    outcomeHost.replaceChildren(outcome);
+    void load();
+  };
+  host.replaceChildren(el('label', { class: 'muted' }, '权利项目', picker), outcomeHost, body);
   await load();
 }
 
@@ -3298,10 +3473,7 @@ export async function renderAutomationConnectors(target: HTMLElement): Promise<v
     el('div', {},
       el('h2', {}, '自动化连接器'),
       el('p', { class: 'muted' },
-        answer.meaning, '两个来源分别标记为 ',
-        el('span', { class: 'value-mono' }, `注册表 ${answer.registry_state}`), ' 与 ',
-        el('span', { class: 'value-mono' }, `投递包 ${answer.pack_state}`),
-        '。', answer.unprobedMeans)),
+        '查看登记、证据与启用状态；本页不调用连接器。')),
     el('div', { class: 'page-actions' }));
 
   // 每个数字都从这次读回的行里现算，页面不抄包里那句话，也不把"列得出工具"读成能力数。
@@ -3357,9 +3529,14 @@ export async function renderAutomationConnectors(target: HTMLElement): Promise<v
     el('p', { class: 'view-hint' }, '证据等级上限：',
       answer.evidence_ceiling || '未读回，因此本页不下等级结论。'));
 
-  target.replaceChildren(pageHead, kpis,
+  target.replaceChildren(pageHead,
     ...(notice ? [el('p', { class: 'error', role: 'alert' }, `未读回：${notice}`)] : []),
-    table, closed, claims);
+    el('section', { class: 'panel connector-register' }, el('h3', {}, '连接器登记'), table),
+    el('details', { class: 'workspace-disclosure' }, el('summary', {}, '读回口径与未启用范围'),
+      el('p', {}, answer.meaning, ' · ', answer.unprobedMeans),
+      el('p', {}, el('span', { class: 'value-mono' }, `注册表 ${answer.registry_state}`), ' · ',
+        el('span', { class: 'value-mono' }, `投递包 ${answer.pack_state}`)),
+      kpis, closed, claims));
 }
 
 export async function renderDomains(target: HTMLElement,
@@ -3612,19 +3789,7 @@ export async function renderSettings(target: HTMLElement): Promise<void> {
 
   const appearancePanel = document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3' ? renderAppearancePanel() : null;
   const sections = [...(appearancePanel ? [appearancePanel] : []), modelsPanel, targetProfilesPanel, importPanel, backupPanel];
-  const jump = el('nav', { class: 'kb-actions', 'aria-label': '设置分区' },
-    ...[...(appearancePanel ? ['外观'] : []), '模型服务', '目标工具档案', '导入更新', '备份与诊断'].map((label, i) => {
-      const section = sections[i];
-      section.tabIndex = -1;
-      return el('button', { type: 'button', class: 'ghost-btn', 'aria-controls': section.id,
-        onclick: () => { section.focus({ preventScroll: true }); section.scrollIntoView({ block: 'start' }); } }, label);
-    }));
-  target.replaceChildren(
-    pageHead, jump,
-    ...(appearancePanel ? [appearancePanel] : []),
-    el('div', { class: 'two-col' }, modelsPanel, targetProfilesPanel),
-    el('div', { class: 'two-col' }, importPanel, backupPanel),
-    el('details', { class: 'advanced' },
+  const diagnostics = el('details', { class: 'advanced' },
       el('summary', {}, '服务端路径诊断（默认收起）'),
       el('div', { class: 'advanced-body' },
         el('div', { class: 'three-col' },
@@ -3643,9 +3808,41 @@ export async function renderSettings(target: HTMLElement): Promise<void> {
                 ? Object.entries(env.shared_inputs).map(([name, input]) => el('li', { class: 'list-item' },
                     el('div', {}, el('strong', {}, name), el('small', {}, input.path)),
                     el('span', { class: 'tag info' }, input.status)))
-                : [emptyLi(env, '尚无外置输入', '服务未返回 shared_inputs')])))))),
-    el('p', { class: 'view-hint' }, '代理配置私有状态不可写：PRIVATE_NOT_INSPECTED · 不可写。本服务不读取、不打印任何凭据。'),
-    ...shapeNoticeRows(env, catalog, knowledge));
+                : [emptyLi(env, '尚无外置输入', '服务未返回 shared_inputs')]))))));
+  const privateNote = el('p', { class: 'view-hint' }, '代理配置私有状态不可写：PRIVATE_NOT_INSPECTED · 不可写。本服务不读取、不打印任何凭据。');
+  const labels = [...(appearancePanel ? ['外观'] : []), '模型服务', '目标工具档案', '导入更新', '备份与诊断'];
+  const v3 = appearancePanel !== null;
+  const choose = (i: number, focus: boolean): void => {
+    sections.forEach((section, n) => {
+      if (v3) {
+        section.hidden = n !== i;
+        if (n === i) buttons[n]?.setAttribute('aria-current', 'true');
+        else buttons[n]?.removeAttribute('aria-current');
+      }
+    });
+    if (focus) {
+      sections[i]?.focus({ preventScroll: true });
+      if (!v3) sections[i]?.scrollIntoView({ block: 'start' });
+    }
+  };
+  const buttons = sections.map((section, i) => {
+    section.tabIndex = -1;
+    return el('button', { type: 'button', class: 'ghost-btn', 'aria-controls': section.id,
+      onclick: () => choose(i, true) }, labels[i]);
+  });
+  const jump = el('nav', { class: 'kb-actions settings-sections', 'aria-label': '设置分区' }, ...buttons);
+  if (v3) {
+    backupPanel.append(diagnostics, privateNote);
+    choose(0, false);
+    target.replaceChildren(pageHead, el('div', { class: 'settings-workspace' }, jump,
+      el('div', { class: 'settings-content' }, ...sections)),
+      ...shapeNoticeRows(env, catalog, knowledge));
+  } else {
+    target.replaceChildren(pageHead, jump,
+      el('div', { class: 'two-col' }, modelsPanel, targetProfilesPanel),
+      el('div', { class: 'two-col' }, importPanel, backupPanel), diagnostics, privateNote,
+      ...shapeNoticeRows(env, catalog, knowledge));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3887,13 +4084,26 @@ function kbSourceRows(source: KnowledgeSourceView): HTMLElement[] {
   ];
 }
 
+// A fixed-version readback is admitted only against its own readable history row.
+function kbReadbackVersion(detail: KnowledgeDetailView, revision: number | null,
+                           doc: KnowledgeEntryView | null): KnowledgeEntryView | null {
+  if (revision === null || !doc || doc.knowledge_entry_id !== detail.knowledge_entry_id
+      || doc.revision !== revision || typeof doc.body !== 'string'
+      || !/^sha256:[0-9a-f]{64}$/.test(doc.content_sha256)) return null;
+  const rows = detail.revisions.filter(row => row.revision === revision);
+  return rows.length === 1 && rows[0]!.readable === true
+    && rows[0]!.content_sha256 === doc.content_sha256
+    && rows[0]!.entry_type === doc.entry_type ? doc : null;
+}
+
 function kbEntryBlocks(doc: KnowledgeEntryView,
-                       vocabulary: KnowledgeTypeOption[]): HTMLElement[] {
+                       vocabulary: KnowledgeTypeOption[],
+                       recommendedRevision: number | null): HTMLElement[] {
   return [
     el('div', { class: 'kb-badges kb-badges-start' },
       el('span', { class: 'tag info' }, kbTypeLabel(vocabulary, doc.entry_type)),
-      el('span', { class: 'tag ' + (doc.recommended ? 'ok' : 'neutral') },
-        doc.recommended ? '推荐版本' : '非推荐版本'),
+      el('span', { class: 'tag ' + (doc.revision === recommendedRevision ? 'ok' : 'neutral') },
+        doc.revision === recommendedRevision ? '推荐版本' : '非推荐版本'),
       el('span', { class: 'tag neutral' }, `r${doc.revision}`)),
     el('p', { class: 'kb-body' }, doc.body),
     el('ul', { class: 'list' },
@@ -4045,8 +4255,10 @@ function kbJudgementPanel(detail: KnowledgeDetailView,
     ...(detail.judgements.length
       ? [kbJudgementList(detail.judgements)]
       : [el('p', { class: 'muted' },
-          '还没有人记下判断：下面两个表单是这条判断的第一次记录。')]),
-    el('div', { class: 'kb-judge-grid' },
+          '尚无人工判断。需要时展开记录。')]),
+    el('details', { class: 'kb-judge-disclosure' },
+      el('summary', {}, '记录推荐与来源判断'),
+      el('div', { class: 'kb-judge-grid' },
       el('div', {},
         fieldRow('推荐哪一个已存版本', revision, 'kb-judge-revision'),
         fieldRow('理由', reason, 'kb-judge-reason'),
@@ -4059,7 +4271,7 @@ function kbJudgementPanel(detail: KnowledgeDetailView,
         fieldRow('理由', sourceReason, 'kb-source-reason'),
         fieldRow('记录人', sourceDecider, 'kb-source-name'),
         el('div', { class: 'kb-actions' }, sourceSubmit),
-        sourceNotice)));
+        sourceNotice))));
 }
 
 function kbDetailPanel(
@@ -4072,7 +4284,8 @@ function kbDetailPanel(
     judge(body: Record<string, unknown>): Promise<void>;
   },
 ): HTMLElement {
-  const current = detail.current;
+  const current = kbReadbackVersion(detail, detail.latest_revision, detail.current);
+  const recommended = kbReadbackVersion(detail, detail.recommended_revision, detail.recommended);
   // One revision number is enough when the latest revision is also the recommended
   // one; printing "最新 r2" and "推荐 r2" side by side made the reader parse the
   // same number twice (visual review 2026-10-24).
@@ -4104,62 +4317,76 @@ function kbDetailPanel(
         onclick: () => actions.open(detail.superseded_by as string),
       }, detail.superseded_by)));
   }
-  if (!current) {
-    children.push(el('p', { class: 'error' },
-      `最新版本的 JSON 无法解析（不可读版本 ${detail.unreadable_count} 个）：`
-      + '本次读回不展示正文，也不猜测它的内容。'));
-  } else {
-    children.push(...kbEntryBlocks(current, vocabulary));
-    children.push(el('h4', {}, '来源与许可'));
-    children.push(el('ul', { class: 'list' }, ...kbSourceRows(current.source)));
+  const versionHost = el('section', { class: 'kb-version-content', 'aria-label': '固定版本正文' });
+  const latestButton = el('button', { type: 'button', class: 'ghost-btn',
+    id: 'kb-view-latest', 'aria-pressed': 'true' }, `最新 r${detail.latest_revision ?? '？'}`);
+  const oldButton = el('button', { type: 'button', class: 'ghost-btn',
+    id: 'kb-view-recommended', 'aria-pressed': 'false' },
+    `推荐版本 r${detail.recommended_revision}（不是最新 r${detail.latest_revision}）`);
+  const distinct = detail.recommended_revision !== null && !sameRevision;
+  function showVersion(doc: KnowledgeEntryView | null, isLatest: boolean): void {
+    latestButton.setAttribute('aria-pressed', String(isLatest));
+    oldButton.setAttribute('aria-pressed', String(!isLatest));
+    if (!doc) {
+      versionHost.replaceChildren(el('p', { class: 'error' },
+        '版本正文未核对：未读取替代内容（不可读版本 '
+        + detail.unreadable_count + ' 个）。'));
+      return;
+    }
+    const blocks = kbEntryBlocks(doc, vocabulary, detail.recommended_revision);
     const copyNote = el('p', { class: 'view-hint', role: 'status', id: 'kb-copy-status' });
     const copyButton = el('button', { type: 'button', class: 'ghost-btn', id: 'kb-copy-body' },
-      '复制正文');
+      `复制 r${doc.revision} 正文`);
     copyButton.onclick = (): void => {
-      // What goes to the clipboard is the served body, byte for byte: the page adds no citation,
-      // no title and no formatting, so what a designer pastes into a tool is what the entry says.
-      const text = current.body;
+      const text = doc.body;
       if (navigator.clipboard?.writeText) {
         navigator.clipboard.writeText(text).then(() => {
-          copyNote.textContent = `已复制正文 ${text.length} 个字符：`
+          copyNote.textContent = `已复制 r${doc.revision} 正文 ${text.length} 个字符：`
             + '这只是复制到剪贴板，没有发送任何东西，也没有改动条目。';
         }, () => showCopyFallback(text, copyNote));
         return;
       }
       showCopyFallback(text, copyNote);
     };
-    children.push(el('div', { class: 'kb-actions' },
+    const actionsForVersion = isLatest ? [
       el('button', { type: 'button', class: 'primary-btn',
-        onclick: () => actions.revise(current) }, '修订为新版本'),
+        onclick: () => actions.revise(doc) }, '修订为新版本'),
       el('button', { type: 'button', class: 'ghost-btn',
-        onclick: () => actions.importReplace(current) }, '导入新版本并替代'),
-      copyButton), copyNote);;
+        onclick: () => actions.importReplace(doc) }, '导入新版本并替代'),
+    ] : [];
+    versionHost.replaceChildren(...blocks,
+      el('h4', {}, '来源与许可'), el('ul', { class: 'list' }, ...kbSourceRows(doc.source)),
+      el('div', { class: 'kb-actions' }, ...actionsForVersion, copyButton), copyNote);
   }
-  if (detail.recommended && detail.recommended_revision !== detail.latest_revision) {
-    children.push(el('h4', {},
-      `推荐版本 r${detail.recommended_revision}（不是最新 r${detail.latest_revision}）`));
+  latestButton.onclick = () => showVersion(current, true);
+  oldButton.onclick = () => showVersion(recommended, false);
+  if (distinct) {
+    children.push(el('div', { class: 'kb-version-switch', role: 'group', 'aria-label': '选择固定版本' },
+      latestButton, oldButton));
     children.push(el('p', { class: 'view-hint' },
       detail.recommendation_basis === 'recorded-judgement'
-        ? '这个推荐版本是后来有人记下的判断，不是写入时的标记，也不是自动排序；下面是那个版本的正文。'
-        : '推荐版本是写入时记录下来的判断，不是自动排序；下面是那个版本的正文。'));
-    children.push(...kbEntryBlocks(detail.recommended, vocabulary));
+        ? '推荐来自后来记下的判断，不是自动排序或写入时标记。'
+        : '推荐来自写入时判断，不是自动排序。'));
   }
+  showVersion(current, true);
+  children.push(versionHost);
   children.push(kbJudgementPanel(detail, actions.judge));
   children.push(el('h4', {}, '修订历史（旧版本保留，不覆盖）'));
+  children.push(el('p', { class: 'view-hint' }, '其他历史版本本次只读回元数据，不以最新正文替代。'));
   children.push(el('ul', { class: 'list' }, ...detail.revisions.map((revision) =>
     el('li', { class: 'list-item' },
       el('div', {},
         el('strong', {}, `r${revision.revision} · ${revision.title}`),
         el('small', {},
           `${revision.created_at} · ${revision.created_by}`
-          + (revision.readable ? '' : ' · JSON 不可读')),
+          + (revision.readable ? '' : ' · 固定版本不可读')),
         el('small', { class: 'value-mono' }, revision.content_sha256)),
       el('div', { class: 'kb-badges' },
-        el('span', { class: 'tag ' + (revision.recommended ? 'ok' : 'neutral') },
-          revision.recommended ? '推荐' : '记录'))))));
+        el('span', { class: 'tag ' + (revision.revision === detail.recommended_revision ? 'ok' : 'neutral') },
+          revision.revision === detail.recommended_revision ? '推荐' : '记录'))))));
   if (detail.unreadable_count) {
     children.push(el('p', { class: 'error' },
-      `另有 ${detail.unreadable_count} 个版本行无法解析；它们仍计入历史，不会被隐藏。`));
+      `另有 ${detail.unreadable_count} 个版本行内容校验或解析失败；它们仍计入历史，不会被隐藏。`));
   }
   if (detail.does_not_say.length) {
     children.push(el('h4', {}, '服务声明它没有说的话'));
@@ -4564,6 +4791,12 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   let shown = 0;
   let selectedId = '';
   let visibleIds = new Set<string>();
+  // Each GET owns its generation. The last user intent, not the last HTTP reply,
+  // owns the visible list/detail and their write controls.
+  let searchRevision = 0;
+  let detailRevision = 0;
+  let displayedFilterKey: string | null = null;
+  let searchPending = false;
   // 缺字段说明必须在产生接缝值的同一函数里算出来：形状闸门按函数配对 apiOrEmpty 与
   // shapeNotice，把取值 return 出去、在别的函数里补文案，会静默丢掉"未读回"这半句。
   let pendingNotice = '';
@@ -4582,7 +4815,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     el('summary', {}, '按标签筛选'),
     el('div', { class: 'kb-tag-row' }, domain, task, targetTool));
 
-  const searchForm = el('form', { class: 'toolbar', onsubmit: (event: Event) => {
+  const searchForm = el('form', { class: 'toolbar kb-library-toolbar', onsubmit: (event: Event) => {
     event.preventDefault();
     void runSearch(0);
   } }, query, type, searchButton, clearButton, tagFilters);
@@ -4597,20 +4830,25 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     return params;
   };
 
-  const load = async (offset: number): Promise<KnowledgeLibraryView | null> => {
-    const params = readFilters();
+  const load = async (offset: number, revision: number,
+                      params: URLSearchParams, initial: boolean): Promise<KnowledgeLibraryView | null> => {
     params.set('offset', String(offset));
     params.set('limit', '50');
     try {
       const answer = await apiOrEmpty<KnowledgeLibraryView>(
         `/knowledge-entries/search?${params.toString()}`, OFFLINE.knowledgeLibrary);
+      if (revision !== searchRevision) return null;
       pendingNotice = shapeNotice(answer);
       if (promptOnly && !disconnectedNotice(answer) && (answer.filters.type !== 'PROMPT' ||
           answer.entries.some(entry => entry.entry_type !== 'PROMPT')))
         throw new Error('服务没有返回有效的提示词筛选结果。没有改用其它类别。');
       return answer;
     } catch (error) {
-      if (!committed) throw error;
+      if (revision !== searchRevision) return null;
+      if (initial && !committed) throw error;
+      displayedFilterKey = null;
+      visibleIds.clear();
+      setDetailOutside(Boolean(selectedId));
       results.replaceChildren();
       moreHost.replaceChildren();
       notes.replaceChildren();
@@ -4636,24 +4874,45 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       // readback re-rendered -- list badges included -- not a sentence this page wrote about a
       // POST it hopes succeeded.
       judge: async (body) => {
+        const revision = detailRevision;
         await api<KnowledgeDetailView>(
           `/knowledge-entries/${detail.knowledge_entry_id}/judgements`, body);
         await runSearch(0);
-        await openDetail(detail.knowledge_entry_id);
+        // A completed write may refresh the list but must not reopen A after the
+        // user selected B while the request was pending.
+        if (revision === detailRevision) await openDetail(detail.knowledge_entry_id);
       },
     }));
   }
 
   async function openDetail(id: string): Promise<void> {
+    const revision = ++detailRevision;
+    selectedId = '';
+    detailNote.replaceChildren();
     detailContent.replaceChildren(el('p', { class: 'view-loading' }, '正在读回条目…'));
     try {
       const detail = await api<KnowledgeDetailView>(`/knowledge-entries/${id}`);
-      if (promptOnly && detail.current?.entry_type !== 'PROMPT')
-        throw new Error('没有读回此提示词。不会用其它类别或旧内容替代。');
+      if (revision !== detailRevision) return;
+      if (detail.knowledge_entry_id !== id)
+        throw new Error('服务未读回所选条目；不会显示其它条目的正文或写入操作。');
+      if (promptOnly && detail.current?.entry_type !== 'PROMPT') {
+        // An unreadable latest prompt still has a canonical history row. Keep its
+        // recovery and explicitly selected, separately validated older version accessible.
+        const latest = Array.isArray(detail.revisions)
+          ? detail.revisions.filter(row => row.revision === detail.latest_revision) : [];
+        if (!(detail.current === null && latest.length === 1
+          && latest[0]!.entry_type === 'PROMPT' && latest[0]!.readable === false))
+          throw new Error('没有读回此提示词。不会用其它类别或旧内容替代。');
+      }
       selectedId = id;
+      for (const button of results.querySelectorAll<HTMLButtonElement>('.kb-open')) {
+        if (button.dataset.knowledgeEntry === id) button.setAttribute('aria-current', 'true');
+        else button.removeAttribute('aria-current');
+      }
       renderDetail(detail);
       setDetailOutside(!visibleIds.has(id));
     } catch (error) {
+      if (revision !== detailRevision) return;
       detailContent.replaceChildren(el('p', { class: 'error' }, `条目读回失败：${errMsg(error)}`));
     }
   }
@@ -4690,7 +4949,8 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     }
     return el('li', { class: 'list-item kb-row' },
       el('div', { class: 'kb-row-main' },
-        el('button', { type: 'button', class: 'kb-open',
+        el('button', { type: 'button', class: 'kb-open', dataset: { knowledgeEntry: row.knowledge_entry_id },
+          ...(selectedId === row.knowledge_entry_id ? { 'aria-current': 'true' } : {}),
           onclick: () => { void openDetail(row.knowledge_entry_id); } },
           el('strong', {}, row.title)),
         el('small', {}, row.summary),
@@ -4780,11 +5040,31 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     }
   };
 
-  async function runSearch(offset: number, focusId?: string): Promise<void> {
-    const data = await load(offset);
-    if (!data) return;
-    renderAnswer(data, offset > 0);
-    if (focusId) await openDetail(focusId);
+  async function runSearch(offset: number, focusId?: string, initial = false): Promise<void> {
+    const params = readFilters();
+    const filterKey = params.toString();
+    if (offset > 0) {
+      // A stale or double-clicked "more" cannot append a different search to
+      // the existing rows. Unsubmitted filter edits start a new first page.
+      if (searchPending) return;
+      if (displayedFilterKey !== filterKey) offset = 0;
+    }
+    const revision = ++searchRevision;
+    const detailAtStart = detailRevision;
+    searchPending = true;
+    if (offset === 0) {
+      displayedFilterKey = null;
+      moreHost.replaceChildren();
+    }
+    try {
+      const data = await load(offset, revision, params, initial);
+      if (!data || revision !== searchRevision) return;
+      renderAnswer(data, offset > 0);
+      displayedFilterKey = filterKey;
+      if (focusId && detailAtStart === detailRevision) await openDetail(focusId);
+    } finally {
+      if (revision === searchRevision) searchPending = false;
+    }
   }
 
   clearButton.onclick = (): void => {
@@ -4825,7 +5105,8 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
         el('h2', {}, promptOnly ? '提示词库' : '知识与提示词库'),
         el('p', {}, promptOnly ? '保存与修订可复用的提示词正文。本页不发送到外部工具，也不等于已绑定任务。'
           : '检索规范、方法、提示词与配方。新增与修订写入本机服务后立刻读回。')),
-      el('div', { class: 'page-actions' }, newButton, importButton, rebuildButton)),
+      el('div', { class: 'page-actions' }, newButton, importButton,
+        el('details', { class: 'kb-maintenance' }, el('summary', {}, '索引维护'), rebuildButton))),
     relatedViews('资源库相关入口', promptOnly
       ? [['#/knowledge', '查看全部知识条目'], ['#/prompts', '按项目装配提示词'], ['#/brand-systems', '品牌登记版本']]
       : [['#/knowledge?scope=prompt', '只看提示词'], ['#/tools', '查看工具与连接授权'], ['#/evidence', '查看项目许可依据']]),
@@ -4834,8 +5115,9 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     // 「精确匹配」四个字必须留：三个标签框收进折叠区后，placeholder 不再自带这个语义，
     // 而标签与检索词的匹配方式不同（一个是等值、一个是子串），不说清会让人以为
     // 往标签框里填半个词也能命中。
-    el('p', { class: 'view-hint' },
-      '检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。'),
+    el('details', { class: 'kb-search-rules' },
+      el('summary', {}, '检索口径'),
+      el('p', { class: 'view-hint' }, '检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。')),
     meta,
     formHost,
     el('div', { class: 'split kb-split' }, listPanel, detailHost),
@@ -4847,8 +5129,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
         el('p', {}, '选中条目可查看登记的来源版本、许可范围和失效判断；登记、失效与撤销外部系统权限不是同一个操作。')))] : []),
     notes);
 
-  const initial = await load(0);
-  if (initial) renderAnswer(initial, false);
+  await runSearch(0, undefined, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -5748,8 +6029,10 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
 
   // ---- 方案详情 --------------------------------------------------------------
   function referenceRow(status: AssistanceReferenceStatus): HTMLElement {
+    const unavailable = status.kind === 'KNOWLEDGE'
+      ? '当前固定内容不可用（缺失或校验失败）' : '找不到';
     const stateLabel = status.state === 'CURRENT' ? '当前'
-      : status.state === 'CHANGED' ? '已变化' : '找不到';
+      : status.state === 'CHANGED' ? '已变化' : unavailable;
     const stateClass = status.state === 'CURRENT' ? 'ok'
       : status.state === 'CHANGED' ? 'warn' : 'bad';
     const analysisLabel = status.analysis === 'ANALYZED' ? '已分析'
@@ -5763,7 +6046,7 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
       el('span', { class: 'value-mono' }, status.id),
       el('small', {},
         `登记 r${status.recorded_revision} · 现为 `
-        + (status.current_revision === null ? '找不到' : `r${status.current_revision}`)));
+        + (status.current_revision === null ? unavailable : `r${status.current_revision}`)));
   }
 
   function stepRow(step: AssistancePlanStep): HTMLElement {
@@ -7720,7 +8003,8 @@ export async function projectPickerPanel(target: HTMLElement, title: string,
       el('p', { class: unread || offline ? 'error' : 'view-hint' },
         unread ? `${unread}，因此无法判断台账是否为空`
           : offline ? '台账未读回，不能断言为空'
-            : '尚无项目。先在工作台新建项目，再读回此视图。'));
+            : '尚无项目。先在工作台新建项目，再读回此视图。'),
+      ...(!unread && !offline ? [el('a', { href: '#/projects', class: 'ghost-btn' }, '新建或选择项目')] : []));
     return;
   }
   // One project in the ledger and a placeholder selected is a dead first screen:
@@ -7772,6 +8056,36 @@ export async function renderProjects(target: HTMLElement): Promise<void> {
   target.replaceChildren(el('p', { class: 'view-loading' }, '正在读回项目台账…'));
   const data = await apiOrEmpty<ProjectListView>('/projects', OFFLINE.projects);
   const n = data.projects.length;
+  const unread = Boolean(shapeNotice(data) || disconnectedNotice(data));
+  const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  const count = (value: unknown): string => value === null ? '未建表' : isCount(value) ? String(value) : '未读回';
+  const total = (pick: (row: ProjectListView['projects'][number]) => unknown): string => {
+    if (unread) return '—';
+    const values = data.projects.map(pick);
+    if (!values.every(isCount)) return '—';
+    const sum = values.reduce((a, b) => a + b, 0);
+    return Number.isSafeInteger(sum) ? String(sum) : '—';
+  };
+  const last = (value: unknown): HTMLElement | string => value === null ? '暂无已登记活动'
+    : typeof value === 'string' && Number.isFinite(Date.parse(value))
+      ? el('time', {datetime:value}, value) : '未读回';
+  const canvasStatus = el('p', {class:'view-hint',role:'status','aria-live':'polite'});
+  let navigationGeneration = 0;
+  function destination(legacyId: string, kind: 'canvas'|'handoffs'): HTMLButtonElement {
+    const btn = el('button', {type:'button',class:'ghost-btn',dataset:{projectDestination:kind},onclick:async()=>{
+      const generation=++navigationGeneration;const current=window.location.hash;
+      btn.disabled=true;canvasStatus.textContent='正在核对项目统一登记…';
+      try {
+        const id=await resolveUnifiedDesignProject(legacyId);
+        if(generation!==navigationGeneration || window.location.hash!==current || !btn.isConnected) return;
+        window.location.hash=kind==='canvas' ? resultCanvasHash(id) : '#/handoffs?'+new URLSearchParams({project:id});
+      } catch(error) {
+        if(generation===navigationGeneration && window.location.hash===current && btn.isConnected)
+          canvasStatus.textContent='未打开所选项目：'+errMsg(error);
+      } finally {btn.disabled=false;}
+    }},kind==='canvas'?'成果画布':'任务交接');
+    return btn;
+  }
   // B10 1:1 page-head + kpi-grid（真实读回值，非 B10 演示数字）。
   const pageHead = el('div', { class: 'page-head' },
     el('div', {},
@@ -7784,37 +8098,30 @@ export async function renderProjects(target: HTMLElement): Promise<void> {
         onclick: () => { window.location.hash = '#/handoffs?create=1&fresh=1'; },
       }, '+ 新建项目')));
   const kpis = el('div', { class: 'kpi-grid' },
-    kpiCard(String(n), '项目', '服务端台账读回'),
-    kpiCard('—', '进行中', '状态需在工作台查看'),
-    kpiCard('—', '已完成', '状态需在工作台查看'));
+    kpiCard(unread?'—':String(n),'项目','服务端台账读回'),
+    kpiCard(total(p=>p.objects?.assets),'参考素材记录','仅已登记素材，并非制作完成'),
+    kpiCard(total(p=>p.waiting?.promptResultsUnsigned),'提示词待签','计数缺席则不汇总；并非执行状态'));
   // B10 1:1 table（.table-wrap + .table，B10 表体），内容仍是真实台账。
   const list = el('div', { class: 'table-wrap', tabindex: '0', role: 'region',
     'aria-label': '项目台账表（可横向滚动）' },
     el('table', { class: 'table' },
       el('thead', {}, el('tr', {},
-        el('th', { scope: 'col' }, '项目'), el('th', { scope: 'col' }, 'ID'),
-        el('th', { scope: 'col' }, '状态'), el('th', { scope: 'col' }, '操作'))),
+        el('th', { scope:'col' }, '项目'), el('th', { scope:'col' }, '资料与简报'),
+        el('th', { scope:'col' }, '待人工决定'), el('th', { scope:'col' }, '最近登记活动'),
+        el('th', { scope:'col' }, '操作'))),
       el('tbody', {},
         ...(data.projects.length
-          ? data.projects.map((p) => el('tr', {},
-              el('th', { scope: 'row' }, expandableTitle(p.name)),
-              el('td', {}, p.id),
-              // The roll-up now also carries objects/waiting/last_activity_at, but there is still no
-              // status field: a project record cannot say 进行中/已完成, so this column stays the
-              // read-back fact it was. The same page already refuses to guess one in its KPIs.
-              el('td', {}, el('span', { class: 'tag neutral' }, '未读回')),
-              el('td', {}, el('button', {
-                type: 'button', class: 'ghost-btn',
-                // B07 `/projects/:id` — reached from a row, never a nav item
-                // (ROUTE_VIEWS has 22 entries and the browser E2E asserts that nav item
-                // count; a parameterized detail route must not be added to the table.)
-                onclick: () => { window.location.hash = projectDetailHash(p.id); },
-              }, '打开'))))
-          : [el('tr', {}, emptyTd(data, '尚无项目', '在工作台新建项目后出现。', 4))]))));
+          ? data.projects.map(p=>el('tr',{},
+              el('th',{scope:'row'},expandableTitle(p.name),el('details',{class:'project-id-detail'},el('summary',{},'项目编号'),el('span',{class:'mono'},p.id))),
+              el('td',{},el('span',{},'参考 '+count(p.objects?.assets)),el('br'),el('span',{},'当前简报 '+count(p.objects?.currentBriefs))),
+              el('td',{},el('span',{},'提示词待签 '+count(p.waiting?.promptResultsUnsigned)),el('br'),el('span',{},'知识待评审 '+count(p.waiting?.knowledgeCandidatesPendingReview))),
+              el('td',{},last(p.last_activity_at)),
+              el('td',{},el('div',{class:'actions project-entry-actions'},el('button',{type:'button',class:'ghost-btn',onclick:()=>{window.location.hash=projectDetailHash(p.id);}},'打开'),destination(p.id,'handoffs'),destination(p.id,'canvas')))))
+          : [el('tr',{},emptyTd(data,'尚无项目','在工作台新建项目后出现。',5))]))));
   target.replaceChildren(
     pageHead,
     kpis,
-    el('div', { class: 'panel' }, el('h3', {}, `项目（${n}）`), list),
+    el('div', { class: 'panel' }, el('h3', {}, unread?'项目（未读回）':`项目（${n}）`), canvasStatus, list),
     ...shapeNoticeRows(data));
 }
 
@@ -7834,6 +8141,10 @@ type ToolRegistryKind = 'tool' | 'connection';
 interface ToolRegistryReading {
   tool_id?: string;
   connection_id?: string;
+  role?: string;
+  tool_ref?: string;
+  entry?: string;
+  note?: string;
   state: string;
   qualification: string;
   authorization: string;
@@ -7848,6 +8159,21 @@ interface ToolRegistryReading {
   };
 }
 
+type ToolDirectoryScope = 'all' | 'design' | 'work';
+function toolDirectoryTitle(row: ToolRegistryReading, kind: ToolRegistryKind): string {
+  const metadata = kind === 'connection' ? row.tool_ref : row.role;
+  return (typeof metadata === 'string' && metadata.trim()) ||
+    (kind === 'connection' ? row.connection_id : row.tool_id) || '未记录';
+}
+function toolDirectoryMatches(row: ToolRegistryReading, scope: ToolDirectoryScope, query: string): boolean {
+  if (scope !== 'all' && !row.bound_capability.startsWith(scope + '.')) return false;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const text = [row.tool_id, row.connection_id, row.tool_ref, row.role, row.entry, row.note,
+    row.bound_capability, row.operation, row.state, row.qualification, row.authorization, row.dependency]
+    .filter((value): value is string => typeof value === 'string').join(' ').toLowerCase();
+  return terms.every(term => text.includes(term));
+}
+
 function toolDirectoryPanel(hash: string): HTMLElement {
   const params = new URLSearchParams(hash.split('?')[1]);
   const focus = [...params].filter(([key]) => key === 'tool' || key === 'connection');
@@ -7855,8 +8181,28 @@ function toolDirectoryPanel(hash: string): HTMLElement {
     typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
   const valid = focus.length === 0 || (focus.length === 1 && slug(focus[0][1]));
   const groups: readonly ToolRegistryKind[] = focus.length === 1
-    ? [focus[0][0] as ToolRegistryKind] : ['tool', 'connection'];
-  const body = el('div', { 'aria-live': 'polite' });
+    ? [focus[0][0] as ToolRegistryKind] : ['connection', 'tool'];
+  const body = el('div', { class: 'tool-directory-groups' + (focus.length ? ' tool-directory-exact' : ''), 'aria-live': 'polite' });
+  const search = el('input', { type: 'search', class: 'input', maxlength: 160,
+    placeholder: '搜索软件、适配器、能力或状态', 'aria-label': '搜索工具目录' });
+  const scope = el('select', { class: 'input', 'aria-label': '工具所属领域' },
+    el('option', { value: 'all' }, '全部登记'), el('option', { value: 'design' }, '创意制作'),
+    el('option', { value: 'work' }, 'Agent 治理'));
+  const loaded = new Map<ToolRegistryKind, { rows: { row: ToolRegistryReading; node: HTMLElement }[]; count: HTMLElement; empty: HTMLElement }>();
+  const filter = () => {
+    for (const group of loaded.values()) {
+      let shown = 0;
+      for (const entry of group.rows) {
+        const matches = toolDirectoryMatches(entry.row, scope.value as ToolDirectoryScope, search.value);
+        entry.node.hidden = !matches;
+        if (matches) shown++;
+      }
+      group.count.textContent = `显示 ${shown}/${group.rows.length} 条已读回目录记录`;
+      group.empty.hidden = shown !== 0 || group.rows.length === 0;
+    }
+  };
+  search.oninput = filter;
+  scope.onchange = filter;
   const reload = el('button', { type: 'button', class: 'ghost-btn', onclick: refresh }, '重新读取工具目录');
   const panel = el('section', { class: 'panel', 'aria-label': '本机工具与连接目录' },
     el('h3', {}, '本机工具与连接目录'),
@@ -7868,7 +8214,9 @@ function toolDirectoryPanel(hash: string): HTMLElement {
       ...(valid ? [reload] : []),
       el('a', { href: '#/automation', class: 'ghost-btn' }, '查看自动化连接器登记'),
       el('a', { href: '#/capabilities', class: 'ghost-btn' }, '查看能力目录'),
-      el('a', { href: '#/knowledge', class: 'ghost-btn' }, '查看本机知识与来源')),
+      el('a', { href: '#/knowledge', class: 'ghost-btn' }, '查看本机知识与来源'),
+      el('a', { href: '#/knowledge?scope=prompt', class: 'ghost-btn' }, '浏览提示词资产')),
+    ...(!focus.length && valid ? [el('div', { class: 'tool-directory-filters' }, search, scope)] : []),
     body);
   const label = { tool: '本机处理组件', connection: '外部连接' } as const;
   const rowId = (row: ToolRegistryReading, kind: ToolRegistryKind) =>
@@ -7894,8 +8242,7 @@ function toolDirectoryPanel(hash: string): HTMLElement {
         throw new Error('目录条目不完整，不能推定可用状态。');
       const exact = focus.length === 1;
       const displayed = exact ? rows.filter(row => rowId(row, kind) === focus[0][1]) : rows;
-      holder.replaceChildren(heading, el('small', {}, '当前候选 · ' + data.candidate_version.slice(0, 12)),
-        displayed.length ? el('ul', { class: 'list' }, ...displayed.map(row => {
+      const indexed = displayed.map(row => {
           const id = rowId(row, kind)!;
           const probe = row.evidence;
           const evidence = el('details', { ...(exact ? { open: '' } : {}) },
@@ -7904,21 +8251,36 @@ function toolDirectoryPanel(hash: string): HTMLElement {
               + `${probe.matches_running_candidate ? '对应当前候选' : '记录对应其他候选'} · `
               + `时间 ${unknown(probe.observed_at)} · 有效至 ${unknown(probe.expires_at)}`)
               : el('p', {}, '没有对应此操作的探测记录。未探测不等于不可用。'),
-            ...(row.unavailable_reasons.map(reason => el('p', {}, String(reason)))));
-          return el('li', { class: 'list-item' }, el('div', {}, el('strong', {}, id),
+            ...(row.unavailable_reasons.map(reason => el('p', {}, String(reason)))),
+            ...(typeof row.entry === 'string' && row.entry ? [el('p', {}, '登记入口：' + row.entry)] : []),
+            ...(typeof row.note === 'string' && row.note ? [el('p', {}, '登记备注：' + row.note)] : []));
+          const title = toolDirectoryTitle(row, kind);
+          const node = el('li', { class: 'list-item tool-directory-row', dataset: { registryId: id } }, el('div', {},
+            el('strong', {}, title),
+            el('small', {}, title === id ? '' : id),
             el('small', {}, `${row.bound_capability} · ${row.operation}`),
             el('small', {}, `资格 ${row.qualification} · 连接 ${row.state} · 授权 ${row.authorization} · 依赖 ${row.dependency}`),
             evidence), ...(exact ? [] : [el('a', { class: 'ghost-btn',
               href: '#/tools?' + new URLSearchParams({ [kind]: id }),
               'aria-label': `查看固定读回 · ${id}` }, '固定读回')]));
-        })) : el('p', {}, exact ? '未找到指定登记，未显示其他条目作为替代。' : '已读回：此组没有登记条目。'));
+          return { row, node };
+        });
+      const count = el('small', { class: 'tool-directory-count', role: 'status' });
+      const empty = el('p', { hidden: '', class: 'view-hint' }, '当前筛选没有匹配登记；清空条件可恢复完整读回。');
+      holder.replaceChildren(heading, el('small', {}, '当前候选 · ' + data.candidate_version.slice(0, 12)),
+        ...(!exact ? [count] : []),
+        indexed.length ? el('ul', { class: 'list' }, ...indexed.map(entry => entry.node))
+          : el('p', {}, exact ? '未找到指定登记，未显示其他条目作为替代。' : '已读回：此组没有登记条目。'),
+        ...(!exact ? [empty] : []));
+      if (!exact) { loaded.set(kind, { rows: indexed, count, empty }); filter(); }
     } catch (error) {
       holder.replaceChildren(heading, el('p', { class: 'error' }, '目录未读回。' + errMsg(error)));
     }
   }
   async function refresh() {
     reload.disabled = true;
-    const holders = groups.map(() => el('section', {}));
+    loaded.clear();
+    const holders = groups.map(kind => el('section', { class: 'tool-directory-group', dataset: { registryKind: kind } }));
     body.replaceChildren(...holders);
     try { await Promise.all(groups.map((kind, i) => renderGroup(kind, holders[i]))); }
     finally { reload.disabled = false; }
@@ -7929,6 +8291,13 @@ function toolDirectoryPanel(hash: string): HTMLElement {
 }
 
 export async function renderCreativeTools(target: HTMLElement): Promise<void> {
+  const hash = window.location.hash;
+  const params = new URLSearchParams(hash.split('?')[1]);
+  if (params.has('tool') || params.has('connection')) {
+    target.replaceChildren(el('div', { class: 'page-head' },
+      el('div', {}, el('h2', {}, '创作工具'), el('p', {}, '仅核对指定目录登记。'))), toolDirectoryPanel(hash));
+    return;
+  }
   await projectPickerPanel(target, '创作工具', async (id) => {
     const tasks = await apiOrEmpty<TaskListResponse>(`/projects/${id}/tasks`, OFFLINE.tasks);
     const env = await apiOrEmpty<EnvironmentResponse>('/environment', OFFLINE.environment);
@@ -8655,12 +9024,12 @@ export async function renderEvidence(target: HTMLElement): Promise<void> {
             el('strong', {}, `${s.name} · ${s.title}`),
             el('small', {}, `v${s.version} · 证据 ${s.evidence_level}`)),
           el('span', { class: 'tag info' }, s.version)))));
-    const done = el('div', {},
-      kpis,
+    const done = el('div', { class: 'evidence-workspace' },
       bindingChain,
       evidenceJuryColumn(juryResp),
       evidenceRightsColumn(rightsResp, rightsUnread),
-      evidenceDeliveryColumn(id, bundlesResp),
+      evidenceDeliveryColumn(id, bundlesResp));
+    done.append(el('details', { class: 'workspace-disclosure' }, el('summary', {}, '版本契约与登记摘要'), kpis,
       el('div', { class: 'panel' },
         el('h3', {}, '方向契约'),
         el('div', { class: 'table-wrap', tabindex: '0', role: 'region',
@@ -8674,12 +9043,12 @@ export async function renderEvidence(target: HTMLElement): Promise<void> {
       systems,
       el('p', { class: 'view-hint' }, '版本链（brief / direction 逐版本）在工作台点单条时读回；本页为只读证据视图，不修改 lineage。'
         + '交付登记的预检和收据需要选中交付包后读取。能力探测记录由上方卡片读取。'),
-      ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp));
+      ), ...shapeNoticeRows(layerResp, bundlesResp, juryResp, rightsResp));
     return done;
   }, el('div', {},
     el('p', { class: 'view-hint' }, '这里查看设计项目证据。工作执行证据的区间查询尚未接入此界面。'),
     relatedViews('证据相关入口', [['#/deliverables', '查交付包与收据'], ['#/records', '查执行事件'], ['#/knowledge', '查知识来源与使用许可']]),
-    qualificationEvidencePanel()));
+    el('details', { class: 'workspace-disclosure' }, el('summary', {}, '能力探测来源与读回'), qualificationEvidencePanel())));
 }
 
 // 项目详情 — B07 routes.json 的 `/projects/:id`（project-detail）。W03「项目中心」
@@ -9969,17 +10338,26 @@ export async function renderProjectDetail(id: string, target: HTMLElement): Prom
   const active = layer.active_binding
     ? `${layer.active_binding.design_system_name} · 绑定 ${layer.active_binding.direction_id}` : '（无活动绑定）';
 
+  let destinationGeneration=0;
+  const destinationStatus=el('p',{class:'view-hint',role:'status','aria-live':'polite'});
+  function openProjectDestination(kind:'canvas'|'handoffs'): HTMLButtonElement {
+    const btn=el('button',{type:'button',class:kind==='canvas'?'ghost-btn':'primary-btn',onclick:async()=>{
+      const generation=++destinationGeneration,current=window.location.hash;btn.disabled=true;destinationStatus.textContent='正在核对项目统一登记…';
+      try {const fixed=await resolveUnifiedDesignProject(id);if(generation!==destinationGeneration||window.location.hash!==current||!btn.isConnected)return;window.location.hash=kind==='canvas'?resultCanvasHash(fixed):'#/handoffs?'+new URLSearchParams({project:fixed});}
+      catch(error){if(generation===destinationGeneration&&window.location.hash===current&&btn.isConnected)destinationStatus.textContent='未打开所选项目：'+errMsg(error);}
+      finally{btn.disabled=false;}
+    }},kind==='canvas'?'查看本项目成果':'打开本项目的任务交接');return btn;
+  }
   const pageHead = el('div', { class: 'page-head' },
     el('div', {},
       el('h2', {}, named ? named.name : id),
-      el('p', {}, `项目详情 · ${id}。tasks 与 design-layer 为只读回读；下方简报区是真实写入，保存后从服务端读回。`)),
+      el('p', {}, '汇集项目资料、任务与返回成果。')),
     el('div', { class: 'page-actions' },
       el('button', {
         type: 'button', class: 'ghost-btn',
         onclick: () => { window.location.hash = '#/projects'; },
       }, '返回项目列表'),
-      ...(named ? [el('a', { href: '#/handoffs?' + new URLSearchParams({ designProject: id }),
-        class: 'primary-btn' }, '打开本项目的任务交接')] : [])));
+      ...(named ? [openProjectDestination('canvas'),openProjectDestination('handoffs')] : [])));
 
   const kpis = el('div', { class: 'kpi-grid' },
     kpiCard(String(tasks.tasks.length), '任务', '读回 /tasks 台账'),
@@ -10012,7 +10390,9 @@ export async function renderProjectDetail(id: string, target: HTMLElement): Prom
 
   target.replaceChildren(
     pageHead,
-    kpis,
+    destinationStatus,
+    el('details', { class: 'creative-project-registry' },
+      el('summary', {}, '查看项目编号与台账读回'), el('code', {}, id), kpis),
     stageNav,
     el('div', { class: 'project-detail-layout' },
       el('div', { class: 'project-detail-main' },
@@ -10147,13 +10527,13 @@ export async function renderRoute(view: AppView, target: HTMLElement): Promise<v
 export function mountAppShell(): void {
   const login = byId<HTMLDivElement>('login');
   const workspace = byId<HTMLDivElement>('workspace');
-  const nav = el('nav', { class: 'app-nav', 'aria-label': 'DESIGN-LAB 导航' },
+  const nav = el('nav', { class: 'app-nav', 'aria-label': 'AIWORK 导航' },
     // The owner's mark rides next to the wordmark rather than replacing it: the text is the
     // accessible name, so the glyph stays aria-hidden. The old sidebar tile this copies from
     // (shell.ts's commented-out legacy markup) renders at zero size, which is why the nav header
     // had no logo at all until now.
     el('span', { class: 'app-nav-brand' },
-      el('i', { class: 'app-nav-mark', 'aria-hidden': 'true' }), 'DESIGN-LAB'),
+      el('i', { class: 'app-nav-mark', 'aria-hidden': 'true' }), 'AIWORK'),
     ...navGroupChunks(ROUTE_VIEWS, (route) => el('button', {
       type: 'button', class: 'app-nav-item', dataset: { route: route.view },
       onclick: () => { window.location.hash = route.hash === '' ? '' : route.hash; },
@@ -10165,7 +10545,7 @@ export function mountAppShell(): void {
   // 现数对象，删一项就是毁一处账。这里改的是**默认露出**：次要项留在 DOM 里只是折叠，
   // 「全部功能」可展开，且当前路由若被折叠就自动展开，所以「活动路由在侧栏可见」那条
   // 断言不会因为还原而失效。
-  const navDaily: readonly string[] = NAV_DAILY_VIEWS;
+  const navDaily: readonly string[] = [...NAV_DAILY_VIEWS, 'workbench'];
   const navMore = el('button', {
     type: 'button', class: 'app-nav-more', 'aria-expanded': 'false',
     onclick: () => foldNav(!(nav as HTMLElement).classList.contains('nav-open')),
@@ -10272,6 +10652,7 @@ export function mountAppShell(): void {
         routeView.replaceChildren();
         routeView.removeAttribute('aria-busy');
       }
+      resumeDeferredLegacyProject();
       return;
     }
     login.hidden = true;
@@ -10323,7 +10704,15 @@ export function mountAppShell(): void {
       // host instead, so the next Tab continues inside what just loaded.
       const routeFocus = target.querySelector?.<HTMLElement>('[data-route-focus]');
       if (routeFocus) routeFocus.focus();
-      else if (document.activeElement === document.body) target.focus({ preventScroll: true });
+      else if (document.activeElement === document.body) {
+        const readableHeading = Array.from(target.querySelectorAll<HTMLElement>('h1,h2,h3,[role="heading"]'))
+          .find(heading => !heading.closest('[hidden],.sr-only,[aria-hidden="true"]') && heading.getClientRects().length > 0);
+        if (readableHeading) {
+          if (!readableHeading.hasAttribute('tabindex')) readableHeading.tabIndex = -1;
+          readableHeading.setAttribute('data-route-title-focus', '');
+          readableHeading.focus({ preventScroll: true });
+        } else target.focus({ preventScroll: true });
+      }
     }).catch((error) => {
       if (generation !== routeGeneration || current() !== view || token !== routeToken) return;
       target.replaceChildren(el('p', { class: 'error' }, `视图读回失败：${errMsg(error)}`));
@@ -10481,7 +10870,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     el('div', { class: 'brand' },
       el('div', { class: 'brand-mark fusion-mark', 'aria-hidden': 'true' }, 'AW'),
       el('div', {},
-        el('h1', {}, 'AIWORKLAB'), el('small', {}, '个人工作台'))),
+        el('h1', {}, el('span', { class: 'legacy-brand-title' }, 'AIWORKLAB'), el('span', { class: 'v3-index-brand-title' }, 'AIWORK')), el('small', {}, '个人工作台'))),
     navList,
     // No identity route exists (/api/health returns status/version/scope only),
     // so the footer cannot name a logged-in workspace owner. 'Alex / Personal
@@ -10591,8 +10980,10 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   const topbar = el('header', { class: 'topbar' },
     navToggle,
     v3Toolbar,
-    el('div', { class: 'search', id: 'openPalette', role: 'button', tabindex: '0' },
-      `${modKey} K\u3000搜索页面 / 命令 / 资源`),
+    el('div', { class: 'search', id: 'openPalette', role: 'button', tabindex: '0',
+      'aria-label': `${modKey} K\u3000搜索页面 / 命令 / 资源` },
+      el('span', { class: 'v3-search-copy', 'aria-hidden': 'true' }, `搜索页面 / 命令 / 资源`),
+      el('kbd', { class: 'v3-search-key', 'aria-hidden': 'true' }, modKey + ' K')),
     // DL-KB-06：右上角的设置入口。它是普通 .ghost-btn，不是 .app-nav-item —— 后者必须与
     // ROUTE_VIEWS 逐条相等（browser_design_layer_e2e.mjs），多一个按钮就多一条假路由。
     el('div', { class: 'top-actions' },
@@ -10615,6 +11006,8 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // 只保留各自位置必须说的那半句（见 meta 的 offline 分支）。
   const offlineNotice = el('p', { class: 'muted', id: 'b10-offline' },
     '未连接本机服务，当前显示的是空占位，不是真实数据。');
+  const v3Breadcrumb = el('nav', { class: 'v3-route-context', 'aria-label': '当前功能位置' });
+  v3Breadcrumb.hidden = true;
   const app = el('div', { class: 'app', id: 'b10-app' },
     el('div', { class: 'ambient' }),
     el('div', { class: 'grid-bg' }),
@@ -10622,7 +11015,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     sidebar,
     el('main', { class: 'main' },
       topbar,
-      el('section', { class: 'content', id: 'content', tabindex: '-1' }, offlineNotice, routeView)));
+      el('section', { class: 'content', id: 'content', tabindex: '-1' }, offlineNotice, v3Breadcrumb, routeView)));
   document.body.append(app);
 
   // The sidebar nav is `overflow:auto`, and the destinations in ROUTE_VIEWS need far more
@@ -10660,12 +11053,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
       if (tab.getAttribute('data-v3-area') === selectedArea) tab.setAttribute('aria-current', 'location');
       else tab.removeAttribute('aria-current');
     }
-    for (const item of v3Rail) {
-      item.hidden = item.dataset.v3RailArea !== 'common' && item.dataset.v3RailArea !== selectedArea;
-      const activeView = view === 'result-canvas' ? view : (DETAIL_NAV_OWNER[view as AppView] ?? view);
-      if (item.getAttribute('data-v3-route') === activeView) item.setAttribute('aria-current', 'page');
-      else item.removeAttribute('aria-current');
-    }
+    syncV3RouteLocation(view, selectedArea, v3Rail, v3Breadcrumb);
     offlineNotice.hidden = Boolean(token) || !devMode();
     if (legacyNav) legacyNav.toggleAttribute('hidden', routed);
     for (const node of legacyChrome) node.toggleAttribute('hidden', routed);
@@ -10948,15 +11336,16 @@ function mountB10Overlays(): void {
     void loadSearchObjects();
   };
   const closePalette = (): void => {
+    if (!palette.classList.contains('open')) return;
+    const restoreFocus = palette.contains(document.activeElement);
     palette.classList.remove('open');
     paletteInput.value = '';
     itemsBox.querySelectorAll<HTMLElement>('.item').forEach((i) => { i.style.display = ''; });
     itemsBox.querySelectorAll<HTMLElement>('.palette-group').forEach((g) => { g.hidden = false; });
-    // Hiding the panel with an author `display:none` (`.palette{display:none}`)
-    // drops focus to <body>; return it to whatever opened the palette.
-    if (document.activeElement === document.body && paletteInvoker
-      && document.contains(paletteInvoker)) {
-      (paletteInvoker as HTMLElement).focus();
+    // Browsers may keep the hidden input as activeElement until the next paint.
+    // Record containment before hiding and restore only when closing from inside.
+    if (restoreFocus && paletteInvoker instanceof HTMLElement && paletteInvoker.isConnected) {
+      paletteInvoker.focus({ preventScroll: true });
     }
     paletteInvoker = null;
   };
@@ -11081,7 +11470,7 @@ const PALETTES: readonly PaletteSpec[] = [
   { id: 'aiwork-v2', label: 'AIWORK V2', schemes: ['light'],
     missingScheme: 'V2 使用深色侧栏与浅色工作区；旧黑白主题仍保留。' },
   { id: 'aiwork-v3', label: 'AIWORK V3', schemes: ['dark'],
-    missingScheme: 'V3 采用深色专业工作台；需要浅色可切换既有黑白或 V2 色板。' },
+    missingScheme: 'V3 使用当前外观预设（默认珍珠白与橙色），可在系统设置中调整。' },
 ];
 
 function paletteSpec(id: PaletteId): PaletteSpec {
@@ -11420,7 +11809,7 @@ export function renderUiComponents(target: HTMLElement): void {
         // 再放一份会在同一屏出现两个控件，且两处文案会随挂载时刻不同而不一致——
         // 2026-10-09 读渲染图时就是这样被抓出来的。
         el('p', { class: 'uif-spec-note' },
-          '色板与明暗开关在左侧导航底部，全站一份。下面六块是当前主题算出来的语义令牌：'
+          'V3 的预设与自定义颜色在系统设置 → 外观调整；旧色板仍保留。下面六块是当前主题算出来的语义令牌：'
           + '色块直接刷 var() 的值，所以它们显示的就是界面真正在用的颜色，不是抄来的第二份色表。'),
         el('p', { class: 'uif-spec-note' },
           'UI-20261009 基线不只换颜色：在包自己的断点上它还换导航轨宽与内容沟槽'
@@ -11432,7 +11821,7 @@ export function renderUiComponents(target: HTMLElement): void {
           tokenSwatch('--color-surface-2'), tokenSwatch('--color-border'),
           tokenSwatch('--color-text'), tokenSwatch('--color-muted')),
         el('p', { class: 'uif-spec-note' },
-          '品牌色族与 --border-strong 不随色板切换：它们是被实测修正过的地板值。')),
+          'V3 的品牌色、语义色和边界来自当前外观预设，经对比度核查；历史色板保留原有规则。')),
       el('section', { class: 'uif-spec-block' },
         el('h3', {}, '状态药丸'),
         el('div', { class: 'uif-row' },
@@ -13318,7 +13707,7 @@ function promptHonestyBlocks(document: PromptCompositionDocument
   ];
 }
 
-function compositionReadbackPanel(readback: PromptCompositionReadback): HTMLElement {
+function compositionReadbackPanel(readback: PromptCompositionReadback, includeBody = true): HTMLElement {
   const doc = readback.document;
   const sectionRows = doc.sections.map((section: PromptSection) => el('tr', {},
     el('th', { scope: 'row' }, section.kind),
@@ -13331,8 +13720,8 @@ function compositionReadbackPanel(readback: PromptCompositionReadback): HTMLElem
     el('p', { class: 'uif-spec-note' }, '装配身份 ',
       el('span', { class: 'mono' }, doc.composition_id),
       '（同样的存过记录与同样的目标得到同一个 ID，所以这份读回可以重算并比对）'),
-    el('h4', {}, '提示词正文（服务端原文）'),
-    el('pre', { class: 'mono plan-preview' }, doc.prompt_text),
+    ...(includeBody ? [el('h4', {}, '提示词正文（服务端原文）'),
+      el('pre', { class: 'mono plan-preview' }, doc.prompt_text)] : []),
     el('h4', {}, `逐段出处（${doc.sections.length} 段）`),
     el('div', { class: 'table-wrap', tabindex: '0', role: 'region',
       'aria-label': '提示词逐段出处表（可横向滚动）' },
@@ -13348,7 +13737,7 @@ function compositionReadbackPanel(readback: PromptCompositionReadback): HTMLElem
     ...promptHonestyBlocks(doc));
 }
 
-function reversalReadbackPanel(readback: PromptReversalReadback): HTMLElement {
+function reversalReadbackPanel(readback: PromptReversalReadback, includeBody = true): HTMLElement {
   const doc = readback.document;
   const layerRows = doc.layers.map((layer: PromptReversalLayer) => el('tr', {},
     el('th', { scope: 'row' }, el('span', { class: 'mono' }, layer.id)),
@@ -13369,8 +13758,8 @@ function reversalReadbackPanel(readback: PromptReversalReadback): HTMLElement {
       + `${doc.observation.decomposition_id || '未提供（服务端为本次观测派生了自己的分解身份）'}`
       + ` · RIR 摘要 ${doc.observation.rir_sha256} · 区域数 `
       + String(doc.observation.object_count)),
-    el('h4', {}, '反推正文（服务端原文）'),
-    el('pre', { class: 'mono plan-preview' }, doc.prompt_text),
+    ...(includeBody ? [el('h4', {}, '反推正文（服务端原文）'),
+      el('pre', { class: 'mono plan-preview' }, doc.prompt_text)] : []),
     el('h4', {}, `观测到的区域（${doc.layers.length} 个；置信度属于你提交的那个观测模块）`),
     el('div', { class: 'table-wrap', tabindex: '0', role: 'region',
       'aria-label': '反推区域表（可横向滚动）' },
@@ -13409,6 +13798,8 @@ interface PromptResultRow {
   created_at?: string;
   review_state?: string;
   review?: PromptResultReview | null;
+  document?: PromptCompositionDocument | PromptReversalDocument;
+  columns_match_document?: boolean;
 }
 
 interface PromptResultsResponse {
@@ -13418,6 +13809,7 @@ interface PromptResultsResponse {
   accepted_count?: number;
   unreadable_count?: number;
   results?: PromptResultRow[];
+  reviews?: (PromptResultReview & { review_revision?: number; result_id?: string })[];
   does_not_say?: string[];
 }
 
@@ -13442,13 +13834,32 @@ function promptReviewStateLabel(row: PromptResultRow): string {
  */
 function promptResultsBody(projectId: string, data: PromptResultsResponse,
   reload: () => Promise<void>, flags: { notice: string; resultsUnread: boolean;
-    countUnread: boolean; acceptedUnread: boolean }): HTMLElement {
-  const rows = data.results ?? [];
+    countUnread: boolean; acceptedUnread: boolean }, previousId?: string): HTMLElement {
+  const rows = Array.isArray(data.results) ? data.results : [];
   const offline = disconnectedNotice(data as unknown as Record<string, unknown>);
+  function verified(row: PromptResultRow | undefined): row is PromptResultRow & {
+    document: PromptCompositionDocument | PromptReversalDocument; content_sha256: string; result_id: string } {
+    const doc = row?.document;
+    return Boolean(row && !flags.resultsUnread && !offline && row.columns_match_document === true &&
+      row.executed === false && typeof row.result_id === 'string' &&
+      /^(?:prompt|reversal)-[0-9a-f]{32}$/.test(row.result_id) &&
+      typeof row.content_sha256 === 'string' && /^sha256:[0-9a-f]{64}$/.test(row.content_sha256) &&
+      Number.isSafeInteger(row.revision) && row.revision! >= 1 &&
+      rows.filter(other => other.result_id === row.result_id).length === 1 &&
+      doc && doc.project_id === projectId && doc.model?.executed === false &&
+      typeof doc.prompt_text === 'string' && Array.isArray(doc.unknown) && Array.isArray(doc.claims_not_made) &&
+      ((row.kind === 'COMPOSITION' && doc.schemaVersion === 'design-lab/prompt-composition/v1' &&
+        'composition_id' in doc && doc.composition_id === row.result_id && Array.isArray(doc.sections) &&
+        Array.isArray(doc.observed) && Array.isArray(doc.framing)) ||
+        (row.kind === 'REVERSAL' && doc.schemaVersion === 'design-lab/prompt-reversal/v1' &&
+        'reversal_id' in doc && doc.reversal_id === row.result_id && Array.isArray(doc.layers) &&
+        doc.asset && doc.observation)));
+  }
+  const verifiedRows = rows.filter(verified);
   const target = el('select', { class: 'input', id: 'prompt-review-result' },
-    el('option', { value: '' }, rows.length ? '选择一条已存结果'
-      : '没有可签署的结果：本项目还没有产过提示词'),
-    ...rows.map((row) => el('option', { value: row.result_id ?? '' },
+    el('option', { value: '' }, rows.some(verified) ? '选择一条已存结果'
+      : '没有可核验的固定正文'),
+    ...rows.map((row) => el('option', { value: row.result_id ?? '', disabled: verified(row) ? null : '' },
       `第 ${row.revision ?? '?'} 版 · ${row.kind ?? '类型未记录'} · `
       + `${(row.result_id ?? '身份未记录').slice(-8)} · ${promptReviewStateLabel(row)}`)));
   const decision = el('select', { class: 'input', id: 'prompt-review-decision' },
@@ -13460,14 +13871,63 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
   const status = el('p', { class: 'view-hint', role: 'status', 'aria-live': 'polite' }, '');
   const outcome = el('div', { class: 'spaced-top' });
   const submit = el('button', { type: 'button', class: 'primary-btn',
-    id: 'prompt-review-submit', disabled: rows.length ? null : '' }, '记录人工签署');
+    id: 'prompt-review-submit', disabled: '' }, '记录人工签署');
 
+  const preview = el('section', { class: 'panel', id: 'prompt-fixed-preview' },
+    el('p', { class: 'view-hint' }, '请先选择并审阅固定结果；不会使用其他版本代替。'));
+  function selected(): PromptResultRow | undefined {
+    const matches = rows.filter(row => row.result_id === target.value);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  let reviewing = false;
+  const updatePreview = () => {
+    const row = selected();
+    submit.disabled = reviewing || !verified(row);
+    if (!verified(row)) {
+      preview.replaceChildren(el('p', { class: 'view-hint' }, '未读回可核验固定正文，不可签署或复制。'));
+      return;
+    }
+    const doc = row.document;
+    const copyStatus = el('p', { role: 'status', class: 'view-hint' });
+    const copy = el('button', { class: 'ghost-btn', type: 'button', onclick: async () => {
+      if (selected() !== row || !verified(row)) return;
+      try {
+        await navigator.clipboard.writeText(doc.prompt_text);
+        copyStatus.textContent = '已复制所选固定版本正文，未发送至外部工具。';
+      } catch (error) {
+        copyStatus.textContent = '复制失败，可手动选择正文：' + errMsg(error);
+      }
+    } }, '复制固定正文');
+    const readback = { status: '已存文档读回', document_sha256: row.content_sha256 };
+    preview.replaceChildren(el('div', { class: 'section-head' }, el('h4', {}, `固定结果 · v${row.revision}`), copy),
+      el('pre', { class: 'mono plan-preview' }, doc.prompt_text), copyStatus,
+      el('details', { class: 'advanced', id: 'prompt-fixed-evidence' },
+        el('summary', {}, '完整摘要、来源与证据边界'),
+        'composition_id' in doc ? compositionReadbackPanel({ ...readback, document: doc }, false)
+          : reversalReadbackPanel({ ...readback, document: doc }, false)));
+  };
+  // Preview only; never sign or send automatically. Preserve exact selection on readback.
+  const initial = previousId === undefined ? (verifiedRows.length === 1 ? verifiedRows[0].result_id : '')
+    : verifiedRows.some(row => row.result_id === previousId) ? previousId : '';
+  target.onchange = updatePreview;
+  if (initial) { target.value = initial; updatePreview(); }
+  const reviewHistory = Array.isArray(data.reviews) ? data.reviews : null;
+  const history = el('details', { class: 'advanced', id: 'prompt-review-history' },
+    el('summary', {}, '历史签署记录（不等同当前正文）'),
+    ...(reviewHistory === null || offline ? [el('p', { class: 'view-hint' }, '历史签署未读回。')]
+      : reviewHistory.length ? [el('ul', { class: 'list' }, ...reviewHistory.map(row =>
+        el('li', { class: 'list-item' }, el('div', {},
+          el('strong', {}, `历史签署 #${row.review_revision ?? '?'} · ${row.decision ?? '状态未记录'}`),
+          el('p', {}, `${row.reviewer ?? '裁决人未记录'} · ${row.reviewed_at ?? '时间未记录'}`),
+          el('p', { class: 'value-mono' }, row.result_id ?? '身份未记录'),
+          el('p', { class: 'value-mono' }, row.content_sha256 ?? '摘要未记录')))))]
+        : [el('p', { class: 'view-hint' }, '未登记历史签署。')]));
   submit.onclick = (): void => {
     void (async (): Promise<void> => {
-      const id = target.value;
+      const fixed = selected();
       const who = reviewer.value.trim();
-      if (!id) {
-        status.textContent = '未提交：没有选中任何已存结果。';
+      if (reviewing || !verified(fixed)) {
+        status.textContent = '未提交：所选固定正文无法核对。';
         return;
       }
       if (!who) {
@@ -13476,12 +13936,12 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
       }
       const body = { decision: decision.value, reviewer: who, reviewer_kind: 'human',
         reviewed_at: new Date().toISOString(), note: note.value.trim() || null };
-      submit.disabled = true;
+      reviewing = true; submit.disabled = true; target.disabled = true;
       status.textContent = '提交中…';
       try {
-        await api(`/projects/${projectId}/prompt-results/${id}/review`, body);
+        await api(`/projects/${projectId}/prompt-results/${fixed.result_id}/review`, body);
         await reload();
-        status.textContent = decision.value === 'ACCEPTED'
+        status.textContent = body.decision === 'ACCEPTED'
           ? '已记录人工接受。接受只说明这个名字认领了这条摘要对应的字节：它没有导出、没有发送，'
             + '也没有运行任何模型。'
           : '已记录人工拒绝。这条结果仍在库里——被拒绝本身也是留痕。';
@@ -13495,13 +13955,13 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
           + (typeof envelope?.detail === 'string' && envelope.detail
             ? ` —— ${envelope.detail}` : '') + '。服务端未写入任何签署。';
       } finally {
-        submit.disabled = false;
+        reviewing = false; target.disabled = false; submit.disabled = !verified(selected());
       }
     })().catch((error) => setStatus(errMsg(error), true));
   };
 
   return el('div', { class: 'panel spaced-top', id: 'prompt-results-panel' },
-    el('h3', {}, '已存提示词结果与人工签署'),
+    el('h3', {}, '已存提示词结果'),
     ...(flags.notice ? [el('p', { class: 'view-hint' }, flags.notice)] : []),
     el('p', { class: 'view-hint' },
       `${flags.countUnread ? '结果数未读回' : `读回 ${data.result_count ?? 0} 条结果`}，`
@@ -13509,11 +13969,14 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
       + (data.unreadable_count ? `；另有 ${data.unreadable_count} 行的文档读不出来` : '')
       + '。每条结果的身份就是文档自带的 ID：同样的存过记录与同样的目标重新装配，得到的是同一条，'
         + '而不是第二份。'),
+    el('label', { class: 'prompt-version-select' }, '固定版本', target), preview, history,
     offline
       ? stateBlock({ kind: 'error', title: '没有读到服务端的结果清单', weight: 'bad',
         producer: 'GET /api/projects/{id}/prompt-results 没有返回可读回复。',
         next: '先确认本机设计服务仍在运行；这一面板不做本地清单，也不补一份内存里的假记录。' })
-      : el('table', { class: 'data' },
+      : el('details', { class: 'advanced', id: 'prompt-all-versions' },
+        el('summary', {}, '版本明细与签署状态'),
+        el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
         el('thead', {}, el('tr', {},
           el('th', {}, '修订'), el('th', {}, '类型'), el('th', {}, '身份尾号'),
           el('th', {}, '摘要尾号'), el('th', {}, '生成时间'), el('th', {}, '签署状态'))),
@@ -13529,24 +13992,26 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
             row.review?.reviewer
               ? `（${row.review.reviewer} @ ${row.review.reviewed_at ?? '时间未读回'}）` : '',
             row.executed === true
-              ? ' · 这一行声称执行过模型：服务端不该发出这样的文档' : ''))))),
+              ? ' · 这一行声称执行过模型：服务端不该发出这样的文档' : ''))))))),
     ...(rows.length || offline ? [] : [el('p', { class: 'view-hint' },
       flags.resultsUnread
         ? 'results 字段未读回：这一屏不知道库里有没有结果，界面不替服务端填一个空清单。'
-        : '表里没有行：不是"没有可签的"，而是这台服务还没为该项目产出过提示词。')]),
+        : data.unreadable_count ? '已存结果无法核验：旧签署保留，但不可用旧版正文代替。'
+          : '表里没有行：不是"没有可签的"，而是这台服务还没为该项目产出过提示词。')]),
     ...(data.does_not_say ?? []).map((line) => el('p', { class: 'uif-spec-note' }, line)),
-    el('div', { class: 'uif-spec-block' },
+    el('details', { class: 'advanced', id: 'prompt-human-signature' },
+      el('summary', {}, '记录人工签署'),
+      el('div', { class: 'uif-spec-block' },
       el('h3', {}, '人工签署（Human Gate 的桌面入口）'),
       el('p', { class: 'uif-spec-note' },
         '服务端只接受 reviewer_kind="human" 且具名的签署，页面因此不提供代理身份选项。'
           + '名字与时间是你声称的，服务端不验证这个人是否真的看过内容；签署引用的是这条结果的'
           + ' content_sha256，改了输入得到的是新文档与新摘要，旧签名不再描述现在这一份。'),
-      el('label', {}, '结果', target),
       el('label', {}, '裁决', decision),
       el('label', {}, '裁决人', reviewer),
       el('label', {}, '备注（可选）', note),
       el('div', { class: 'uif-row' }, submit),
-      status, outcome));
+      status, outcome)));
 }
 
 async function promptIntelligencePanel(projectId: string): Promise<HTMLElement> {
@@ -13567,12 +14032,13 @@ async function promptIntelligencePanel(projectId: string): Promise<HTMLElement> 
     const data = await apiOrEmpty<PromptResultsResponse>(
       `/projects/${projectId}/prompt-results`, {});
     const notice = shapeNotice(data);
+    const previousId = resultsHost.querySelector<HTMLSelectElement>('#prompt-review-result')?.value;
     resultsHost.replaceChildren(promptResultsBody(projectId, data, reloadResults, {
       notice,
       resultsUnread: shapeFieldMissing(data, 'results'),
       countUnread: shapeFieldMissing(data, 'result_count'),
       acceptedUnread: shapeFieldMissing(data, 'accepted_count'),
-    }));
+    }, previousId));
   };
   await reloadResults();
 
@@ -13704,9 +14170,11 @@ async function promptIntelligencePanel(projectId: string): Promise<HTMLElement> 
     })();
   };
 
-  return el('div', { class: 'grid-stack' },
-    el('div', { class: 'intake-grid' },
-      el('div', { class: 'uif-spec-block' },
+  return el('div', { class: 'grid-stack prompt-workspace' },
+    el('div', { class: 'prompt-actions intake-grid' },
+      el('details', { class: 'advanced', id: 'prompt-compose-action' },
+        el('summary', {}, '＋ 装配新提示词'),
+        el('div', { class: 'uif-spec-block' },
         el('h3', {}, '装配提示词（只读已存记录）'),
         el('p', { class: 'uif-spec-note' },
           '每一句要么是某条存过字段的原文（带它自己的 spec_sha256），要么是本页的框架句'
@@ -13716,8 +14184,10 @@ async function promptIntelligencePanel(projectId: string): Promise<HTMLElement> 
         el('label', {}, '方向（可留空）', directionSelect),
         el('label', {}, '目标', targetSelect),
         el('div', { class: 'uif-row' }, composeButton),
-        composeStatus, composeOutcome),
-      el('div', { class: 'uif-spec-block' },
+        composeStatus, composeOutcome)),
+      el('details', { class: 'advanced', id: 'prompt-reverse-action' },
+        el('summary', {}, '＋ 根据观测反推提示词'),
+        el('div', { class: 'uif-spec-block' },
         el('h3', {}, '反推提示词（观测由你提供）'),
         el('p', { class: 'uif-spec-note' },
           '本仓没有合格的本地视觉后端（readiness 雷达 QUALIFIED_LOCAL=0，每条目 '
@@ -13729,13 +14199,13 @@ async function promptIntelligencePanel(projectId: string): Promise<HTMLElement> 
         el('label', {}, 'detections（JSON 数组）', detectionsInput),
         el('label', {}, 'decomposition_id（可留空）', decompositionInput),
         el('div', { class: 'uif-row' }, reverseButton),
-        reverseStatus, reverseOutcome)),
+        reverseStatus, reverseOutcome))),
     resultsHost,
     el('p', { class: 'uif-spec-note' },
       '本页写两条生成路由，两条都会把产出的文档存成一条可寻址的结果：装配返回的文档由存过记录'
         + '推导，重发同一份请求得到同一个 ID，因此得到的是同一条结果而不是第二份；反推返回的文档'
         + '绑定该资产的 sha256 与本次观测的 RIR 摘要。两者都不含模型执行与宿主调用，'
-        + '人工验收是下面那个面板里另一次具名写入，不是生成这一步的副作用。'),
+        + '人工验收是已存结果区域内另一次具名写入，不是生成这一步的副作用。'),
     ...(assetsData.assets.length > reversalAssets.length
       ? [el('p', { class: 'view-hint' },
           `本项目读回 ${assetsData.assets.length} 项资产，其中 ${reversalAssets.length} 项是这条`
@@ -13750,8 +14220,8 @@ export async function renderPromptIntelligence(target: HTMLElement): Promise<voi
   await projectPickerPanel(target, viewLabel('prompt-intelligence'),
     async (projectId: string) => promptIntelligencePanel(projectId),
     el('div', {},
-      relatedViews('提示词工程相关入口', [['#/knowledge?scope=prompt', '浏览可复用提示词及修订'], ['#/brand-systems', '查看品牌登记版本']]),
-      el('p', { class: 'view-hint' }, '从项目简报与方向装配提示词，或根据项目资产记录整理描述。不运行模型。')),
+      relatedViews('提示词工程相关入口', [['#/knowledge?scope=prompt', '提示词库 · 可复用资产与修订'], ['#/brand-systems', '查看品牌登记版本']]),
+      el('p', { class: 'view-hint' }, '当前为项目提示词工程：装配、反推、固定版本与人工记录。不运行模型。')),
     '本页向本机服务提交生成请求并把产出存为一条结果（只写本机状态库，不外发）；'
       + '签署同样只写本机，不导出、不发送，也不修改任何已交付版本。');
 }

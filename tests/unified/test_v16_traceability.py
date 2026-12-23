@@ -43,7 +43,7 @@ import pytest
 TARGET_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TARGET_ROOT / "scripts"))
 #: venv 解释器的布局是平台的，不是机器的：Windows 是 Scripts/python.exe，POSIX 是 bin/python（审计 N05）。
-VENV_PYTHON = str(TARGET_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+VENV_PYTHON = sys.executable  # use the same qualified interpreter as this source test
 BUILDER = TARGET_ROOT / "scripts" / "build_requirement_traceability.py"
 HANDOFF = TARGET_ROOT / "docs/acceptance/20261029"
 MIGRATION = TARGET_ROOT / "migration"
@@ -243,7 +243,7 @@ def test_every_status_is_inside_the_closed_vocabulary():
             assert row["状态"] in STATUSES, (path.name, row["来源行标识"], row["状态"])
 
 
-def test_per_status_counts_sum_to_the_row_count():
+def test_per_status_counts_sum_to_the_row_count(live_routes):
     for path in list(REGISTERS.values()):
         rows = read_register(path)
         counts: dict[str, int] = {}
@@ -256,7 +256,13 @@ def test_per_status_counts_sum_to_the_row_count():
         recounted[row["状态"]] = recounted.get(row["状态"], 0) + 1
     assert document["status_counts"] == recounted
     assert sum(document["status_counts"].values()) == len(document["checks"])
-    assert document["live_route_counts"]["v1_routes"] == 77, "实测路由数变了，登记需重跑"
+    # This test's own independently imported route inventory is the reference,
+    # not the old cutoff count or the builder that produced the JSON.
+    measured = {
+        "v1_routes": sum(source == "backend.v1.V1_ROUTES" for source in live_routes.values()),
+        "compat_routes": sum(source == "design_lab.http_service.ROUTES" for source in live_routes.values()),
+    }
+    assert document["live_route_counts"] == measured, "实测路由数变了，登记需重跑"
 
 
 # ------------------------------------------------- IMPLEMENTED_VERIFIED is real

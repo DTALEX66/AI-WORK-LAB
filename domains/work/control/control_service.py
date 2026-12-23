@@ -53,6 +53,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 
 import jsonschema  # noqa: E402
 from ..workflow_core.canonical_store import CanonicalStore  # noqa: E402
+from ..workflow_core import trusted_grants  # noqa: E402
 from .evidence_range_reader import name_is_sensitive  # noqa: E402
 from .permission_gate import ActionKind, PermissionGate, Policy, RiskTier  # noqa: E402
 from .plan_candidate import (R_AUTHORIZED, SELF_CONFER_FIELDS, build_candidate,  # noqa: E402
@@ -96,8 +97,8 @@ TRUSTED_GRANTS_PATH = "control-trusted-grants.json"
 GRANT_RECORD_SCHEMA = "worklab/control-trusted-grants/v1"
 # Vocabulary the service understands in a grant scope. Anything else fails closed: an unrecognised scope
 # is not a licence, it is a record this code cannot interpret.
-GRANT_SCOPE_ANY = "*"
-GRANT_SCOPE_WORK_UNIT_PREFIX = "work-unit:"
+GRANT_SCOPE_ANY = trusted_grants.GRANT_SCOPE_ANY
+GRANT_SCOPE_WORK_UNIT_PREFIX = trusted_grants.GRANT_SCOPE_WORK_UNIT_PREFIX
 # What the gate is asked about. Passing the operation name meant the gate's own escalation -- a
 # filesystem target naming .env / credential / secret / auth is CRITICAL -- could never fire, because
 # "config.diff" contains none of those words. The subject is the thing acted on.
@@ -521,6 +522,14 @@ class ControlPlane:
             return self.result(spec, "REFUSED", code, reason, request=request,
                                next_action="把边界收窄到本仓库内的项目路径。")
 
+        # A config target outside this project is never eligible for human approval.
+        # Classify its lexical boundary before evaluating path-name risk: absolute
+        # deployment parent names must not turn a deterministic refusal into a prompt.
+        if request["operation"] == "config.diff":
+            target = str((request.get("payload") or {}).get("target_file") or "").strip()
+            if target and not _inside_project(self._anchored_config_target(target), self.project_root)[0]:
+                return self._refuse_project_config_target(request, spec)
+
         decision = self.gate.evaluate(spec.action, target=self._subject(request),
                                       scope=";".join(request["scope"]["boundaries"]),
                                       executor=request["actor"])
@@ -607,65 +616,12 @@ class ControlPlane:
         return requested if order.index(requested) <= order.index(self.evidence_ceiling) else self.evidence_ceiling
 
     def _trusted_grants(self) -> tuple[dict[str, str], dict[str, Any]]:
-        """Read the ONE local authorization record: grant id -> granted scope.
-
-        AG-16's rule is that a plan may only *reference* a grant that resolves in a trusted local record,
-        so this is the side that resolves it, on every call. Re-read each time (never cached): a grant
-        that was revoked or expired between two requests must not keep working. Every unparseable shape
-        yields an empty grant set plus a legible state — a record this code cannot read is not a grant,
-        and it is also not a silent pass.
-        """
-        state: dict[str, Any] = {"path": None, "readable": False, "grants": 0, "expired": 0,
-                                 "malformed": 0, "note": "没有配置授权记录路径，任何候选都不会通过核验。"}
-        if self.grants_path is None:
-            return {}, state
-        state["path"] = self.grants_path.name
-        if not self.grants_path.is_file():
-            state["note"] = f"授权记录不存在：{self.grants_path.name}（缺记录＝没有授权，不是放行）"
-            return {}, state
-        try:
-            document = json.loads(self.grants_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as error:
-            state["note"] = f"授权记录读不开：{type(error).__name__}，按没有授权处理。"
-            return {}, state
-        entries = document.get("grants") if isinstance(document, dict) else None
-        if not isinstance(entries, list):
-            state["note"] = "授权记录形状不对（grants 不是数组），按没有授权处理。"
-            return {}, state
-        now = _now()
-        grants: dict[str, str] = {}
-        for entry in entries:
-            if not isinstance(entry, dict):
-                state["malformed"] += 1
-                continue
-            grant_id = str(entry.get("grant_id") or "").strip()
-            scope = str(entry.get("scope") or "").strip()
-            if not grant_id or not scope:
-                state["malformed"] += 1
-                continue
-            expires_at = entry.get("expires_at")
-            if isinstance(expires_at, str) and expires_at.strip():
-                # ISO-8601 UTC strings sort as strings, which is exactly what the store's own lease
-                # expiry comparison relies on.
-                if expires_at.strip() <= now:
-                    state["expired"] += 1
-                    continue
-            grants[grant_id] = scope
-        state.update(readable=True, grants=len(grants),
-                     note=f"本地授权记录已读：{len(grants)} 条有效（内容不对外投影）。")
-        return grants, state
+        """Resolve the operator record again on every use, never from a cached decision."""
+        return trusted_grants.load_grants(self.grants_path, now=_now())
 
     @staticmethod
     def _grant_covers(scope: str, work_unit_id: str) -> bool:
-        """Does this grant authorise THIS work unit? Resolving a grant is not the same as scoping it.
-
-        ``check_candidate`` hands back the scope text the record carries; without this second check a
-        single grant id would authorise any candidate that names it.
-        """
-        text = str(scope or "").strip()
-        if text == GRANT_SCOPE_ANY:
-            return True
-        return text == f"{GRANT_SCOPE_WORK_UNIT_PREFIX}{str(work_unit_id).strip()}"
+        return trusted_grants.grant_covers(scope, work_unit_id)
 
     @staticmethod
     def _claims_in(payload: dict[str, Any]) -> list[str]:
@@ -867,6 +823,13 @@ class ControlPlane:
         return self._write_work_unit(request, spec, task_id=task_id, goal=goal, origin=origin,
                                      extra_readback=extra)
 
+    def _anchored_config_target(self, target: str) -> str:
+        return target if path_is_anchored(target) else f"{self.project_root.as_posix()}/{target}"
+
+    def _refuse_project_config_target(self, request: dict[str, Any], spec: OperationSpec) -> dict[str, Any]:
+        return self.result(spec, "REFUSED", "TARGET_OUT_OF_PROJECT",
+                           "目标不在本项目范围内，拒绝生成配置计划。", request=request)
+
     def _config_diff(self, request: dict[str, Any], spec: OperationSpec) -> dict[str, Any]:
         """Compute a plan through the existing config control plane. Plan is never reported as a write."""
         payload = request.get("payload") or {}
@@ -881,13 +844,9 @@ class ControlPlane:
         # the service from — a diff computed against the wrong file is a plan built on nothing.
         # The refusal is decided from the text (see `_inside_project`); only after that is a real path built,
         # so a Linux runner can never turn "outside this project" into "a file inside it".
-        root_text = self.project_root.as_posix()
-        anchored = target if path_is_anchored(target) else f"{root_text}/{target}"
-        inside, lexical_root, lexical = _inside_project(anchored, self.project_root)
-        if not inside:
-            return self.result(spec, "REFUSED", "TARGET_OUT_OF_PROJECT",
-                               f"配置目标 {target} 不在本仓库内（规范化后 {lexical} 不在 {lexical_root} 之内）；"
-                               "本轮没有对它之外的写权或读权。", request=request)
+        anchored = self._anchored_config_target(target)
+        if not _inside_project(anchored, self.project_root)[0]:
+            return self._refuse_project_config_target(request, spec)
         # `anchored` keeps the declared case; `lexical` is only ever used to decide containment.
         resolved = Path(anchored)
         relative_target = relative_inside(anchored, self.project_root)

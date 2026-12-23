@@ -5,6 +5,8 @@
 
 日常启动、构建和现行索引读回以本仓为边界。项目入口、能力、验收与阻断登记随本仓跟踪。旧仓和外部归档接入已停止，整仓镜像、旧交接基线和运行资源中的归档清单已清退。连接器读取本项目自身的精简证据，迁移历史见审计 §15.111–§15.114。
 
+**本轮云端融合候选（本地冻结、未推送、未发布）**：实际开发、验证、历史治理与剩余边界统一见[云端候选接续记录](docs/CODEX-AUDIT-ENTRY.md#dot-cloud-candidate-20261223)。旧绑定收据只代表旧候选。
+
 本文件是薄入口：只给结论、关键未完成项与可到达的链接。数字一律指向下方"唯一维护位置"里的
 登记表，不在这里复制维护；本文件的每个数字都由 `scripts/check_project_current.py` 与寄存器
 现值比对，对不上即为红。
@@ -42,7 +44,7 @@
   pre-push 守卫逐条核（blob 上限、危害扫描现跑），不用 `--no-verify`。合并前专门为"要被并入的那一格"
   跑了一次终端闭环审计（CLOSED 14/14 @ `f77ceac`），落地过程见 docs/CODEX-AUDIT-ENTRY.md §15.39。
   上一次"已推送到 origin 并被公开克隆独立复跑"的核验仍是 2026-11-02，见 §15.27——那条不描述本批。
-- 依托提交：全量收据所测的那棵树是 `b5e1bfcd7a8d`（旧完成数以其原始收据为准，不是下方现行台账的声明用例数；该收据自己的候选摘要 `521cc12bcb4ab0ad…`、912 个文件；来源仓状态按收据登记）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。
+- 依托提交：全量收据所测的那棵树是 `b5e1bfcd7a8d`（旧完成数以其原始收据为准，不是下方现行台账的声明用例数；该收据自己的候选摘要 `521cc12bcb4ab0ad…`、912 个文件；来源仓状态按收据登记）。注意 `docs/AUDIT-STATE.json` 的 `audited_candidate_files` 与 `audited_candidate_digest` 读的是**被审提交自己的 git 对象**，与收据的内容摘要不是同一口径；`working_tree_candidate_digest_observed` 才是同一口径、但读的是这次改绑之后的工作树——三个数各说各的，不可互换。当前云候选未取得所指旧收据原件；闭环登记的四个测量字段明确保留未在本机测量状态，历史锚不等同本候选验收。
   本分支与 `main` 的真实 SHA 一律用 `git rev-parse HEAD` / `git rev-parse main` 自读，不要抄本文件任何数字
 - 远程：`DTALEX66/AI-WORK-LAB`（公开），默认分支为 `main`。[云端仓库治理](docs/CLOUD-REPOSITORY.md)区分稳定基线、唯一集成线和历史归档；实际 SHA 用 `git ls-remote --heads origin` 读回，不把旧审计分支当现行入口。
 - 入口三件套：本文件 + `README.md` + `AGENTS.md`（同在本仓根目录，读序见 `AGENTS.md` §1）
@@ -56,13 +58,13 @@ blocker_items = 6
 capability_families = 30
 capability_implemented_verified = 18
 capability_partial = 12
-crlf_tracked_files = 101
-lf_tracked_files = 649
-route_endpoints = 168
-spdx_claimed_files = 248
+crlf_tracked_files = 94
+lf_tracked_files = 698
+route_endpoints = 189
+spdx_claimed_files = 268
 spdx_malformed_lines = 0
-suite_test_files = 49
-suite_test_nodes = 724
+suite_test_files = 73
+suite_test_nodes = 798
 task_acceptance_clauses = 48
 workbench_verdict_cases = 11
 workbench_verdict_count = 11
@@ -117,7 +119,7 @@ AIWORKLAB 已在两个来源仓移走后通过启动探针。应用、工作台�
 | 文档 / 登记 | 已核：登记互相勾稽，7 台生成器 `--check` 全 rc=0 |
 | 代码 | 已核：静态与反例断言在套件内 |
 | 构建 | 已核：Python 侧可导入安装（离线隔离安装 PASS，见 `config/isolated-install-verdict.json`）；`apps/workbench` bundle 离线可重建，且"committed 字节 == 现构建字节"由 `scripts/check_workbench_bundle_drift.py` 现算、`tests/unified/test_v36_workbench_bundle_rebuild.py` 断言（该行曾写"不可重建"，是 §15.50 之后没跟着改的旧状态，见 §五 1 ②） |
-| 运行 | 历史全扫按原绑定收据读取。当前 [路由登记](migration/route-surface.csv)有 168 条端点登记，只表示登记范围；新 XCF 的可达与输入拒绝探针不等于正向业务验收。后者按[集成候选](docs/aiwork-v2/INTEGRATION-CANDIDATE.md)区分同版本证据。 |
+| 运行 | 历史全扫按原绑定收据读取。当前 [路由登记](migration/route-surface.csv)有 189 条端点登记，表示云端融合候选实际隔离 HTTP 范围（102成功、87领域拒绝、0缺陷、0未构造，18变体），不代替外部专业宿主、Windows或真人验收。后者按[集成候选](docs/aiwork-v2/INTEGRATION-CANDIDATE.md)区分同版本证据。 |
 | 外部 Agent / 宿主真实往返 | 未做：`NOT_RUN`，不拿合成回执冒充 |
 | 迁移恢复 | 已核（合成夹具与副本）：崩溃注入下旧字节不被半写；真实私有数据迁移仍 `NOT_RUN` |
 | 安装态 | 历史 wheel 已安装并读回；[原隔离安装裁决](config/isolated-install-verdict.json)不授予当前候选安装资格。当前候选须另核 wheel 和安装产物。 |

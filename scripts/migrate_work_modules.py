@@ -100,6 +100,7 @@ MIGRATED = [
             "durable_worker.py:25-31 WORK-LAB `sys.path` injection of packages/client-neutral-core/scripts removed (that directory does not exist here); `import sys` dropped with it",
             "durable_worker.py:32-34 `canonical_store`/`project_temp`/`sidecar_lock` -> `..workflow_core`/`..control`",
             "durable_worker.py:386 (__main__) `collectors` -> `.collectors`; the CLI is run with `python -m`",
+            "2026-12-23 collector readback: unknown kind refuses; platform counts only committed matching readback; previous pinned SHA-256 4ac42e8003e15031a3fe6447a454ad59c11ddb0e9fd38cf80b7152b5be6f93bc",
         ],
         "consumers": ["domains/work/control/sidecar.py start_worker"],
     },
@@ -664,8 +665,8 @@ def main() -> int:
 # CONFLICT: reported, never overwritten. This exacting matters -- a parallel re-copy of the
 # target tree reverted the consumer files twice while this migration was being built.
 EXPECTED_TARGET_SHA256: dict[str, str] = {
-    "domains/work/orchestration/collectors.py": "44e4384eae77e7ac255dfe2327f449c4a6f4e17d08b8dbe62b87e90cc57a4dec",
-    "domains/work/orchestration/durable_worker.py": "4ac42e8003e15031a3fe6447a454ad59c11ddb0e9fd38cf80b7152b5be6f93bc",
+    "domains/work/orchestration/collectors.py": "847382f9c244da5f10a2240d22b55cac9f59e7683cddaac09d841a38efbffc9b",
+    "domains/work/orchestration/durable_worker.py": "b19266b75f880e9ed51d4a29901282f87f5c0eaa264f4a137ca3fe3ab4bce1ed",
     "domains/work/orchestration/platform_collector.py": "9f06fd4cb99224d0beed5ea8ed421a264085a9f70e4158deaf223ddde4f414fa",
     "domains/work/orchestration/git_collector.py": "daba495ca5ff6b218d7d96d2193fee0f3362323b89cdc5fbce8ec1d04af1748c",
     "domains/work/orchestration/growth_candidates.py": "c7743860b7041a6b4f699dd690588f21b07173d66cc1826fb4a28cf588aa01a7",

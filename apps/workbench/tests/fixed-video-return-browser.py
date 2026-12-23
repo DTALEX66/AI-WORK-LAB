@@ -53,9 +53,11 @@ def ui(base, project, task, ids, hashes, upload, output, chrome):
             video.evaluate("(v)=>{v.currentTime=13.375}")
             page.wait_for_function("(id)=>{const v=document.querySelectorAll('video')[id];return !v.seeking && Math.abs(v.currentTime-13.375)<.01}", arg=i)
             if i == 0:
-                expect(card.get_by_text("00:02.250 – 00:05.750", exact=False)).to_be_visible()
+                expect(card.locator(".handoff-review small").filter(has_text="00:02.250 – 00:05.750")).to_have_count(1)
+                expect(card.locator(".review-marker-time").filter(has_text="00:02.250 – 00:05.750")).to_have_count(1)
             else:
-                expect(card.get_by_text("00:02.250 – 00:05.750", exact=False)).to_have_count(0)
+                expect(card.locator(".handoff-review small").filter(has_text="00:02.250 – 00:05.750")).to_have_count(0)
+                expect(card.locator(".review-marker-time").filter(has_text="00:02.250 – 00:05.750")).to_have_count(0)
                 focus = card.get_by_role("button", name="进入专注审片")
                 focus.scroll_into_view_if_needed()
                 before_scroll = page.evaluate("window.scrollY")
@@ -94,9 +96,12 @@ def ui(base, project, task, ids, hashes, upload, output, chrome):
                 expect(page.get_by_role("heading", name="专注评审", exact=True)).to_be_visible()
                 expect(page.locator("[data-review-result]")).to_have_count(1)
                 expect(page.locator("[data-review-result]")).to_have_attribute("data-review-result", result_id)
-                expect(page.get_by_text("00:13.375 – 00:14.125", exact=False)).to_be_visible()
+                review_panel = page.locator("[data-review-result]")
+                expect(review_panel.locator(".handoff-review small").filter(has_text="00:13.375 – 00:14.125")).to_have_count(1)
+                expect(review_panel.locator(".review-marker-time").filter(has_text="00:13.375 – 00:14.125")).to_have_count(1)
                 page.get_by_role("link", name="返回任务交接").click()
-                expect(card.get_by_text("00:13.375 – 00:14.125", exact=False)).to_be_visible()
+                expect(card.locator(".handoff-review small").filter(has_text="00:13.375 – 00:14.125")).to_have_count(1)
+                expect(card.locator(".review-marker-time").filter(has_text="00:13.375 – 00:14.125")).to_have_count(1)
                 expect(focus).to_be_focused()
         page.goto(base + "/workbench#/handoffs?" + urlencode({"project":project,"task":upload["task"]}))
         page.get_by_label("返回原件（PNG / JPEG，或不超过 8 MiB 的 MP4）").set_input_files(
@@ -195,6 +200,19 @@ def run(output, chrome, browser_python):
             assert verdict["checks"]["returned_video_bytes_verified"] is True
             verdicts.append(verdict["outcome"])
             if i == 1:
+                # A raster/XCF supplement would clone VIDEO metadata into a
+                # new result row without its BLOB. Both staging and linking
+                # must refuse that combination without shadowing the actual V1.
+                attachment = {"confirmed": True, "file_format": "xcf", "amend_result_id": rid,
+                              "binding_sha256": pack["binding_sha256"],
+                              "content_base64": base64.b64encode(b"gimp xcf v022\0opaque test fixture").decode()}
+                exception = "VIDEO_RESULT_NATIVE_AMENDMENT_UNSUPPORTED"
+                assert post(c, prefix+"/attachments/editable-original", attachment, 409)["error"]==exception
+                assert post(c, prefix+"/results", {"amend_result_id": rid,
+                    "editable_original_ref":{"id":"native-return-"+"a"*32,"sha256":"sha256:"+"b"*64}}, 409)["error"]==exception
+                assert c.get(result_url+"?view=returned-video")== (200, read)
+                shape = c.get(prefix)[1]["results"]
+                assert len(shape)==1 and shape[0]["result_id"]==rid
                 approve = _fixture_approval(SimpleNamespace(local_root=workspace/".project-local/ai-work-lab"),
                     rid,result["content_sha256"])
                 payload = {"axis":"professional","professional_verdict":"REQUEST_CHANGES","statement":"合成旧版时码反馈",
