@@ -83,6 +83,8 @@ export interface MotionWiring {
  */
 const PARTICLE_COUNT = 24;
 const PARTICLE_INKS = ['#EEF2F5', '#17212B'];
+// A real canvas owns at most one live loop, including remounts of the desktop shell.
+const particleSessions = new WeakMap<HTMLCanvasElement, () => void>();
 
 function seeded(i: number): number {
   // A cheap deterministic scatter: same field on every machine, so the static pose the gate
@@ -101,6 +103,7 @@ export function mountAmbientParticles(doc: Document, live: boolean): string {
     canvas.setAttribute('aria-hidden', 'true');
     app.insertBefore(canvas, app.firstChild);
   }
+  particleSessions.get(canvas)?.();
   const box = (canvas.parentElement as HTMLElement).getBoundingClientRect();
   const dpr = Math.min(2, (window.devicePixelRatio || 1));
   canvas.width = Math.max(1, Math.round(box.width * dpr));
@@ -121,12 +124,41 @@ export function mountAmbientParticles(doc: Document, live: boolean): string {
     }
   };
   draw(0);
-  if (!live) return 'static';
-  const step = (now: number): void => {
-    draw(now / 12000);
-    requestAnimationFrame(step);
+  if (!live || reducedMotion()) return 'static';
+  const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let frame: number | null = null;
+  let disposed = false;
+  const canAnimate = () => !disposed && canvas.isConnected && doc.visibilityState !== 'hidden' && !preference.matches;
+  const stop = () => {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
   };
-  requestAnimationFrame(step);
+  const dispose = () => {
+    disposed = true;
+    stop();
+    doc.removeEventListener('visibilitychange', onState);
+    preference.removeEventListener('change', onState);
+    if (particleSessions.get(canvas) === dispose) particleSessions.delete(canvas);
+  };
+  const schedule = () => {
+    if (frame === null && canAnimate()) frame = requestAnimationFrame(step);
+  };
+  const onState = () => {
+    if (!canvas.isConnected) { dispose(); return; }
+    if (canAnimate()) schedule();
+    else { stop(); if (preference.matches && doc.visibilityState !== 'hidden') draw(0); }
+  };
+  const step = (now: number): void => {
+    frame = null;
+    if (!canvas.isConnected) { dispose(); return; }
+    if (!canAnimate()) return;
+    draw(now / 12000);
+    schedule();
+  };
+  particleSessions.set(canvas, dispose);
+  doc.addEventListener('visibilitychange', onState);
+  preference.addEventListener('change', onState);
+  schedule();
   return 'live';
 }
 

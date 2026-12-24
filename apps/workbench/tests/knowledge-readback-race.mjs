@@ -13,10 +13,22 @@ function extract(source) {
   return source.slice(start,end).trimEnd().replace(/^export /,'');
 }
 function node(tag, attrs={}, ...children) {
-  const n={tag,attrs,children:[],value:typeof attrs.value==='string'?attrs.value:'',hidden:false,disabled:false};
+  const n={tag,attrs,children:[],value:typeof attrs.value==='string'?attrs.value:'',hidden:Boolean(attrs.hidden),disabled:Boolean(attrs.disabled),dataset:attrs.dataset??{}};
   n.append=(...xs)=>{n.children.push(...xs);if(tag==='select' && !n.value && n.children[0]?.tag==='option')n.value=n.children[0].value};
   n.replaceChildren=(...xs)=>{n.children=[];n.append(...xs)};
   n.scrollIntoView=()=>{};
+  n.setAttribute=(key,value)=>{n.attrs[key]=String(value)};
+  n.removeAttribute=key=>{delete n.attrs[key]};
+  n.focus=()=>{n.focused=true};
+  n.querySelectorAll=selector=>{
+    if(selector!=='.kb-open') throw Error('fixture selector unsupported '+selector);
+    const selected=[];
+    function visit(x){if(!x||typeof x==='string')return;
+      if((x.attrs.class??'').split(' ').includes('kb-open'))selected.push(x);
+      for(const c of x.children)visit(c)}
+    visit(n);return selected;
+  };
+
   Object.defineProperty(n,'options',{get:()=>n.children.filter(x=>x?.tag==='option')});
   for (const [key,val] of Object.entries(attrs)) if(key.startsWith('on'))n[key]=val;
   n.append(...children);
@@ -35,7 +47,7 @@ async function setup(source) {
     URLSearchParams, window:{location:{hash:'#/knowledge?scope=prompt'}}, hashCondition:()=> 'prompt',
     el:node,en:(x)=>x,
     apiOrEmpty:(path)=>defer('list',path), api:(path,body)=>defer(body?'write':'detail',path,body),
-    OFFLINE:{knowledgeLibrary:{}},shapeNotice:()=>'',disconnectedNotice:()=>'',errMsg:(e)=>String(e.message??e),
+    OFFLINE:{knowledgeLibrary:{}},shapeNotice:(x)=>x.testMissing?'shape missing':'',disconnectedNotice:(x)=>x.testOffline?'offline':'',errMsg:(e)=>String(e.message??e),
     KB_FIELD_LABELS:{},KB_STRATEGY_MEANING:{},
     relatedViews:()=>node('div'),
     kbDetailPanel:(d,v,actions)=>{const n=node('section',{},'DETAIL:'+d.knowledge_entry_id);n.actions=actions;return n},
@@ -54,11 +66,23 @@ async function setup(source) {
   const more=()=>{const b=descend(byId('kb-more'),n=>n.tag==='button');assert.ok(b);b.onclick()};
   const last=()=>reqs.at(-1);
   const respond=(r,answer)=>r.resolve({...answer,filters:{type:'PROMPT'}});
-  return {target,reqs,byId,list,current,detailNode,clickRow,search,more,last,respond};
+  return {target,reqs,byId,list,current,detailNode,clickRow,search,more,last,respond,close:()=>descend(target,n=>n.attrs['aria-label']==='关闭条目详情').onclick()};
 }
 async function run(source) {
  const out=[];
  const cases=[
+  ['closed inspector rejects an outstanding detail read and returns list focus',async t=>{
+   assert.equal(t.byId('kb-detail').hidden,true);
+   t.clickRow('A');const pending=t.last();assert.equal(t.byId('kb-detail').hidden,false);
+   t.close();assert.equal(t.byId('kb-detail').hidden,true);
+   pending.resolve(detail('A'));await tick();assert.equal(t.current(),'');
+   assert.equal(t.byId('kb-detail').hidden,true);
+   const focused=descend(t.byId('kb-results'),n=>n.dataset?.knowledgeEntry==='A');
+   assert.equal(focused.focused,true);
+   t.clickRow('B');t.last().resolve(detail('B'));await tick();assert.equal(t.current(),'DETAIL:B');
+   t.close();assert.equal(t.byId('kb-detail').hidden,true);assert.equal(t.current(),'');
+  }],
+  ['switching knowledge entry resets only its inspector scroll',async t=>{t.clickRow('A');t.last().resolve(detail('A'));await tick();t.byId('kb-detail').scrollTop=650;t.clickRow('B');assert.equal(t.byId('kb-detail').scrollTop,0);t.last().resolve(detail('B'));await tick();assert.equal(t.current(),'DETAIL:B');t.byId('kb-detail').scrollTop=250;t.clickRow('B');t.last().resolve(detail('B'));await tick();assert.equal(t.byId('kb-detail').scrollTop,250);assert.equal(t.reqs.filter(r=>r.kind==='write').length,0)}],
   ['detail: A late success cannot overwrite B',async t=>{
    t.clickRow('A');const a=t.last();t.clickRow('B');const b=t.last();b.resolve(detail('B'));await tick();a.resolve(detail('A'));await tick();assert.equal(t.current(),'DETAIL:B');
   }],
@@ -95,6 +119,17 @@ async function run(source) {
   }],
   ['negative control: ordinary current search/detail/pagination works',async t=>{
    t.search('normal');t.respond(t.last(),ans(['A'],{q:'normal',next:50,total:2}));await tick();t.more();assert.match(t.last().path,/offset=50/);t.respond(t.last(),ans(['B'],{q:'normal',offset:50,total:2}));await tick();assert.match(t.list(),/A/);assert.match(t.list(),/B/);t.clickRow('B');t.last().resolve(detail('B'));await tick();assert.equal(t.current(),'DETAIL:B');
+  }],
+  ['known empty intrinsic prompt scope offers explicit create/import and does not write',async t=>{
+   t.search('');t.respond(t.last(),ans([]));await tick();const area=descend(t.target,n=>(n.attrs.class??'').includes('studio-empty-actions'));assert.match(txt(area),/当前没有已存提示词/);assert.match(txt(area),/新增提示词/);assert.match(txt(area),/导入条目/);assert.equal(t.reqs.filter(r=>r.kind==='write').length,0);assert.match(t.list(),/当前没有条目/);
+  }],
+  ['empty user query offers clear only; missing shape offers reread only',async t=>{
+   t.search('miss');t.respond(t.last(),ans([],{q:'miss'}));await tick();let area=descend(t.target,n=>(n.attrs.class??'').includes('studio-empty-actions'));assert.match(txt(area),/清除筛选/);assert.doesNotMatch(txt(area),/新增提示词/);
+   t.search('');t.respond(t.last(),{...ans([]),testMissing:true});await tick();assert.match(txt(area),/清单未完整核对/);assert.match(txt(area),/重新读取/);assert.doesNotMatch(txt(area),/新增提示词/);assert.match(t.list(),/未核对完整清单/);assert.equal(t.reqs.filter(r=>r.kind==='write').length,0);
+  }],
+  ['offline or failed reply does not promote to an empty library',async t=>{
+   t.search('');t.respond(t.last(),{...ans([]),testOffline:true});await tick();let area=descend(t.target,n=>(n.attrs.class??'').includes('studio-empty-actions'));assert.match(txt(area),/重新读取/);assert.doesNotMatch(txt(area),/新增提示词/);
+   t.search('');t.last().reject(Error('network unavailable'));await tick();assert.match(txt(area),/检索未完成/);assert.match(txt(area),/重新读取/);assert.doesNotMatch(txt(area),/新增提示词/);assert.equal(t.reqs.filter(r=>r.kind==='write').length,0);
   }],
   ['negative control: latest explicit failure remains visible',async t=>{
    t.clickRow('A');t.last().reject(Error('current fail'));await tick();assert.match(t.current(),/current fail/);

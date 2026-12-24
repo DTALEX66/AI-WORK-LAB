@@ -47,6 +47,9 @@ export function resultCanvasHash(project: string): string {
 const handoffHash = (project: string, result?: Result) => '#/handoffs?' + new URLSearchParams({
   project, ...(result ? { task: result.task, result: result.id } : {}),
 });
+const reviewHash = (project: string, result: Result) => '#/handoffs?' + new URLSearchParams({
+  project, task: result.task, review: '1', focus: result.id,
+});
 const button = (label: string, run: () => void, attrs: Record<string, unknown> = {}) =>
   el('button', { type: 'button', class: 'ghost-btn', onclick: run, ...attrs }, label);
 
@@ -225,7 +228,7 @@ function resultCard(project: string, result: Result, select: () => void,
   const link = el('a', { href: handoffHash(project, result), 'aria-label': `${result.video ? '审片' : '固定成果记录'} · ${name}` },
     result.video ? '进入固定版本审片' : '查看固定成果记录');
   const card = el('article', { class: 'result-canvas-card', 'aria-label': name, dataset: { resultId: result.id } },
-    toggle, media, el('small', {}, `${result.title} · ${kind}`), link,
+    toggle, media, el('small', {class:'result-canvas-caption'}, el('span',{class:'result-canvas-task-name'}, result.title + ' · '), el('span',{class:'result-canvas-kind'},kind)), link,
     ...(result.summary ? [el('details', {class:'result-canvas-summary'}, el('summary', {}, '交付说明'), el('p', {}, result.summary))] : []));
   media.append(status);
   let visible = true;
@@ -281,6 +284,40 @@ function resultCard(project: string, result: Result, select: () => void,
   return { card, toggle, setVisible: (value: boolean) => { visible = value; release(); } };
 }
 
+/** Fixed result metadata only; byte-read and review still use their established actions. */
+function resultSelectionFacts(project: string, rows: Result[], selected: ReadonlySet<string>): HTMLElement {
+  const chosen = rows.filter(row => selected.has(row.id));
+  if (!chosen.length) return el('div', { class: 'rc-inspector-empty' },
+    el('strong', {}, '选择固定成果'),
+    el('p', {}, '在画布选择一个版本，可核对它的所属任务、登记媒体与固定身份。不改变审批状态。'));
+  const fact = (label: string, content: string) => el('div', {}, el('dt', {}, label), el('dd', {}, content));
+  return el('div', { class: 'rc-inspector-list' }, ...chosen.map(row => {
+    const media = row.image ? '已登记图片'
+      : row.videoRef ? '已登记 MP4 · ' + row.videoRef.width + ' × ' + row.videoRef.height
+        + ' · ' + (row.videoRef.duration_ms/1000).toFixed(3) + ' 秒' : row.missing;
+    // Keep the compact review panel useful without opening the complete identity ledger.
+    // A prefix is only a visual hint; the exact IDs and hashes remain in the disclosure.
+    const mediaHash = row.image?.sha256 ?? row.videoRef?.sha256;
+    const mediaFixed = digest(mediaHash);
+    const compactDigest = mediaFixed ? mediaHash.slice(7) : canvasDigest(row.contentHash) ? row.contentHash.replace(/^sha256:/,'') : undefined;
+    return el('section', { class: 'rc-inspector-result', dataset: { fixedResult: row.id } },
+      el('header', {}, el('span', { class: 'rc-version-badge' }, 'v' + row.version),
+        el('strong', {}, row.label)),
+      el('dl', {}, fact('所属任务', row.title), fact('登记媒介', media),
+        ...(compactDigest ? [el('div', { class: 'rc-compact-digest' },
+          el('dt', {}, mediaFixed ? '媒体摘要' : '成果摘要'),
+          el('dd', {}, compactDigest.slice(0,12) + '…'))] : [])),
+      el('details', { class: 'rc-fixed-identity' }, el('summary', {}, '固定编号与摘要'),
+        el('dl', {}, fact('成果 ID',row.id), fact('成果内容摘要',row.contentHash || '未读回'),
+          ...(row.image ? [fact('媒体版本',row.image.version_id),fact('媒体摘要',row.image.sha256)]
+            : row.videoRef ? [fact('媒体摘要',row.videoRef.sha256)] : []))),
+      ...(row.summary ? [el('details', { class: 'rc-fixed-summary' }, el('summary', {}, '交付说明'), el('p', {}, row.summary))] : []),
+      el('div', { class: 'actions' },
+        el('a', { class: 'primary-btn', href: reviewHash(project,row) }, row.video ? '进入专注审片' : '进入固定版本评审'),
+        el('a', { class: 'ghost-btn', href: handoffHash(project,row) }, row.video ? '进入固定版本审片' : '打开固定成果记录')));
+  }));
+}
+
 function createResultGroups(rows: Result[]) {
   const root=el('div',{class:'result-canvas-groups','aria-label':'按所属任务查看固定成果'});
   const groups=new Map<string,{section:HTMLElement;grid:HTMLElement;count:HTMLElement;total:number}>();
@@ -313,6 +350,17 @@ function createResultGroups(rows: Result[]) {
 }
 const localCanvasDrafts = new Map<string, { base: number; layout: CanvasPresentation }>();
 
+const imageBatchLimit = 8;
+type BatchImageCandidate = { id: string; selected: boolean; image: boolean; visible: boolean; state: string; blocked: boolean };
+function chooseCanvasImageBatch(rows: readonly BatchImageCandidate[]) {
+  const chosen = rows.filter(row => row.selected);
+  const eligible = chosen.filter(row => row.image && row.visible);
+  const pending = eligible.filter(row => !row.blocked && row.state !== 'ready' && row.state !== 'loading');
+  return {
+    pending: pending.length <= imageBatchLimit ? pending.map(row => row.id) : [],
+    overLimit: pending.length > imageBatchLimit, available: pending.length, skipped: chosen.length - pending.length,
+  };
+}
 function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | string): HTMLElement {
   const selected = new Set<string>();
   const lifecycle = new AbortController();
@@ -329,6 +377,8 @@ function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | s
   const selection = el('span', { role: 'status' }, '未选择成果');
   const scale = el('output', { 'aria-label': '画布缩放比例', 'aria-live': 'off' }, '100%');
   const actionState = el('p', { class: 'result-canvas-action-state', role: 'status' });
+  const batchStatus = el('p', { class: 'result-canvas-batch-status', role: 'status', 'aria-live': 'polite' });
+  let batchActive = false;
   const aligned = el('div', { class: 'result-canvas-grid' });
   const alignment = el('section', { class: 'result-canvas-alignment', hidden: '', 'aria-label': '本次临时对齐区' },
     el('h3', {}, '本次临时对齐'), aligned);
@@ -338,9 +388,40 @@ function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | s
   const box = el('div', { class: 'result-canvas-box', hidden: '', 'aria-hidden': 'true' });
   const viewport = el('div', { class: 'result-canvas-view', tabindex: 0, role: 'region',
     'aria-label': '项目成果画布视口', 'aria-describedby': 'result-canvas-help', dataset: { mode: 'pan' } }, scene, box);
+  const inspectorContent = el('div', { class: 'rc-inspector-content' });
+  const inspectorCount = el('small', { 'aria-live': 'polite' }, '未选择');
+  const clearInspectorSelection = button('清除选择', () => {
+    selected.clear();
+    for (const tile of tiles) tile.toggle.setAttribute('aria-pressed', 'false');
+    refreshTools();
+    viewport.focus({ preventScroll: true });
+  }, { hidden: '' });
+  const inspector = el('aside', { class: 'result-canvas-inspector', 'aria-label': '固定成果检视器', hidden: '' },
+    el('header', { class: 'rc-inspector-heading' }, el('div', {}, el('h3', {}, '成果检视'), inspectorCount), clearInspectorSelection),
+    inspectorContent);
+  const inspectToggle = button('成果检视', () => setInspectorOpen(inspector.hidden), {
+    'data-canvas-action': 'inspector', 'aria-expanded': 'false' });
+  function setInspectorOpen(open: boolean): void {
+    const hadFocus = inspector.contains(document.activeElement);
+    inspector.hidden = !open;
+    inspectToggle.setAttribute('aria-expanded', String(open));
+    inspectToggle.textContent = open ? '隐藏检视器' : '成果检视';
+    if (!open && hadFocus) inspectToggle.focus({ preventScroll: true });
+  }
+  let inspectorKey: string | null = null;
   const refreshTools = () => {
     selection.textContent = selected.size ? `已选择 ${selected.size} 件` : '未选择成果';
     align.disabled = selected.size < 2;
+    readSelectedImages.disabled = batchActive || !rows.some(row => selected.has(row.id) && Boolean(row.image));
+    const key = [...selected].sort().join(',');
+    if (key !== inspectorKey) {
+      if (selected.size && !inspectorKey) setInspectorOpen(true);
+      else if (!selected.size && inspectorKey) setInspectorOpen(false);
+      inspectorKey = key;
+      inspectorCount.textContent = selected.size ? '已选择 ' + selected.size + ' 件' : '未选择';
+      clearInspectorSelection.hidden = selected.size === 0;
+      inspectorContent.replaceChildren(resultSelectionFacts(project,rows,selected));
+    }
     refreshPresentationTools();
   };
   const tiles = rows.map(row => resultCard(project, row, () => {
@@ -351,6 +432,56 @@ function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | s
   const cards=new Map(rows.map((r,i)=>[r.id,tiles[i]!.card]));
   const byId = new Map(rows.map((row, i) => [row.id, tiles[i]!]));
   const byCard = new Map(tiles.map(tile => [tile.card, tile]));
+  // User-triggered batch of existing fixed-image reads. No new endpoint, no implicit selection, no video reads.
+  const readSelectedImages = button('读取所选图片', () => {
+    if (signal.aborted || batchActive) return;
+    const view = viewport.getBoundingClientRect();
+    const picks = rows.map(row => {
+      const card = byId.get(row.id)!.card, rect = card.getBoundingClientRect();
+      const media = card.querySelector<HTMLElement>('.result-canvas-media');
+      const read = card.querySelector<HTMLButtonElement>('[data-canvas-action="read-image"]');
+      return {id: row.id, selected: selected.has(row.id), image: Boolean(row.image),
+        visible: !card.closest('[hidden]') && rect.width > 0 && rect.height > 0 &&
+          rect.right > view.left && rect.left < view.right && rect.bottom > view.top && rect.top < view.bottom,
+        state: media?.dataset.state ?? 'missing', blocked: !read || read.getAttribute('aria-disabled') === 'true'};
+    });
+    const pick = chooseCanvasImageBatch(picks);
+    if (pick.overLimit) {
+      batchStatus.textContent = '可读的所选可见图片有 ' + pick.available + ' 张；一次最多 ' + imageBatchLimit + ' 张，请缩小选择。';
+      return;
+    }
+    if (!pick.pending.length) {
+      batchStatus.textContent = '所选可见图片无需读取，或尚未选择可读图片。未读取视野外图片和视频。';
+      return;
+    }
+    const entries = pick.pending.map(id => {
+      const card = byId.get(id)!.card;
+      return { media: card.querySelector<HTMLElement>('.result-canvas-media')!,
+        read: card.querySelector<HTMLButtonElement>('[data-canvas-action="read-image"]')! };
+    });
+    batchActive = true; refreshTools();
+    const skipped = pick.skipped ? '；另有 ' + pick.skipped + ' 项不需或不适合本次读取' : '';
+    const observer = new MutationObserver(update);
+    const abort = () => observer.disconnect();
+    signal.addEventListener('abort', abort, { once: true });
+    function update(): void {
+      if (signal.aborted) return;
+      const states = entries.map(entry => entry.media.dataset.state);
+      if (states.some(value => value === 'loading')) {
+        batchStatus.textContent = '正在核对 ' + entries.length + ' 张固定图片' + skipped + '。';
+        return;
+      }
+      observer.disconnect(); signal.removeEventListener('abort', abort);
+      batchActive = false;
+      const count = (value: string) => states.filter(state => state === value).length;
+      batchStatus.textContent = '本次读取：已核对 ' + count('ready') + ' 张，失败或缺失 ' +
+        (count('failed') + count('missing')) + ' 张，已释放 ' + count('released') + ' 张' + skipped + '。';
+      refreshTools();
+    }
+    for (const entry of entries) observer.observe(entry.media, {attributes:true,attributeFilter:['data-state']});
+    for (const entry of entries) entry.read.click();
+    update();
+  }, { 'data-canvas-action': 'read-selected-images', title: '仅读取所选、当前可见、尚未读取的固定图片，一次最多8张；不读取视频' });
   const arrange = (alignSelection: boolean) => {
     const active = document.activeElement;
     groups.place(cards,selected,aligned,alignSelection,(row,card)=>{
@@ -442,10 +573,15 @@ function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | s
     if (!camera || !viewport.clientWidth || !viewport.clientHeight) return;
     const s = surfaceBounds();
     const w = s.right - s.left, h = s.bottom - s.top;
-    const best = Math.min(1, (viewport.clientWidth - 16) / w, (viewport.clientHeight - 16) / h);
+    // Floating view controls are presentation chrome, not stored artwork positions.
+    // Fit below the control so a readable top-right asset never sits under it.
+    const topInset = floatingViewTools.getBoundingClientRect().height > 0 ?
+      Math.ceil(Math.max(floatingViewTools.getBoundingClientRect().height, map.getBoundingClientRect().height)) + 16 : 0;
+    const usableH = Math.max(1, viewport.clientHeight - topInset);
+    const best = Math.min(1, (viewport.clientWidth - 16) / w, (usableH - 16) / h);
     const z = Math.max(minScale, best);
     camera.zoom(z);
-    panTo((viewport.clientWidth / z - w) / 2 - s.left, (viewport.clientHeight / z - h) / 2 - s.top, z);
+    panTo((viewport.clientWidth / z - w) / 2 - s.left, (usableH / z - h) / 2 - s.top + topInset / z, z);
     updateScale();
     actionState.textContent = best < minScale ? '已缩至最小比例；其余成果可用缩略导航定位。' : '已缩放至适合视口。';
   };
@@ -827,12 +963,14 @@ function resultBoard(project: string, rows: Result[], initial: CanvasReceipt | s
     event.returnValue = '';
   }, { signal });
 
+  const floatingViewTools = el('div', {class:'result-canvas-floating-tools', role:'group','aria-label':'画布浮动缩放'},
+    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '缩放' }, smaller, scale, larger),
+    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '视口定位' }, home, fit));
   const workspace = el('div', { class: 'result-canvas-workspace' }, el('div', {
     class: 'result-canvas-tools', role: 'group', 'aria-label': '画布视图操作',
   }, selection,
-    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '缩放' }, smaller, scale, larger),
-    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '视口定位' }, home, fit),
-    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '选择与视图排列' }, boxMode, align, reset)), actionState, controls, el('div', { class: 'result-canvas-stage' }, viewport, map),
+    el('div', { class: 'rc-tools-cluster', role: 'group', 'aria-label': '选择与视图排列' }, boxMode, align, reset, inspectToggle),
+    readSelectedImages), el('div', { class: 'result-canvas-feedback' }, actionState, batchStatus), controls, el('div', { class: 'result-canvas-stage' }, viewport, floatingViewTools, map, inspector),
   el('div', { class: 'result-canvas-foot' }, el('p', { id: 'result-canvas-help', class: 'result-canvas-help' },
     '拖动浏览 · Ctrl + 滚轮缩放 · Shift + 拖动框选。视口聚焦后可用方向键移动、+/− 缩放、Home 回原点；缩略图可点按或用方向键定位。')));
 
@@ -905,6 +1043,10 @@ export async function renderResultCanvas(target: HTMLElement, hash: string): Pro
   target.append(page);
   const state = (key: string, message: string) => { page.dataset.state = key; status.textContent = message; };
   const choose = () => el('a', { href: route }, '返回设计项目列表');
+  const start = (title: string, detail: string, entries: [string,string][]) => el('section', { class: 'result-canvas-entry' },
+    el('div', { class: 'rc-empty-mark', 'aria-hidden': 'true' }, '▦'),
+    el('div', {}, el('h3', {}, title), el('p', {}, detail),
+      el('div', { class: 'actions' }, ...entries.map(([href,label],i) => el('a', { href, class: i === 0 ? 'primary-btn' : 'ghost-btn' }, label)))));
   const projectId = hash.slice(route.length + '?project='.length);
   if (hash !== route && (!id(projectId) || hash !== resultCanvasHash(projectId))) {
     state('invalid', '项目画布地址无效，未打开任何项目。');
@@ -918,12 +1060,14 @@ export async function renderResultCanvas(target: HTMLElement, hash: string): Pro
       const design = projects.filter(project => project.source === 'design');
       state(design.length ? 'choose-project' : 'no-project', design.length ? '请选择一个设计项目。' : '尚无已登记的设计项目。');
       if (design.length) {
-        const list = el('ul', { class: 'list' });
+        const list = el('ul', { class: 'list rc-project-list' });
         for (const project of design) list.append(el('li', {}, el('a', { href: resultCanvasHash(project.project_id) },
-          project.display_name || project.project_id)));
-        page.append(list);
-      }
-      page.append(el('a', { href: '#/handoffs' }, '打开任务交接'));
+          el('span', { class: 'rc-project-symbol', 'aria-hidden': 'true' }, '▦'),
+          el('strong', {}, project.display_name || project.project_id),
+          el('small', {}, '打开成果画布'), el('span', { 'aria-hidden':'true' }, '↗'))));
+        page.append(list, el('a', { href: '#/handoffs', class: 'ghost-btn' }, '打开任务交接'));
+      } else page.append(start('从设计项目开始', '成果画布只收录任务交接返回的文件与固定版本。先建立设计项目或打开交接，不创建示例作品。',
+        [['#/projects','查看项目'],['#/handoffs','打开任务交接']]));
       return;
     }
     const project = projects.find(row => row.project_id === projectId);
@@ -946,7 +1090,11 @@ export async function renderResultCanvas(target: HTMLElement, hash: string): Pro
       return errMsg(error);
     });
     if (rows.length || typeof layout !== 'string' && layout.revision > 0) page.append(resultBoard(projectId, rows, layout));
-    else if (typeof layout === 'string') page.append(el('p', { role: 'status' }, '画布布局未读回：' + layout));
+    else {
+      page.append(start('等待第一份真实成果', '本项目已读回且暂无成果。交接专业工具制作的文件后，在这里选择固定版本进行核对或审片。',
+        [[handoffHash(projectId),'返回本项目交接']]));
+      if (typeof layout === 'string') page.append(el('p', { role: 'status' }, '画布布局未读回：' + layout));
+    }
   } catch (error) {
     if (error instanceof PageReadCancelledError) return;
     const message = errMsg(error);

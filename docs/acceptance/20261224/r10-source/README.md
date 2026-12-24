@@ -1,0 +1,1 @@
+Apply either r8-to-r10.patch after exact R8 cumulative package OR r9-to-r10.patch after exact R9 source package. Never apply both. Read manifest to compare each file SHA first and after. Source-only, no generated app or user data; rerun official build and actual browser/native UI when dependency/host available.

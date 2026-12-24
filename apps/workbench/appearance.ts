@@ -35,9 +35,9 @@ const palettes = {
   // 专业审稿预设。色值按实际叠色实算过（见 .project-local/phase1-20261222-refine/
   // contrast-check.mjs），语义文字在所有不透明底色上 >= 4.5:1。
   pearl: {
-    shell: '#f9f6f1', gradient: '#fff1e8', nav: '#ffffff', side: '#fbf8f4',
-    panel: '#ffffff', workspace: '#f8f5f0', accent: '#f47c32', inkTarget: '#b3490f',
-    text: '#211f1c', muted: '#625b51', line: '#e9e1d7',
+    shell: '#f5f6f8', gradient: '#fff1e8', nav: '#ffffff', side: '#fbfcfd',
+    panel: '#ffffff', workspace: '#f3f5f7', accent: '#f47c32', inkTarget: '#b3490f',
+    text: '#211f1c', muted: '#625b51', line: '#dce1e6',
     success: '#1f6b4c', warning: '#8a5a00', danger: '#b3261e', info: '#1f5fa8',
   },
   graphite: {

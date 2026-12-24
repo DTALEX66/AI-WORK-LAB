@@ -287,8 +287,19 @@ function openReviewStage(title: string, body: HTMLElement, opener: HTMLElement, 
   leave.onclick = () => dialog.close();
   dialog.showModal();
 }
+/** Zoom is relative to the fitted media frame, never an assertion of physical pixel scale. */
+function imageReviewZoomFactor(value: string): number {
+  return value === '125' ? 1.25 : value === '150' ? 1.5 : value === '200' ? 2 : 1;
+}
 /** Compare persisted results of exactly one task; ordinal is presentation only. */
-function resultComparison(project: Project, task: Task): HTMLElement {
+function comparisonPositions(entries: { row: Delivery }[], focusedResult?: string): [number, number] {
+  const latest = entries.length - 1;
+  const focused = focusedResult ? entries.findIndex(entry => entry.row.result_id === focusedResult) : -1;
+  if (focusedResult && focused < 0) throw new Error('指定版本不在当前对照列表，未改用其他版本。');
+  if (focused < 0 || focused === latest) return [latest - 1, latest];
+  return [focused, latest];
+}
+function resultComparison(project: Project, task: Task, focusedResult?: string): HTMLElement {
   const entries = task.results.map((row, i) => ({ row, label: '返回版本 v' + (i + 1) }))
     .filter(({ row }) => Boolean(row.raw.returnedAsset));
   const select = (label: string, position: number) => {
@@ -297,8 +308,9 @@ function resultComparison(project: Project, task: Task): HTMLElement {
     input.value = entries[position]!.row.result_id;
     return input;
   };
-  const left = select('左侧固定版本', entries.length - 2);
-  const right = select('右侧固定版本', entries.length - 1);
+  const positions = comparisonPositions(entries, focusedResult);
+  const left = select('左侧固定版本', positions[0]);
+  const right = select('右侧固定版本', positions[1]);
   const output = el('div', { class: 'handoff-compare-grid', 'aria-label': '固定版本对照记录' });
   const status = el('p', { role: 'status' }, '选择两版并读取登记原件。');
   const modeHint = el('p', { class: 'handoff-compare-hint', 'aria-live': 'polite' },
@@ -307,7 +319,7 @@ function resultComparison(project: Project, task: Task): HTMLElement {
   const overlay = option('overlay', '透明叠加');
   const mode = el('select', {}, option('side', '左右并排'), wipe, overlay);
   const makeZoom = (label: string) => el('select', { 'aria-label': label },
-    ...[100, 125, 150, 200].map(n => option(String(n), n + '%')));
+    option('fit', '适合窗口'), ...[100, 125, 150, 200].map(n => option(String(n), n + '%')));
   const zoom = makeZoom('同步缩放');
   const zoomLeft = makeZoom('左版缩放');
   const zoomRight = makeZoom('右版缩放');
@@ -355,10 +367,10 @@ function resultComparison(project: Project, task: Task): HTMLElement {
     zoomRight.disabled = linked || !panes[1]?.image;
     panes.forEach(({ preview }, i) => {
       const value = linked ? zoom.value : i === 0 ? zoomLeft.value : zoomRight.value;
-      preview.style.setProperty('--review-zoom', String(Number(value) / 100));
+      preview.style.setProperty('--review-zoom', String(imageReviewZoomFactor(value)));
       if (resetScroll) preview.scrollTo(0, 0);
     });
-    canvas.style.setProperty('--review-zoom', String(Number(zoom.value) / 100));
+    canvas.style.setProperty('--review-zoom', String(imageReviewZoomFactor(zoom.value)));
     if (resetScroll && viewport.isConnected) viewport.scrollTo(0, 0);
   };
   zoom.onchange = () => updateZoom(true);
@@ -418,7 +430,7 @@ function resultComparison(project: Project, task: Task): HTMLElement {
         : el('li', {}, review.axis === 'technical' ? '技术核验 · ' : '专业验收 · ',
           el('span', { lang: 'en' }, review.outcome)));
       const card = el('article', { 'aria-label': label, dataset: { resultId: row.result_id } },
-        el('h4', {}, label), el('p', { class: 'handoff-compare-origin' },
+        el('h4', {}, label), el('p', { class: 'handoff-compare-origin', title: row.raw.filename || row.raw.returnedAsset!.id },
           `${index === 0 ? '左版' : '右版'} · 登记栅格原件 · ${row.raw.filename || row.raw.returnedAsset!.id}`), preview,
         el('p', {}, row.raw.summary), checks.length ? el('ul', {}, ...checks) : el('p', {}, '该版尚无核验记录。'),
         el('div', { class: 'actions' }, el('a', { href: resultLink(project.project_id, task.task_id, row.result_id) }, '查看该版记录'), download));
@@ -463,8 +475,8 @@ function resultComparison(project: Project, task: Task): HTMLElement {
       + ' 对比只读，不改变验收或授权。';
     updateMode();
   } }, '并排读取固定版本');
-  const body = el('div', { class: 'handoff-comparison-body' },
-    el('p', {}, '只查看同一任务中已登记的外部成果，不继承其他版本的签收或退回意见。'),
+  const body = el('div', { class: 'handoff-comparison-body handoff-image-comparison' },
+    el('p', { class: 'handoff-image-comparison-notice' }, '只查看同一任务中已登记的外部成果，不继承其他版本的签收或退回意见。'),
     el('div', { class: 'handoff-compare-controls' }, field('左侧版本', left), field('右侧版本', right), compare),
     el('div', { class: 'handoff-compare-view-tools' }, field('对照方式', mode), syncField, zoomField,
       leftZoomField, rightZoomField, amountField), status, modeHint, stack, output,
@@ -845,7 +857,8 @@ function fixedVideoPlayer(result: Delivery, action: (label: string, callback: ()
 }
 
 /** Compare two explicitly selected returned-video versions, not mutable latest results. */
-function fixedVideoComparison(task: Task, action: (label: string, callback: () => Promise<void>) => HTMLElement): HTMLElement {
+function fixedVideoComparison(task: Task, action: (label: string, callback: () => Promise<void>) => HTMLElement,
+    focusedResult?: string): HTMLElement {
   const entries = task.results.map((row, i) => ({ row, label: '返回版本 v' + (i + 1) }))
     .filter(({ row }) => Boolean(row.raw.returnedVideo));
   const choose = (name: string, position: number) => {
@@ -853,8 +866,9 @@ function fixedVideoComparison(task: Task, action: (label: string, callback: () =
     select.value = entries[position]!.row.result_id;
     return select;
   };
-  const left = choose('左侧固定视频', entries.length - 2);
-  const right = choose('右侧固定视频', entries.length - 1);
+  const positions = comparisonPositions(entries, focusedResult);
+  const left = choose('左侧固定视频', positions[0]);
+  const right = choose('右侧固定视频', positions[1]);
   const status = el('p', { role: 'status' }, '选择两版并打开，分别读取固定视频。');
   const output = el('div', { class: 'handoff-video-compare-grid', 'data-zoom': '100' });
   const zoom = el('select', { 'aria-label': '双版预览缩放' }, ...[100,125,150,200].map(n=>option(String(n), n + '%')));
@@ -1046,14 +1060,19 @@ function freshStart(): HTMLElement {
         el('p', {}, '先浏览灵感、资料与专业工具，再决定需要交付什么。需求成形以后再整理任务。')),
       el('div', { class: 'v3-home-tool-shortcut' },
         el('a', { href: '#/tools', class: 'ghost-btn' }, '浏览专业软件与连接'),
-        el('small', {}, '查看登记、连接和授权依据，不启动软件。'))),
-    el('div', { class: 'v3-home-entries' },
-      entry('#/intake', '灵感', '登记想法与线索', '✦'),
-      entry('#/knowledge', '资料与规范', '检索本机资料、方法与专家规则', '≡'),
-      entry('#/knowledge?scope=prompt', '提示词资产', '浏览可复用提示词与固定修订', '⌘'),
-      entry('#/brand-systems', '品牌与系统', '已登记的品牌系统与设计规范', '◇'),
-      entry('#/projects', '项目', '本机项目与素材', '▤'),
-      entry('#/result-canvas', '成果画布', '按项目索引外部产物与固定版本', '▦')),
+        el('a', { href: '#/current-work', class: 'ghost-btn' }, '进入 Agent 治理'),
+        el('small', {}, '浏览登记与授权依据，不启动软件。'))),
+    el('section', { class: 'v3-home-entries' },
+      el('div', { class: 'v3-home-directory-group' },
+        el('h4', {}, '探索与创意资源'),
+        entry('#/intake', '灵感', '登记想法与线索', '✦'),
+        entry('#/knowledge', '资料与规范', '检索本机资料、方法与专家规则', '≡'),
+        entry('#/brand-systems', '品牌与系统', '已登记的品牌系统与设计规范', '◇')),
+      el('div', { class: 'v3-home-directory-group' },
+        el('h4', {}, '项目与交付'),
+        entry('#/knowledge?scope=prompt', '提示词资产', '浏览可复用提示词与固定修订', '⌘'),
+        entry('#/projects', '项目', '本机项目与素材', '▤'),
+        entry('#/result-canvas', '成果画布', '按项目索引外部产物与固定版本', '▦'))),
     el('details', { class: 'v3-home-demand' },
       el('summary', {}, '已有明确需求？整理任务'),
       form));
@@ -1192,6 +1211,11 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
   type ObservationRow = TaskRow & { current_attempt_id: string | null };
   const projects = el('select', { 'aria-label': '观察项目', disabled: true }, option('', '全部项目'));
   const kindFilter = el('select', { 'aria-label': '任务类型筛选', disabled: true }, option('', '全部类型'));
+  const lifecycleFilter = el('select', { 'aria-label': '账本状态筛选', 'data-observation-lifecycle': '', disabled: true }, option('', '全部状态'));
+  const since = el('input', { type: 'date', 'aria-label': '本地时间起始日期', 'data-observation-since': '', disabled: true });
+  const until = el('input', { type: 'date', 'aria-label': '本地时间结束日期', 'data-observation-until': '', disabled: true });
+  const attemptReadStatus = el('small', { class: 'observation-read-status', role: 'status' }, '');
+  let listRead: AbortController | undefined;
   const content = el('div', { class: 'observation-queue' });
   const inspectorTitle = el('h4', { tabindex: '-1' }, '任务核对');
   const inspectorStatus = el('div', { role: 'status' });
@@ -1201,12 +1225,28 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
     el('header', { class: 'observation-inspector-head' }, inspectorTitle, close), inspectorStatus, inspectorBody);
   const reload = el('button', { type: 'button', class: 'ghost-btn', onclick: refresh }, '重新读取统一任务账本');
   const tally = el('small', { class: 'observation-count', role: 'status' }, '任务数量未核对');
+  const scopeFacts = el('dl', { class: 'observation-scope-facts', 'aria-label': '本次筛选账本摘要', hidden: true });
   const displayKind = (kind: string) => kind === 'design' ? '设计' : taskKinds[kind] ?? kind;
-  const workspace = el('div', { class: 'observation-workspace', 'data-inspecting': 'false' }, content, inspector);
+  // A ledger timestamp is not an external runtime observation. No fake relative time.
+  const updatedAt = (row: ObservationRow): HTMLElement => {
+    const value = typeof row.updated_at === 'string' ? Date.parse(row.updated_at) : NaN;
+    return Number.isFinite(value)
+      ? el('time', { datetime: row.updated_at }, new Date(value).toLocaleString('zh-CN'))
+      : el('span', {}, '时间未核对');
+  };
+  const inspectionBlank = el('aside', { class: 'studio-inspection-empty observation-empty-inspector', 'aria-label': '任务核对入口' },
+    el('span', { class: 'studio-detail-kicker' }, 'TASK RECORD / 核对工作区'),
+    el('h4', {}, '选择一条任务'),
+    el('p', {}, '左侧保留全部匹配任务；右侧独立查看该任务的固定记录。'),
+    el('ol', { class: 'studio-inspection-guide' }, el('li', {}, '任务与当前尝试'), el('li', {}, '固定回件、授权与核验'), el('li', {}, '已登记的历史与事实')),
+    el('p', { class: 'view-hint' }, '未观察外部运行时不会推定已执行或产生费用。'));
+  const workspace = el('div', { class: 'observation-workspace', 'data-inspecting': 'false' }, content, inspector, inspectionBlank);
   const panel = el('section', { class: 'panel observation-panel', 'aria-label': '统一任务观察' },
-    el('h3', {}, ongoingOnly ? '统一任务 · 未结束' : '统一任务 · 全部记录'),
-    el('p', {}, '按项目查看任务。选中任务后，分别核对执行、授权与返回版本。此页不派发、不审批。'),
-    el('div', { class: 'observation-toolbar' }, field('观察项目', projects), field('任务类型', kindFilter), reload, tally),
+    el('div', { class: 'observation-overview' },
+      el('div', {}, el('h3', {}, ongoingOnly ? '统一任务 · 未结束' : '统一任务 · 全部记录'),
+        el('p', {}, '选中任务核对执行、授权与返回版本。本页只读。')), scopeFacts),
+    el('div', { class: 'observation-toolbar' }, field('观察项目', projects), field('任务类型', kindFilter), field('账本状态', lifecycleFilter), field('更新起（本地日）', since), field('更新止（本地日）', until), reload),
+    el('div', { class: 'observation-meta-row' }, attemptReadStatus, tally),
     workspace,
     el('details', { class: 'v3-governance-summary' }, el('summary', {}, '费用与策略候选'),
       el('p', {}, '当前任务账本不提供实际费用或策略候选读回；未读回不等于零费用或没有候选，也不会改变权限。')));
@@ -1230,6 +1270,8 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
     inspectorBody.replaceChildren();
     close.hidden = true;
     inspector.hidden = true;
+    inspector.scrollTop = 0;
+    inspectionBlank.hidden = false;
     workspace.setAttribute('data-inspecting', 'false');
     if (restore) trigger?.focus();
   }
@@ -1298,14 +1340,18 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
     return recorded + '（账本记录；当前完成支持未核对）';
   };
   async function inspect(row: ObservationRow, project: Project, trigger: HTMLButtonElement) {
+    const sameSelection = active === trigger;
+    const previousScroll = inspector.scrollTop;
     clearSelection();
     const selected = ++selection;
     active = trigger;
     trigger.setAttribute('aria-pressed', 'true');
     inspector.hidden = false;
+    inspector.scrollTop = 0;
+    inspectionBlank.hidden = true;
     workspace.setAttribute('data-inspecting', 'true');
     inspectorTitle.textContent = row.title;
-    inspectorTitle.focus({ preventScroll: true });
+    if (!sameSelection) inspectorTitle.focus({ preventScroll: true });
     inspectorStatus.textContent = '正在核对所选任务…';
     close.hidden = false;
     try {
@@ -1335,7 +1381,37 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
       const taskUrl = row.kind === 'design' ? pageLink(row.project_id, row.task_id)
         : isWorkRecord(row) ? recordLink(row.project_id, row.task_id) : undefined;
       inspectorStatus.textContent = `${project.display_name} · ${displayKind(row.kind)}`;
-      inspectorBody.replaceChildren(el('dl', { class: 'observation-facts' },
+      const eventList: HTMLElement[] = [];
+      let unreadHistory = 0;
+      const history = current.acceptance?.design_project_state?.history;
+      if (Array.isArray(history)) for (const event of history) {
+        if (!event || typeof event.from_stage !== 'string' || typeof event.to_stage !== 'string' || typeof event.reason !== 'string'
+            || typeof event.at !== 'string' || !Number.isFinite(Date.parse(event.at))) { unreadHistory++; continue; }
+        eventList.push(el('li', {}, el('time', { datetime: event.at }, new Date(event.at).toLocaleString('zh-CN')),
+          el('strong', {}, `${stageLabels[event.from_stage] ?? event.from_stage} → ${stageLabels[event.to_stage] ?? event.to_stage}`), el('small', {}, event.reason)));
+      }
+      const attempts = current.attempts.filter(a => a && id(a.attempt_id) && typeof a.execution_state === 'string');
+      const unreadAttempts = current.attempts.length - attempts.length;
+      const registered = el('ul', { class: 'studio-record-events' }, ...attempts.map(a => {
+        const results = current.results.filter(r => r && r.attempt_id === a.attempt_id && id(r.result_id));
+        return el('li', {}, el('strong', {}, observedAttemptStates[a.execution_state] ?? a.execution_state),
+          el('small', {}, a.attempt_id + (a.attempt_id === row.current_attempt_id ? ' · 当前尝试' : ' · 历史尝试') + (a.data_origin === 'test' ? ' · 测试记录' : a.data_origin === 'demo' ? ' · 演示记录' : '')),
+          ...results.map(r => el('div', { class: 'studio-record-receipt' }, el('b', {}, '固定回件'), el('small', {}, r.result_id),
+            el('small', {}, '摘要 ' + (r.content_sha256 || '未核对')),
+            ...((Array.isArray(r.verifications) ? r.verifications : []).map(v => el('span', {class:'studio-record-verification'},
+              !v || typeof v.axis !== 'string' || !['technical','professional'].includes(v.axis)
+                ? '此条历史核验格式未核对。' : `${v.axis === 'technical' ? '技术核验' : '专业验收'} · ${reviewStatus(v, r, '未核对')}`))),
+            ...(!Array.isArray(r.verifications) ? [el('small', {}, '历史核验未读回。')] : []))));
+      }));
+      inspectorBody.replaceChildren(el('div', { class:'studio-detail-status' }, el('span', {class:'studio-detail-kicker'}, 'TASK RECORD / 账本事实'), el('strong', {}, lifecycleLabels[row.lifecycle] ?? row.lifecycle),
+        el('small', {}, exact ? (observedAttemptStates[exact.execution_state] ?? exact.execution_state) : '未登记当前尝试')),
+        el('div', { class: 'actions observation-inspector-actions' },
+          ...(taskUrl ? [el('a', { href: taskUrl, class: 'primary-btn' }, '打开此任务')] : []),
+          ...(fixed && row.kind === 'design'
+            ? [el('a', { href: resultLink(row.project_id, row.task_id, fixed.result_id), class: 'ghost-btn' }, '打开当前固定结果')] : [])),
+        el('dl', { class: 'observation-facts' },
+        fact('任务编号', row.task_id, true),
+        fact('账本更新时间', updatedAt(row)),
         fact('任务账本', lifecycleLabels[row.lifecycle] ?? row.lifecycle),
         fact('当前尝试', exact ? `${observedAttemptStates[exact.execution_state] ?? '未识别的尝试状态'} · ${exact.execution_state}` : '账本未记录当前尝试'),
         fact('执行授权', auth),
@@ -1343,10 +1419,14 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
         fact('外部运行观察', externalSummary(current.external_observation, row), true),
         fact('技术核验', reviewStatus(technical, fixed, fixed ? '此版本尚无技术判定' : '无当前回件可核对')),
         fact('专业验收', reviewStatus(professional, fixed, fixed ? '此版本尚无专业裁决' : '无当前回件可核对'))),
-        el('div', { class: 'actions observation-inspector-actions' },
-          ...(taskUrl ? [el('a', { href: taskUrl, class: 'primary-btn' }, '打开此任务')] : []),
-          ...(fixed && row.kind === 'design'
-            ? [el('a', { href: resultLink(row.project_id, row.task_id, fixed.result_id), class: 'ghost-btn' }, '打开当前固定结果')] : [])));
+        el('section', { class: 'studio-history-section' }, el('h4', {}, '登记记录与来源'),
+          el('p', { class: 'view-hint' }, '仅展示服务真实记录：尝试顺序来自账本，未提供时间的记录不构造时间。'),
+          ...(attempts.length ? [registered] : [el('p', {}, unreadAttempts ? '尝试格式未核对，不能判断有无记录。' : '未登记尝试与回件。')]),
+          ...(unreadAttempts ? [el('p', { class:'view-hint' }, `${unreadAttempts} 条尝试无法核对，未显示为已执行。`)] : []),
+          ...(eventList.length ? [el('h5', {}, '设计阶段历史'), el('ol', { class:'studio-record-events' }, ...eventList)] : []),
+          ...(unreadHistory ? [el('p', { class:'view-hint' }, `${unreadHistory} 条阶段记录格式或时间未核对；不补写日期。`)] : [])),
+        );
+      if (sameSelection) inspector.scrollTop = previousScroll;
       if (exact?.pack_plan_id && isWorkRecord(row)) {
         try {
           const pack = await api<WorkPackReadback>(`/v1/attempts/${encodeURIComponent(exact.attempt_id)}?view=manual-pack`);
@@ -1363,6 +1443,8 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
   }
   async function refresh() {
     const generation = ++request;
+    listRead?.abort(); attemptReadStatus.textContent = '';
+    lifecycleFilter.disabled = since.disabled = until.disabled = true;
     const selected = projects.value;
     clearSelection();
     tally.textContent = '';
@@ -1370,6 +1452,8 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
     kindFilter.onchange = null;
     reload.disabled = true;
     tally.textContent = '正在读取账本数量…';
+    scopeFacts.hidden = true;
+    scopeFacts.replaceChildren();
     content.replaceChildren(el('p', {}, '正在读回统一任务账本…'));
     try {
       const [registry, ledger] = await Promise.all([
@@ -1399,26 +1483,91 @@ export function unifiedObservation(ongoingOnly: boolean): HTMLElement {
       kindFilter.replaceChildren(option('', '全部类型'), ...kinds.map(kind => option(kind, displayKind(kind))));
       kindFilter.value = kinds.includes(selectedKind) ? selectedKind : '';
       kindFilter.disabled = !kinds.length;
+      const previousLifecycle = lifecycleFilter.value;
+      const lifecycles = [...new Set(displayed.map(row => row.lifecycle))];
+      lifecycleFilter.replaceChildren(option('', '全部状态'), ...lifecycles.map(value => option(value, lifecycleLabels[value] ?? value)));
+      lifecycleFilter.value = lifecycles.includes(previousLifecycle) ? previousLifecycle : '';
+      lifecycleFilter.disabled = !lifecycles.length; since.disabled = until.disabled = false;
       function renderRows(): void {
-        clearSelection();
-        const visible = displayed.filter(row => !kindFilter.value || row.kind === kindFilter.value);
+        clearSelection(); listRead?.abort();
+        const start = since.value ? Date.parse(since.value + 'T00:00:00') : null;
+        const stopDate = until.value ? new Date(until.value + 'T00:00:00') : null;
+        if (stopDate) stopDate.setDate(stopDate.getDate() + 1); // local calendar day, including DST
+        const stop = stopDate?.getTime() ?? null;
+        if (start !== null && stop !== null && start >= stop) {
+          content.replaceChildren(el('p', {class:'error'}, '起始日期不能晚于结束日期。'));
+          tally.textContent = '日期范围无效'; scopeFacts.hidden = true; attemptReadStatus.textContent = ''; return;
+        }
+        const visible = displayed.filter(row => (!kindFilter.value || row.kind === kindFilter.value)
+          && (!lifecycleFilter.value || row.lifecycle === lifecycleFilter.value)
+          && (start === null || (Number.isFinite(Date.parse(row.updated_at)) && Date.parse(row.updated_at) >= start))
+          && (stop === null || (Number.isFinite(Date.parse(row.updated_at)) && Date.parse(row.updated_at) < stop)));
       tally.textContent = `此范围 · 显示 ${visible.length}/${displayed.length} 条账本记录`;
-      content.replaceChildren(visible.length ? el('ul', { class: 'list' }, ...visible.map(row => {
+      const withAttempt = visible.filter(row => row.current_attempt_id !== null).length;
+      scopeFacts.replaceChildren(...[['匹配任务',visible.length],['有当前尝试',withAttempt],['尚无当前尝试',visible.length-withAttempt]].map(([label,count]) =>
+        el('div', {}, el('dt', {}, String(label)), el('dd', {}, String(count)))));
+      scopeFacts.hidden = false;
+      content.replaceChildren(visible.length ? el('div', { class: 'observation-ledger-list' },
+        el('div', { class: 'observation-ledger-columns', 'aria-hidden': 'true' },
+          el('span', {}, '任务 / 项目'), el('span', {}, '账本状态'), el('span', {}, '账本更新时间'), el('span', {}, '当前尝试')),
+        el('ul', { class: 'list', 'aria-label': '任务账本记录' }, ...visible.map(row => {
         const project = byId.get(row.project_id)!;
         const trigger = el('button', { type: 'button', class: 'ghost-btn observation-task', 'aria-pressed': 'false',
-          onclick: () => void inspect(row, project, trigger) },
+          'data-task-id': row.task_id, onclick: () => void inspect(row, project, trigger) },
           el('div', { class: 'observation-task-identity' }, el('strong', {}, row.title),
-            el('span', { class: 'observation-ledger-state' }, '账本 · ' + (lifecycleLabels[row.lifecycle] ?? row.lifecycle))),
-          el('small', {}, `${project.display_name} · ${displayKind(row.kind)}`),
-          el('small', {}, row.current_attempt_id ? '可核对当前尝试' : '尚无当前尝试'));
+            el('small', {}, `${project.display_name} · ${displayKind(row.kind)} · ${row.task_id.slice(0,8)}…`)),
+          el('span', { class: 'observation-ledger-state', dataset: { lifecycle: row.lifecycle } }, '账本 · ' + (lifecycleLabels[row.lifecycle] ?? row.lifecycle)),
+          el('small', { class: 'observation-ledger-time' }, updatedAt(row)),
+          el('small', { class: 'observation-ledger-attempt' }, row.current_attempt_id ? '尝试待核对' : '尚无当前尝试'));
         return el('li', {}, trigger);
-      })) : el('div', { class: 'observation-empty' },
+      }))) : el('div', { class: 'observation-empty' },
         el('strong', {}, displayed.length ? '没有符合所选类型的任务' : ongoingOnly ? '当前没有未结束任务' : '当前没有任务记录'),
         el('p', {}, displayed.length ? '已读回：当前类型没有匹配记录。' : ongoingOnly ? '已读回：此范围没有未结束任务。' : '已读回：此范围没有任务记录。'),
         el('div', { class: 'actions' },
           el('a', { class: 'ghost-btn', href: '#/handoffs' }, '打开任务交接'),
           el('a', { class: 'ghost-btn', href: '#/projects' }, '查看项目'))));
+        const candidates = visible.filter(row => row.current_attempt_id !== null).slice(0,12);
+        const pendingTotal = visible.filter(row => row.current_attempt_id !== null).length;
+        attemptReadStatus.textContent = candidates.length ? '正在核对本次匹配列表中的尝试（最多12条）。账本状态不代表外部运行。' : '本范围无可核对尝试；实际外部运行及费用未读取。';
+        if (!candidates.length) return;
+        const controller = new AbortController(); listRead = controller;
+        const {signal} = controller;
+        let checked = 0, unread = 0, index = 0;
+        // Cancel route-unmounted and filtered-out reads. Same-origin ledger read only; no execution.
+        const watcher = new MutationObserver(() => { if (!panel.isConnected) controller.abort(); });
+        watcher.observe(document.body, { childList: true, subtree: true });
+        async function worker(): Promise<void> {
+          while (!signal.aborted && panel.isConnected && index < candidates.length) {
+            const row = candidates[index++]!;
+            const cell = content.querySelector<HTMLElement>('[data-task-id="' + row.task_id + '"] .observation-ledger-attempt');
+            try {
+              const current = await api<Task>('/v1/tasks/' + encodeURIComponent(row.task_id), undefined, { signal });
+              if (signal.aborted || listRead !== controller || !cell?.isConnected) return;
+              if (current.task_id !== row.task_id || current.project_id !== row.project_id || current.kind !== row.kind ||
+                  current.lifecycle !== row.lifecycle || current.current_attempt_id !== row.current_attempt_id ||
+                  !Array.isArray(current.attempts) || !Array.isArray(current.results)) throw new Error('固定任务身份不符');
+              const exact = current.attempts.filter(a => a.attempt_id === row.current_attempt_id);
+              const state = exact[0]?.execution_state;
+              if (exact.length !== 1 || !state || !observedAttemptStates[state]) throw new Error('尝试状态未知');
+              const fixed = current.results.filter(r => r.attempt_id === row.current_attempt_id).at(-1);
+              const returned = fixed?.verifications?.find(v => v.axis === 'professional' && v.checks?.revision_requested &&
+                v.result_id === fixed.result_id && v.subject_fingerprint === fixed.content_sha256);
+              cell.textContent = observedAttemptStates[state] + (returned ? ' · 已记录退回' : '');
+              cell.dataset.attemptState = state; cell.title = state + ' · 账本记录，不代表外部实际执行'; checked++;
+            } catch {
+              if (signal.aborted || listRead !== controller || !cell?.isConnected) return;
+              cell.textContent = '尝试状态未核对'; cell.dataset.attemptState = 'UNREAD'; unread++;
+            }
+          }
+        }
+        void Promise.all([worker(),worker(),worker()]).finally(() => {
+          watcher.disconnect();
+          if (!signal.aborted && listRead === controller && panel.isConnected && candidates.length)
+            attemptReadStatus.textContent = '尝试已核对 ' + checked + ' 条，未核对 ' + (unread + pendingTotal - candidates.length) +
+              ' 条。账本不代表外部实际执行，费用未读取。';
+        });
        }
+       lifecycleFilter.onchange = renderRows; since.onchange = until.onchange = renderRows;
        kindFilter.onchange = renderRows;
        renderRows();
     } catch (error) {
@@ -1991,8 +2140,13 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
       right.append(el('header', { class: 'handoff-review-page-header' },
         el('div', {}, el('small', { class: 'eyebrow' }, version.raw.returnedVideo ? '固定视频 / 审片' : '固定成果 / 评审'),
           el('h3', { tabindex: '-1', 'data-route-focus': 'true' }, task.title),
-          el('p', {}, '这个页面只显示指定成果。历史版本可读，但不能沿用其他版本的签收。')), back));
-      if (task.results.filter(row => row.raw.returnedAsset).length >= 2) right.append(resultComparison(project, task));
+          el('p', {}, '主评审绑定指定成果；对照区可选同任务其他固定版本，历史版本不沿用其他版本的签收。')),
+        el('div', { class: 'actions' },
+          el('a', { class: 'ghost-btn', href: '#/result-canvas?' + new URLSearchParams({ project: project.project_id }) }, '返回项目成果画布'), back)));
+      if (version.raw.returnedAsset && task.results.filter(row => row.raw.returnedAsset).length >= 2)
+        right.append(resultComparison(project, task, focusedResult));
+      if (version.raw.returnedVideo && new Set(task.results.filter(row => row.raw.returnedVideo).map(row => row.result_id)).size >= 2)
+        right.append(fixedVideoComparison(task, action, focusedResult));
       renderResultHistory(project, task, null, () => {
         if (window.location.hash === reviewLink(project.project_id, taskId, focusedResult))
           window.dispatchEvent(new Event('hashchange'));
@@ -2142,10 +2296,21 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     ?? (creating || params.has('task') ? undefined : unfinished.at(-1) ?? completed.at(-1));
   const list = el('nav', { 'aria-label': '项目任务', class: 'handoff-tasks' }, ...[...unfinished].reverse().concat([...completed].reverse()).map(task => {
     const title = el('span', { class: 'handoff-task-title', id: 'handoff-task-title-' + task.task_id }, task.title);
+    // A saved idea or draft is not a running task. Use the exact lifecycle and distinguish same-title records.
+    if (typeof task.task_id !== 'string' || !task.task_id) return el('div', { class: 'handoff-task-row' },
+      el('span', {}, typeof task.title === 'string' ? task.title : '任务名称未读回'), el('small', { class: 'handoff-task-state' }, '任务编号未读回，无法打开任务'));
+    const state = Object.hasOwn(lifecycleLabels, task.lifecycle) ? lifecycleLabels[task.lifecycle] : '状态未核对';
+    let prefixLength = Math.min(8, task.task_id.length);
+    while (prefixLength < task.task_id.length && tasks.some(other =>
+      other !== task && typeof other.task_id === 'string' && other.task_id.startsWith(task.task_id.slice(0, prefixLength)))) prefixLength += 1;
+    const shortIdentity = task.task_id.slice(0, prefixLength) + (prefixLength < task.task_id.length ? '…' : '');
+    const identity = el('span', { class: 'handoff-task-identity' }, title,
+      el('small', { class: 'handoff-task-id', title: task.task_id }, '编号 ' + shortIdentity));
     const link = el('a', { class: 'handoff-task-link', href: pageLink(project.project_id, task.task_id),
-      'aria-current': selected === task ? 'page' : null }, title,
-      el('small', { class: 'handoff-task-state' }, taskIsClosed(task) ? terminalLabels[task.lifecycle] : '进行中'));
-    const row = el('div', { class: 'handoff-task-row' }, link);
+      'aria-label': task.title + ' · ' + state + ' · 编号 ' + task.task_id,
+      'aria-current': selected === task ? 'page' : null }, identity,
+      el('small', { class: 'handoff-task-state', title: task.lifecycle }, state));
+    const row = el('div', { class: 'handoff-task-row', dataset: { taskId: task.task_id } }, link);
     if (Array.from(task.title).length > 16) {
       const expand = el('button', { class: 'ghost-btn handoff-task-expand', type: 'button',
         'aria-expanded': 'false', 'aria-controls': title.id, 'aria-describedby': title.id, onclick: () => {
@@ -2378,7 +2543,11 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
     return;
   }
   left.append(newTask);
-  if (!selected) { right.append(el('p', {}, '创建或选择任务后，可以导出交接包并接回原件。')); return; }
+  if (!selected) {
+    right.append(el('section', { class: 'handoff-select-hint' }, el('h3', {}, '选择一项任务'),
+      el('p', {}, '创建或选择任务后，可以导出交接包并接回原件。')));
+    return;
+  }
 
   const task = await api<Task>('/v1/tasks/' + selected.task_id);
   const mediaRoute = composeV3 && typeof window.matchMedia === 'function' && window.matchMedia('(min-width:900px)').matches && !creating && params.get('task') === task.task_id
@@ -2438,15 +2607,21 @@ export async function renderHandoffs(target: HTMLElement): Promise<void> {
   }
 
   if (!finished && (!attempt || attempt.execution_state === 'PREPARED' || change)) {
-    const nextCard = section(change ? '再次交接' : '准备交接', action(change ? '生成下一轮任务包' : '生成任务包', async () => {
+    const nextAction = action(change ? '生成下一轮任务包' : '生成任务包', async () => {
       const prepared = attempt?.execution_state === 'PREPARED' ? attempt : await api<Attempt>(
         `/v1/tasks/${task.task_id}/attempts`, { idempotency_key: change?.verification_id ?? 'initial-handoff',
           base_fingerprint: change?.verification_id ?? '' });
       await api(`/v1/attempts/${prepared.attempt_id}/pack`, {});
       reload();
-    }));
-    if (mediaRoute) nextCard.classList.add('handoff-media-next-action');
-    (taskOverview ?? right).append(nextCard);
+    });
+    if (composeV3 && !mediaRoute) {
+      taskIntro.append(el('div', { class: 'handoff-next-inline' },
+        el('strong', {}, change ? '再次交接' : '准备交接'), nextAction));
+    } else {
+      const nextCard = section(change ? '再次交接' : '准备交接', nextAction);
+      if (mediaRoute) nextCard.classList.add('handoff-media-next-action');
+      (taskOverview ?? right).append(nextCard);
+    }
   }
   const pack = attempt?.pack_ref;
   if (!finished && attempt && pack && (attempt.execution_state === 'WAITING_HANDOFF' || attempt.execution_state === 'HANDOFF_DECLARED')) {

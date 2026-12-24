@@ -449,6 +449,7 @@ const DETAIL_NAV_OWNER: Partial<Record<AppView, RouteView>> = {
 // V3 uses a short desktop rail; secondary routes still retain their precise
 // labels and addresses in the full-function index. Do not change legacy owners.
 const V3_HISTORICAL_RAIL_OWNER: Partial<Record<AppView, AppView>> = {
+  'workbench': 'projects',
   'design-domains': 'capabilities',
   'domain-detail': 'capabilities',
   'model-selection': 'creative-tools',
@@ -464,6 +465,7 @@ const V3_HISTORICAL_RAIL_OWNER: Partial<Record<AppView, AppView>> = {
   'ui-components': 'settings',
 };
 const V3_DETAIL_LABEL: Partial<Record<AppView, string>> = {
+  'workbench': '项目与参考工作台',
   'project-detail': '项目详情',
   'project-material': '项目资料',
   'capability-detail': '能力详情',
@@ -472,7 +474,7 @@ const V3_DETAIL_LABEL: Partial<Record<AppView, string>> = {
 
 function syncV3RouteLocation(view: string, selectedArea: string, rail: HTMLElement[], breadcrumb: HTMLElement): void {
   const typed = view as AppView;
-  const candidate = view === 'unknown-route' || view === 'workbench' ? null
+  const candidate = view === 'unknown-route' ? null
     : view === 'result-canvas' ? view : V3_HISTORICAL_RAIL_OWNER[typed] ?? DETAIL_NAV_OWNER[typed] ?? view;
   let owner: HTMLElement | undefined;
   for (const item of rail) {
@@ -484,9 +486,13 @@ function syncV3RouteLocation(view: string, selectedArea: string, rail: HTMLEleme
   }
   // A parent location is not the exact page. Only synthesize a one-line path
   // when an exact route is absent from this area's short rail.
-  breadcrumb.hidden = view === 'workbench' || owner?.dataset.v3Route === view;
+  breadcrumb.hidden = false;
   breadcrumb.replaceChildren();
-  if (breadcrumb.hidden) return;
+  if (owner?.dataset.v3Route === view) {
+    const label = selectedArea === 'governance' ? 'Agent 治理' : selectedArea === 'resources' ? '资源库' : '创意制作';
+    breadcrumb.append(el('span', {}, label));
+    return;
+  }
   const label = V3_DETAIL_LABEL[typed] ?? viewLabel(view);
   const href = owner?.getAttribute('href');
   const ownerView = owner?.dataset.v3Route;
@@ -1053,8 +1059,9 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   // 同一份读回不重复渲染成两套列表。读不到时写「未读回」，不写 0。
   const needsHuman = triageRows.filter((row) => row.bucket === 'needs_human');
   const digestItem = (label: string, value: string, href: string) => el('li', { class: 'v3-home-summary-item' },
-    el('div', {}, el('strong', {}, label), el('small', {}, value)),
-    el('a', { href, class: 'ghost-btn' }, '查看'));
+    el('a', { href, class: 'v3-home-summary-link', 'aria-label': label + '：' + value + '，查看明细' },
+      el('div', {}, el('strong', {}, label), el('small', {}, value)),
+      el('span', { 'aria-hidden': 'true', class: 'v3-home-summary-arrow' }, '↗')));
   const homeNow = el('section', { class: 'v3-home-now', 'aria-label': '工作台近况' },
     el('div', { class: 'v3-home-now-head' },
       el('h3', {}, '最近在做什么'),
@@ -1172,8 +1179,7 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
   const entryProjects = document.documentElement?.getAttribute?.('data-palette') === 'aiwork-v3' && !disconnectedNotice(projects) && !shapeFieldMissing(projects, 'projects') && recent.length ? el('section', {
     class: 'v3-project-overview', 'aria-labelledby': 'v3-overview-projects',
   }, el('div', { class: 'v3-overview-heading' },
-    el('div', {}, el('p', { class: 'eyebrow' }, '创意制作 / 项目工作台'),
-      el('h3', { id: 'v3-overview-projects' }, '选一个项目开始'),
+    el('div', {}, el('h3', { id: 'v3-overview-projects' }, '项目与成果'),
       el('p', { class: 'view-hint' }, recentIds.length ? '优先展示本机最近打开的项目。' : '按本机服务返回顺序展示。')),
     el('a', { href: '#/projects', class: 'ghost-btn' }, '全部项目')),
   el('ul', { class: 'v3-overview-projects' }, ...recent.slice(0, 4).map(project =>
@@ -1182,9 +1188,13 @@ const modulePanels = el('div', { class: 'three-col spaced-top' },
       el('strong', {}, project.name),
       el('small', {}, recentIds.includes(project.id) ? '最近打开' : '已登记'),
       el('span', { class: 'v3-project-arrow', 'aria-hidden': 'true' }, '↗'))))),
-  el('div', { class: 'v3-project-followups' },
-    el('a', { href: '#/result-canvas' }, '浏览固定成果'),
-    el('a', { href: '#/knowledge' }, '查看参考与提示词'))) : null;
+  el('nav', { class: 'v3-project-followups', 'aria-label':'工作室价值入口' },
+    el('a', { href: '#/assistant' }, el('span', {class:'studio-entry-index','aria-hidden':'true'}, '01'),
+      el('div', {}, el('strong', {}, '整理灵感'), el('small', {}, '从想法、参考和方向开始')),el('span', {class:'studio-entry-arrow','aria-hidden':'true'}, '↗')),
+    el('a', { href: '#/result-canvas' }, el('span', {class:'studio-entry-index','aria-hidden':'true'}, '02'),
+      el('div', {}, el('strong', {}, '查看固定成果'),el('small', {}, '同项目作品、版本和审阅')),el('span', {class:'studio-entry-arrow','aria-hidden':'true'}, '↗')),
+    el('a', { href: '#/knowledge' }, el('span', {class:'studio-entry-index','aria-hidden':'true'}, '03'),
+      el('div', {}, el('strong', {}, '查看参考与提示词'),el('small', {}, '让下次创意复用已有资产')),el('span', {class:'studio-entry-arrow','aria-hidden':'true'}, '↗')))) : null;
   const taskHome = handoffQueue(legacyKnownEmpty, (firstUse) => {
     pageHead.hidden = firstUse;
     dashboardReference.hidden = firstUse;
@@ -1271,8 +1281,8 @@ export async function renderCurrentWork(target: HTMLElement): Promise<void> {
         el('p', {}, '核对当前任务、执行授权和固定回件。项目、执行与用量来自只读记录。'),
         el('p', { class: 'view-hint' }, '可在维护任务内查看并登记已有执行授权；暂无统一审批中心。执行授权不代表稿件通过。')),
       el('div', { class: 'page-actions' },
-        el('a', { href: '#/handoffs?create=1', class: 'primary-btn' }, '新建设计任务'),
-        el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'))),
+        el('a', { href: '#/handoffs?workCreate=1', class: 'ghost-btn' }, '新建维护任务'),
+        el('a', { href: '#/handoffs?create=1', class: 'ghost-btn' }, '新建设计任务'))),
     unifiedObservation(true),
     el('details', { class: 'v3-governance-summary' },
       el('summary', {}, '读取项目与运行摘要'),
@@ -2425,18 +2435,21 @@ export function researchFacts(data: ResearchReadback): HTMLElement {
       + `有来源 ${researchNumber(data, 'sourced_finding_count')} 条 · `
       + `无来源 ${researchNumber(data, 'unsourced_finding_count')} 条 · `
       + `来源引用合计 ${researchNumber(data, 'source_ref_total')} 个`),
-    el('p', { class: 'muted' },
-      `来源字段名取自响应（${data.source_ref_field ?? '未读回'}），置信度计数来自服务端逐词表给出（含 0），`
-      + `标注数 ${researchNumber(data, 'stated_confidence_count')}；未署名 ${researchNumber(data, 'unattributed_findings')} 条。`),
+    el('div', { class: 'research-confidence' },
     tags.length
       ? el('div', {}, ...tags.flatMap(([word, count]) => [el('span',
           { class: 'tag ' + (count ? 'info' : 'neutral') }, en(word)),
         el('span', { class: 'muted' }, String(count))]))
       : el('p', { class: 'view-hint' }, '置信度计数未读回：响应没有给出 confidence_counts，本页不代替服务发明分类。'),
     el('span', { class: 'tag ' + tagClass },
-      verdict === null || verdict === undefined ? '无完成判定词' : en(String(verdict))),
-    el('p', { class: 'view-hint' },
-      data.research_verdict_note ?? '判定说明未读回：响应没有给出 research_verdict_note。'),
+      verdict === null || verdict === undefined ? '无完成判定词' : en(String(verdict)))),
+    el('details', { class: 'research-boundaries' },
+      el('summary', {}, '证据口径与限制 · 不是质量验收或知识导出'),
+      el('p', { class: 'muted' },
+        `来源字段名取自响应（${data.source_ref_field ?? '未读回'}），置信度计数来自服务端逐词表给出（含 0），`
+        + `标注数 ${researchNumber(data, 'stated_confidence_count')}；未署名 ${Array.isArray(data.unattributed_findings) ? data.unattributed_findings.length : researchNumber(data, 'unattributed_findings')} 条。`),
+      el('p', { class: 'view-hint' },
+        data.research_verdict_note ?? '判定说明未读回：响应没有给出 research_verdict_note。'),
     el('p', { class: 'muted' },
       `本面不证明设计质量（proves_design_quality=${String(data.proves_design_quality ?? '未读回')}）`
       + `，也不是知识导出（is_knowledge_export=${String(data.is_knowledge_export ?? '未读回')}）。`),
@@ -2446,7 +2459,7 @@ export function researchFacts(data: ResearchReadback): HTMLElement {
       ...(data.does_not_prove ?? []).map((line) => el('li', { class: 'list-item' },
         el('span', {}, en(line))))),
     ...(data.does_not_prove?.length ? [] : [el('p', { class: 'view-hint' },
-      '本读回未给出 does_not_prove，因此无法说明这些数字不覆盖什么。')]));
+      '本读回未给出 does_not_prove，因此无法说明这些数字不覆盖什么。')])));
 }
 
 export function researchFindingRows(data: ResearchReadback): HTMLElement {
@@ -2464,15 +2477,19 @@ export function researchFindingRows(data: ResearchReadback): HTMLElement {
       const id = typeof record.finding_id === 'string' ? record.finding_id : '未读回';
       const superseded = !Object.prototype.hasOwnProperty.call(current, id);
       const sources = Array.isArray(record.sourceRefs) ? record.sourceRefs : [];
-      return el('li', { class: 'list-item' },
-        el('span', {}, record.claim ?? '结论正文未读回'),
-        el('span', { class: 'value-mono' }, id),
-        el('span', { class: 'tag ' + (superseded ? 'neutral' : 'info') },
-          superseded ? '已被取代' : '现行'),
-        el('span', { class: 'tag ' + (record.confidence ? 'info' : 'warn') },
-          record.confidence ? en(record.confidence) : '未标注置信度'),
-        el('span', { class: 'muted' },
-          sources.length ? `来源 ${sources.join(' · ')}` : '来源未读回'));
+      return el('li', { class: 'list-item research-finding-row' },
+        el('div', { class: 'research-finding-main' },
+          el('strong', {}, record.claim ?? '结论正文未读回'),
+          el('div', { class: 'research-finding-tags' },
+            el('span', { class: 'tag ' + (superseded ? 'neutral' : 'info') },
+              superseded ? '已被取代' : '现行'),
+            el('span', { class: 'tag ' + (record.confidence ? 'info' : 'warn') },
+              record.confidence ? en(record.confidence) : '未标注置信度'))),
+        el('details', { class: 'research-source-details' },
+          el('summary', {}, sources.length ? `来源引用 ${sources.length} 个 · 记录详情` : '来源未读回 · 记录详情'),
+          el('span', { class: 'value-mono' }, id),
+          el('p', { class: 'muted' },
+            sources.length ? `来源 ${sources.join(' · ')}` : '来源未读回')));
     }));
 }
 
@@ -2588,8 +2605,12 @@ export async function renderResearch(host: HTMLElement): Promise<void> {
     const shape = shapeNotice(data);
     body.replaceChildren(
       shape ? el('p', { class: 'error' }, `研究读回形状异常：${shape}`) : researchFacts(data),
-      researchFindingRows(data),
-      researchDecisionForm(id, data, load, outcome));
+      el('section', { class: 'panel research-results' },
+        el('h3', {}, '研究结论'),
+        researchFindingRows(data)),
+      el('details', { class: 'panel research-capture' },
+        el('summary', {}, '记录一条研究结论'),
+        researchDecisionForm(id, data, load, outcome)));
   };
   picker.onchange = (): void => { void load().catch((error) => setStatus(errMsg(error), true)); };
   host.replaceChildren(head,
@@ -2604,7 +2625,15 @@ export async function renderResearch(host: HTMLElement): Promise<void> {
 export async function renderResearchView(target: HTMLElement): Promise<void> {
   const findings = el('div', { id: 'research-findings' });
   const library = el('div', { id: 'capability-library' });
-  target.replaceChildren(findings, library);
+  target.replaceChildren(findings,
+    el('section', { class: 'panel research-related' },
+      el('div', { class: 'research-related-head' },
+        el('div', {}, el('h3', {}, '能力参考'),
+          el('p', { class: 'view-hint' }, '与研究结论独立的来源、许可、修订和资格记录。')),
+        el('a', { href: '#/capabilities', class: 'secondary' }, '打开能力目录')),
+      el('details', { class: 'research-library-disclosure' },
+        el('summary', {}, '在这里展开能力目录'),
+        library)));
   await renderResearch(findings);
   await renderCapabilityLibrary(library);
 }
@@ -3001,22 +3030,16 @@ export async function renderCapabilityLibrary(target: HTMLElement,
     const duplicates = keep.length - unique.length;
     body.replaceChildren(...unique.map((c) => el('tr', {},
       el('td', {},
-        el('strong', {}, c.id),
-        el('div', { class: 'muted' }, `${c.kind} · ${c.sourceType ?? '未分类'}`),
-        // The withdrawal instruction is part of the record, not an afterthought: the
-        // plan asks for upgrade/withdraw with source references, and this is the
-        // recorded path for exactly this candidate.
-        c.removalPath ? el('details', { class: 'capability-withdraw' },
-          el('summary', {}, '撤回路径'),
-          el('p', { class: 'mono' }, c.removalPath)) : '',
-        // DL-UI-U03: 详情随记录一起读回，不另开一页去猜。
-        capabilityDetail(c),
-        // R2 §5: 完整详情要有自己的地址，才谈得上"被重新找到"。行内展开是速览，
-        // 这个按钮把地址换成本条记录的稳定 ID。
-        el('button', { type: 'button', class: 'secondary capability-open',
-          'aria-label': `查看 ${c.id} 的完整详情`,
-          onclick: () => { window.location.hash = capabilityDetailHash(c.id); } },
-          '查看详情')),
+        el('div', { class: 'capability-index-label' },
+          el('div', { class: 'capability-index-title' },
+            el('strong', {}, c.id),
+            el('span', { class: 'muted' }, `${c.kind} · ${c.sourceType ?? '未分类'}`)),
+          // The stable detail address retains the entire record, including withdrawal,
+          // rights, full revision, evidence and all axes; do not duplicate those on each row.
+          el('button', { type: 'button', class: 'secondary capability-open',
+            'aria-label': `查看 ${c.id} 的完整详情`,
+            onclick: () => { window.location.hash = capabilityDetailHash(c.id); } },
+            '查看详情'))),
       el('td', {}, c.license ?? '（无记录）'),
       el('td', {}, c.disposition ?? '—'),
       el('td', {}, c.presence ?? '—'),
@@ -3024,7 +3047,7 @@ export async function renderCapabilityLibrary(target: HTMLElement,
         // A revision recovered by exact repository-path join is the only green here;
         // unresolved and not-verified are warnings, never blanks.
         class: 'tag ' + (c.revisionState === 'VERIFIED' ? 'ok' : 'warn'),
-      }, en(c.revisionState)), c.revision ? el('div', { class: 'mono' }, c.revision) : ''), 
+      }, en(c.revisionState))),
       el('td', {}, c.qualified === null
         ? el('span', { class: 'tag neutral' }, '未判定')
         : el('span', { class: 'tag info' }, String(c.qualified))),
@@ -3097,27 +3120,30 @@ export async function renderCapabilityLibrary(target: HTMLElement,
     relatedViews('能力地图相关入口', [['#/domains', '按领域浏览'], ['#/tools', '工具与连接状态'], ['#/settings', '设置与本机诊断']]),
     el('div', { class: 'panel' },
       el('h3', {}, `能力记录（${data.counts.total}）`),
+      el('details', { class: 'capability-index-notes' },
+        el('summary', {}, '许可分布、修订与资格统计'),
       el('p', { class: 'view-hint' },
         `许可分布 ${Object.entries(data.counts.byLicense).map(([k, v]) => `${k} ${v}`).join(' · ')}`
         + `；修订 ${Object.entries(data.counts.byRevisionState).map(([k, v]) => `${k} ${v}`).join(' · ')}`
         + `；资格判定 ${data.counts.qualificationVerdicts}（合格 ${data.counts.qualifiedTrue}`
         + ` / 不合格 ${data.counts.qualifiedFalse} / 未裁定 ${data.counts.qualificationNotAdjudicated}）`
-        + `。本视图不安装、不取证、不代签许可。`),
+        + `。本视图不安装、不取证、不代签许可。`)),
       tabsBox,
       el('div', { class: 'project-picker capability-facets' },
         el('label', { class: 'capability-filter' }, '关键词', filter),
         ...facetPicks.map((f) => el('label', { class: 'capability-filter' },
           f.label, f.select))),
       active,
-      el('div', { class: 'table-wrap', tabindex: '0', role: 'region',
-        'aria-label': '能力目录表（可横向滚动）' },
+      el('div', { class: 'table-wrap capability-index-scroll', tabindex: '0', role: 'region',
+        'aria-label': '能力目录表（可横向与纵向滚动）' },
         el('table', { class: 'table' },
           el('thead', {}, el('tr', {},
             ...TABLE_COLUMNS.map((h) => el('th', {}, h)))),
           body))),
-    ...(evidencePanel ? [evidencePanel] : []),
-    el('div', { class: 'panel' },
-      el('h3', {}, '分类轴现状'),
+    ...(evidencePanel ? [el('details', { class: 'panel capability-index-notes' },
+      el('summary', {}, '设计能力有效证据'), evidencePanel)] : []),
+    el('details', { class: 'panel capability-index-notes' },
+      el('summary', {}, '分类轴现状'),
       el('p', { class: 'view-hint' },
         `已连接候选分类 ${data.classification?.joined ?? 0} / ${data.counts.total} 条。`
         + (data.classification?.unclassifiedAxes?.length
@@ -3126,9 +3152,10 @@ export async function renderCapabilityLibrary(target: HTMLElement,
         + ` ${data.classification?.note ?? ''}`),
       el('p', { class: 'view-hint' },
         '热度取自 GitHub 观测并带观测时间；策略明确 popularityIsNotQuality，因此它不参与排序或判定。')),
-    el('div', { class: 'panel' },
-      el('h3', {}, '研究结论'),
-      el('p', { class: 'view-hint' }, '研究结论已改为读本项目的持久化路由，在本页上方读回；这里保留登记表卡片本身，不再声称缺少路由。'),
+    el('details', { class: 'panel capability-index-notes' },
+      el('summary', {}, '研究结论与能力登记'),
+      el('p', { class: 'view-hint' }, '项目研究结论从持久化项目路由读回；这里是独立的能力登记。'),
+      el('a', { href: '#/research', class: 'secondary' }, '打开研究洞察'),
       researchCard ? capabilityCard(researchCard) : el('p', { class: 'view-hint' }, '（登记表无此项）')),
     capabilityDrawer(rows, opts.openId ?? null),
     ...shapeNoticeRows(data));
@@ -3204,6 +3231,7 @@ function capabilityDrawer(rows: readonly CapabilityRecord[],
         + ` · ${found.popularity.observedAt?.slice(0, 10) ?? '未记时间'}`
       : '未观测'),
     found.removalPath ? row('撤回路径', el('span', { class: 'mono' }, found.removalPath)) : '',
+    capabilityDetail(found),
     el('h4', {}, '分类轴'),
     el('p', { class: 'uif-spec-note' },
       '轴值来自候选分类账；为空的轴显示"未分类"而不是 0，也不由界面代填——填它是人工分类判断，'
@@ -3468,6 +3496,9 @@ export async function renderAutomationConnectors(target: HTMLElement): Promise<v
   const notice = shapeNotice(answer);
   const rows = answer.connectors ?? [];
   const counts = answer.counts;
+  const disconnected = Boolean(disconnectedNotice(answer));
+  const rowsUnread = disconnected || shapeFieldMissing(answer, 'connectors');
+  const countsUnread = disconnected || shapeFieldMissing(answer, 'counts');
 
   const pageHead = el('div', { class: 'page-head' },
     el('div', {},
@@ -3476,34 +3507,64 @@ export async function renderAutomationConnectors(target: HTMLElement): Promise<v
         '查看登记、证据与启用状态；本页不调用连接器。')),
     el('div', { class: 'page-actions' }));
 
-  // 每个数字都从这次读回的行里现算，页面不抄包里那句话，也不把"列得出工具"读成能力数。
-  const kpis = el('div', { class: 'kpi-grid' },
-    kpiCard(String(rows.length), '已登记连接器', '本项目注册表与投递包登记的条数'),
-    kpiCard(String(counts.probed_by_design_lab), '本项目已探测', '为零就是说从未探测过，不是探测失败'),
-    kpiCard(String(counts.enabled), '已启用', 'owner 2026-10-28 未授权启用任何一个'),
-    kpiCard(String(counts.native_tool_calls_executed), '原生工具调用',
-      '本轮为零；包里逐条 nativeToolCalled:false'));
-
-  const table = el('ul', { class: 'list' }, ...rows.map((row) => el(
-    'li', { class: 'list-item' },
-    el('div', {},
-      el('strong', {}, row.id),
-      el('small', {}, [
-        row.transport ?? '传输未声明',
-        row.design_lab_state,
-        row.design_lab_enabled ? '已启用' : '未启用',
-        row.activation === 'NOT_ACTIVATED_BY_OWNER' ? 'owner 明确不启用' : '未申请启用',
-        row.handshaked_in_pack_evidence
-          ? `包内证据：握手过，列得 ${row.tools_listed_in_pack_evidence ?? 0} 条工具`
-          : '包内证据：未握手',
-        row.same_named_project_adapters.length
-          ? `同名既有注册行 ${row.same_named_project_adapters.length} 条（仅同名，未判定同一上游）`
-          : '本项目此前没有同名注册行',
-        `权利 ${row.rights}`,
-      ].join(' · '))),
-    el('div', { class: 'actions' },
-      el('span', { class: `tag ${row.design_lab_enabled ? 'info' : 'warn'}` },
-        row.design_lab_enabled ? '已启用' : '未启用')))));
+  // A missing or disconnected readback is not zero. Pack evidence is never the
+  // local probe state, and neither implies activation.
+  const metric = (label: string, value: unknown, unread: boolean) =>
+    el('div', { class: 'connector-metric' },
+      el('span', {}, label),
+      el('strong', {}, unread || typeof value !== 'number' ? '未读回' : String(value)));
+  const kpis = el('div', { class: 'connector-metrics', role: 'status' },
+    metric('已登记', rows.length, rowsUnread),
+    metric('本项目已探测', counts?.probed_by_design_lab, countsUnread),
+    metric('已启用', counts?.enabled, countsUnread),
+    metric('原生调用', counts?.native_tool_calls_executed, countsUnread));
+  const search = el('input', { id: 'connector-search', class: 'input', type: 'search',
+    'aria-label': '搜索连接器', placeholder: '名称、传输、探测状态或权利' });
+  const enabled = el('select', { id: 'connector-enabled', class: 'input', 'aria-label': '按启用状态筛选' },
+    el('option', { value: '' }, '全部启用状态'),
+    el('option', { value: 'enabled' }, '已启用'),
+    el('option', { value: 'disabled' }, '未启用'));
+  const filterCount = el('span', { class: 'view-hint', role: 'status' });
+  const table = el('div', { class: 'table-wrap connector-table', tabindex: '0', role: 'region',
+    'aria-label': '连接器登记表（可滚动）' });
+  const paint = (): void => {
+    const term = search.value.trim().toLocaleLowerCase();
+    const filtered = rows.filter(row => (!term || [row.id, row.transport, row.design_lab_state,
+      row.activation, row.rights].some(value => String(value ?? '').toLocaleLowerCase().includes(term)))
+      && (!enabled.value || (enabled.value === 'enabled'
+        ? row.design_lab_enabled === true : row.design_lab_enabled === false)));
+    filterCount.textContent = rowsUnread ? '未读回' : `显示 ${filtered.length} / ${rows.length} 项`;
+    if (!filtered.length) {
+      table.replaceChildren(el('p', { class: 'view-hint' }, rowsUnread
+        ? '连接器清单未读回，不能判定为空。' : rows.length
+          ? '没有匹配的连接器，清除筛选即可回看。' : '已读回的连接器登记为空。'));
+      return;
+    }
+    table.replaceChildren(el('table', { class: 'table' },
+      el('thead', {}, el('tr', {}, ...['连接器 / 传输', '本项目探测', '启用状态', '包内证据', '权利与登记'].map(label =>
+        el('th', { scope: 'col' }, label)))),
+      el('tbody', {}, ...filtered.map(row => el('tr', {},
+        el('th', { scope: 'row' }, el('strong', {}, row.id),
+          el('small', { class: 'connector-transport' }, row.transport ?? '传输未声明')),
+        el('td', {}, row.design_lab_state ?? '未读回'),
+        el('td', {}, el('span', { class: 'tag ' + (row.design_lab_enabled === true ? 'info' : 'warn') },
+          row.design_lab_enabled === true ? '已启用' : row.design_lab_enabled === false ? '未启用' : '未读回')),
+        el('td', {}, row.handshaked_in_pack_evidence === true
+          ? `握手过 · ${row.tools_listed_in_pack_evidence ?? '未读回'} 条工具`
+          : row.handshaked_in_pack_evidence === false ? '未握手' : '未读回'),
+        el('td', {}, el('strong', {}, row.rights ?? '未读回'),
+          el('details', { class: 'connector-row-details' },
+            el('summary', {}, '查看登记依据'),
+            el('p', {}, row.activation === 'NOT_ACTIVATED_BY_OWNER' ? 'owner 明确不启用'
+              : String(row.activation) === 'NOT_REQUESTED' ? '未申请启用'
+              : row.activation ? '启用登记：' + row.activation : '启用登记未读回'),
+            el('p', {}, !Array.isArray(row.same_named_project_adapters) ? '同名注册行未读回' : row.same_named_project_adapters.length
+              ? `同名既有注册行 ${row.same_named_project_adapters.length} 条（仅同名，未判定同一上游）`
+              : '本项目此前没有同名注册行'))))))));
+  };
+  search.oninput = paint;
+  enabled.onchange = paint;
+  paint();
 
   const closed = el('section', { class: 'panel' },
     el('p', { class: 'eyebrow' }, 'NOT ACTIVATED'),
@@ -3531,12 +3592,14 @@ export async function renderAutomationConnectors(target: HTMLElement): Promise<v
 
   target.replaceChildren(pageHead,
     ...(notice ? [el('p', { class: 'error', role: 'alert' }, `未读回：${notice}`)] : []),
-    el('section', { class: 'panel connector-register' }, el('h3', {}, '连接器登记'), table),
+    el('section', { class: 'panel connector-register' }, el('h3', {}, '连接器登记'), kpis,
+      el('p', { class: 'view-hint' }, '包内握手不等于本项目已探测；已登记不等于已启用。'),
+      el('div', { class: 'connector-filters' }, search, enabled, filterCount), table),
     el('details', { class: 'workspace-disclosure' }, el('summary', {}, '读回口径与未启用范围'),
       el('p', {}, answer.meaning, ' · ', answer.unprobedMeans),
       el('p', {}, el('span', { class: 'value-mono' }, `注册表 ${answer.registry_state}`), ' · ',
         el('span', { class: 'value-mono' }, `投递包 ${answer.pack_state}`)),
-      kpis, closed, claims));
+      closed, claims));
 }
 
 export async function renderDomains(target: HTMLElement,
@@ -4106,7 +4169,7 @@ function kbEntryBlocks(doc: KnowledgeEntryView,
         doc.revision === recommendedRevision ? '推荐版本' : '非推荐版本'),
       el('span', { class: 'tag neutral' }, `r${doc.revision}`)),
     el('p', { class: 'kb-body' }, doc.body),
-    el('ul', { class: 'list' },
+    el('ul', { class: 'list kb-record-metadata' },
       valueRow('摘要', doc.summary, true),
       valueRow('适用场景', doc.applicability, true),
       valueRow('边界与反例', doc.limits, true),
@@ -4354,9 +4417,10 @@ function kbDetailPanel(
       el('button', { type: 'button', class: 'ghost-btn',
         onclick: () => actions.importReplace(doc) }, '导入新版本并替代'),
     ] : [];
-    versionHost.replaceChildren(...blocks,
-      el('h4', {}, '来源与许可'), el('ul', { class: 'list' }, ...kbSourceRows(doc.source)),
-      el('div', { class: 'kb-actions' }, ...actionsForVersion, copyButton), copyNote);
+    versionHost.replaceChildren(...blocks.slice(0, 2),
+      el('div', { class: 'kb-actions' }, ...actionsForVersion, copyButton), copyNote,
+      el('h4', {}, '来源与许可'), el('ul', { class: 'list kb-record-source' }, ...kbSourceRows(doc.source)),
+      el('h4', {}, '条目元信息'), ...blocks.slice(2));
   }
   latestButton.onclick = () => showVersion(current, true);
   oldButton.onclick = () => showVersion(recommended, false);
@@ -4782,7 +4846,16 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       // 修订历史、推荐版本），而这六样在选中后会各自带标题出现——先列一遍等于让读者
       // 在空面板上背一遍目录。
       el('p', { class: 'muted' }, '在左侧选择一条条目查看详情。')));
-  const detailHost = el('div', { id: 'kb-detail' }, detailNote, detailContent);
+  const closeDetail = el('button', { type: 'button', class: 'ghost-btn kb-close-detail',
+    'aria-label': '关闭条目详情', title: '关闭详情，继续浏览' }, '关闭详情');
+  const detailHost = el('aside', { id: 'kb-detail', hidden: true, 'aria-label': '条目检视器' },
+    el('div', { class: 'kb-inspector-bar' }, el('strong', {}, '条目检视'), closeDetail), detailNote, detailContent);
+  const emptyKnowledgeAction = el('div', { class: 'studio-empty-actions', role: 'status' });
+  const emptyInspector = el('aside', { class:'studio-inspection-empty kb-empty-inspector', 'aria-label':'条目详情入口' },
+    el('span', {class:'studio-detail-kicker'}, 'KNOWLEDGE RECORD / 资源检视'),
+    el('h3', {}, '从条目选择开始'), el('p', {}, '在左侧选择已登记资源，对照正文和固定版本再使用。'),
+    el('ol', {class:'studio-inspection-guide'}, el('li', {}, '正文与固定修订'), el('li', {}, '来源、许可和引用范围'), el('li', {}, '历史判断及适用工具')),
+    el('p', {class:'view-hint'}, '这里只显示本机读回；未读回时不推定已入库或授权。'), emptyKnowledgeAction);
   const formHost = el('div', { id: 'kb-form' });
   const notes = el('div', { id: 'kb-notes' });
 
@@ -4790,6 +4863,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
   let licenseStates: string[] = [];
   let shown = 0;
   let selectedId = '';
+  let pendingDetailId = '';
   let visibleIds = new Set<string>();
   // Each GET owns its generation. The last user intent, not the last HTTP reply,
   // owns the visible list/detail and their write controls.
@@ -4854,6 +4928,8 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       notes.replaceChildren();
       meta.replaceChildren(el('p', { class: 'error' },
         `检索失败：${errMsg(error)}（列表已清空，避免把上一次的答案留在这里）`));
+      emptyKnowledgeAction.replaceChildren(el('p', {}, '检索未完成，无法确认资源数量。'),
+        el('button', {type:'button',class:'ghost-btn',onclick:()=>{void runSearch(0);}}, '重新读取'));
       return null;
     }
   };
@@ -4885,9 +4961,36 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
     }));
   }
 
-  async function openDetail(id: string): Promise<void> {
-    const revision = ++detailRevision;
+  closeDetail.onclick = (): void => {
+    const previous = selectedId || pendingDetailId;
+    ++detailRevision; // cancel any late GET; do not affect a separate edit form
+    pendingDetailId = '';
     selectedId = '';
+    for (const button of results.querySelectorAll<HTMLButtonElement>('.kb-open')) {
+      button.removeAttribute('aria-current');
+    }
+    detailHost.hidden = true;
+    detailHost.scrollTop = 0;
+    emptyInspector.hidden = false;
+    detailNote.replaceChildren();
+    detailContent.replaceChildren();
+    const trigger = [...results.querySelectorAll<HTMLButtonElement>('.kb-open')]
+      .find(button => button.dataset.knowledgeEntry === previous);
+    (trigger ?? query).focus();
+  };
+
+  async function openDetail(id: string): Promise<void> {
+    const sameSelection = selectedId === id && !detailHost.hidden;
+    const previousScroll = detailHost.scrollTop;
+    const revision = ++detailRevision;
+    pendingDetailId = id;
+    selectedId = '';
+    for (const button of results.querySelectorAll<HTMLButtonElement>('.kb-open')) {
+      button.removeAttribute('aria-current');
+    }
+    detailHost.hidden = false;
+    if (!sameSelection) detailHost.scrollTop = 0;
+    emptyInspector.hidden = true;
     detailNote.replaceChildren();
     detailContent.replaceChildren(el('p', { class: 'view-loading' }, '正在读回条目…'));
     try {
@@ -4905,12 +5008,14 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
           throw new Error('没有读回此提示词。不会用其它类别或旧内容替代。');
       }
       selectedId = id;
+      pendingDetailId = '';
       for (const button of results.querySelectorAll<HTMLButtonElement>('.kb-open')) {
         if (button.dataset.knowledgeEntry === id) button.setAttribute('aria-current', 'true');
         else button.removeAttribute('aria-current');
       }
       renderDetail(detail);
       setDetailOutside(!visibleIds.has(id));
+      if (sameSelection) detailHost.scrollTop = previousScroll;
     } catch (error) {
       if (revision !== detailRevision) return;
       detailContent.replaceChildren(el('p', { class: 'error' }, `条目读回失败：${errMsg(error)}`));
@@ -4947,15 +5052,31 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       badges.push(el('span', { class: 'tag warn' },
         `推荐 r${row.recommended_revision} · 非最新`));
     }
+    // These chips are the actual indexed labels, never decorative examples.
+    // Clicking a tag uses the same exact filter and list generation guard as
+    // the advanced form; reveal and focus that field so the filter is explicit.
+    const filters: Array<[string, HTMLInputElement, string[]]> = [
+      ['领域', domain, Array.isArray(row.domain_tags) ? row.domain_tags : []],
+      ['任务', task, Array.isArray(row.task_tags) ? row.task_tags : []],
+      ['工具', targetTool, row.target_tools],
+    ];
+    const chips = filters.flatMap(([label, input, values]) =>
+      [...new Set(values)].filter(value => typeof value === 'string' && value.trim()).map(value =>
+        el('button', { type: 'button', class: 'kb-filter-chip',
+          'aria-label': '按' + label + '标签筛选：' + value,
+          onclick: () => { input.value = value; tagFilters.open = true; input.focus(); void runSearch(0); }
+        }, label + ' · ' + value)));
     return el('li', { class: 'list-item kb-row' },
       el('div', { class: 'kb-row-main' },
         el('button', { type: 'button', class: 'kb-open', dataset: { knowledgeEntry: row.knowledge_entry_id },
           ...(selectedId === row.knowledge_entry_id ? { 'aria-current': 'true' } : {}),
           onclick: () => { void openDetail(row.knowledge_entry_id); } },
           el('strong', {}, row.title)),
-        el('small', {}, row.summary),
-        el('small', {}, `适用：${targets}`),
-        el('small', {}, `来源版本：${row.source_version || '未记录'} · 许可：${row.license || '未记录'}（${row.license_status || '未记录'}）`),
+        el('small', { class: 'kb-row-summary' }, row.summary),
+        el('div', { class: 'kb-row-meta' },
+          el('small', {}, `适用：${targets}`),
+          el('small', {}, `来源版本：${row.source_version || '未记录'} · 许可：${row.license || '未记录'}（${row.license_status || '未记录'}）`)),
+        ...(chips.length ? [el('div', { class: 'kb-row-tags', 'aria-label': '条目标签' }, ...chips)] : []),
         ...(why ? [el('small', { class: 'muted' }, why)] : [])),
       el('div', { class: 'kb-badges' }, ...badges));
   };
@@ -5008,14 +5129,24 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       for (const row of data.entries) visibleIds.add(row.knowledge_entry_id);
     }
     setDetailOutside(Boolean(selectedId) && !visibleIds.has(selectedId));
+    emptyKnowledgeAction.replaceChildren();
     if (!data.entries.length) {
-      const condition = Boolean(data.query) || activeFilters.length > 0;
+      // The PROMPT route has an inherent type scope, not a user-applied filter.
+      const condition = Boolean(data.query || data.filters.domain || data.filters.task || data.filters.target || (!promptOnly && data.filters.type));
+      const uncertain = Boolean(offline || pendingNotice || typeof data.total !== 'number' || data.total !== 0);
+      if (uncertain) emptyKnowledgeAction.replaceChildren(el('p', {}, '清单未完整核对，先重新读取。'),
+        el('button', {type:'button',class:'ghost-btn',onclick:()=>{void runSearch(0);}}, '重新读取'));
+      else if (condition) emptyKnowledgeAction.replaceChildren(el('p', {}, '本次条件没有命中，可返回该资源类型的完整目录。'),
+        el('button', {type:'button',class:'ghost-btn',onclick:()=>{clearButton.click();}}, '清除筛选'));
+      else emptyKnowledgeAction.replaceChildren(el('p', {}, promptOnly ? '当前没有已存提示词，可以先登记可复用内容。' : '当前没有已存条目，可以先登记本机参考。'),
+        el('div', {class:'actions'}, el('button', {type:'button',class:'primary-btn',onclick:()=>openForm('create',null,null)}, promptOnly?'新增提示词':'新增条目'),
+          el('button', {type:'button',class:'ghost-btn',onclick:()=>openForm('import',null,null)}, '导入条目')));
       // 离线时原因已在顶部说过，这个面板只说「这里是空的、因为没读到」。
       // 改前第二行直接铺 `offline` 全文（「未连接本机设计服务」），于是同一屏里
       // 这句话出现第三次。诚实性不靠重复：面板标题「未读回」本身已经说明它不是 0 条。
       results.append(el('li', { class: 'list-item' },
         el('div', {},
-          el('strong', {}, offline ? '未读回'
+          el('strong', {}, uncertain ? '未核对完整清单'
             : (condition ? '没有符合条件的结果' : '当前没有条目')),
           el('small', {}, offline ? '连接服务后这里才有条目。'
             : data.explanation
@@ -5120,7 +5251,7 @@ export async function renderKnowledgeLibrary(target: HTMLElement): Promise<void>
       el('p', { class: 'view-hint' }, '检索词匹配标题、摘要与正文，不扩写近义词、不调用模型；标签筛选是精确匹配。')),
     meta,
     formHost,
-    el('div', { class: 'split kb-split' }, listPanel, detailHost),
+    el('div', { class: 'split kb-split studio-knowledge-workspace' }, listPanel, detailHost, emptyInspector),
     ...(!promptOnly ? [el('details', { class: 'advanced' },
       el('summary', {}, '外部来源与授权边界'),
       el('div', { class: 'advanced-body' },
@@ -5454,6 +5585,11 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   function showFieldRefusal(control: HTMLElement, message: string): void {
     formError.textContent = message;
     if (control.id) formError.setAttribute('data-for', control.id);
+    // A refused field may be within a collapsed optional section. Reveal it before focus.
+    for (let disclosure = control.closest('details'); disclosure;
+         disclosure = disclosure.parentElement?.closest('details') ?? null) {
+      disclosure.open = true;
+    }
     const row = control.closest('.field-row') ?? control;
     const slot = row.closest('.as-row') ?? row;
     slot.parentNode?.insertBefore(formError, slot.nextSibling);
@@ -5599,9 +5735,8 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   addShot.onclick = () => addShotRow();
 
   const more = el('details', { class: 'advanced', id: 'as-advanced' },
-    el('summary', {}, '更多设置（设计建议、约束与外部步骤）'),
+    el('summary', {}, '更多设置（品牌、角色、分镜与外部步骤）'),
     el('div', { class: 'advanced-body as-more' },
-      el('label', { class: 'field-row' }, el('span', {}, '设计建议'), creative),
       el('label', { class: 'field-row' }, el('span', {}, '品牌约束'), brand),
       el('label', { class: 'field-row' }, el('span', {}, '角色约束'), role),
       el('label', { class: 'field-row' }, el('span', {}, '镜头 / 视角'), lens),
@@ -5614,28 +5749,33 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
       el('label', { class: 'field-row' }, el('span', {}, '边界（不做什么）'), limits),
       el('label', { class: 'field-row' }, el('span', {}, '外部步骤'), stepText)));
 
-  const form = el('form', { class: 'panel as-form', id: 'as-form' },
-    el('h3', {}, '你想完成什么设计？'),
+  const creativeDetails = el('details', { class: 'advanced', id: 'as-creative-details' },
+    el('summary', {}, '补充创意（可选）'),
+    el('div', { class: 'advanced-body' },
+      el('label', { class: 'field-row' }, el('span', {}, '设计建议'), creative)));
+  const referenceDetails = el('details', { class: 'advanced', id: 'as-reference-details' },
+    el('summary', {}, '参考附件（可选） · ', referenceCount),
+    el('div', { class: 'advanced-body' },
+      el('div', { class: 'as-row' },
+        el('label', { class: 'field-row' }, el('span', {}, '参考来源'), assetSelect),
+        addReference),
+      referenceList));
+
+  const form = el('form', { class: 'panel as-form as-idea-first', id: 'as-form' },
+    el('h3', {}, '从一个想法开始'),
     el('p', { class: 'view-hint' },
-      '写下目标就能保存一条方案。保存的是方案本身，不是一次模型运行；'
-      + '工具与模型不在这里选，稍后在工具交接里补。'),
+      '先把灵感或目标记下来，不必马上进入制作。保存的是方案记录，不是一次模型运行。'),
     el('label', { class: 'field-row' }, el('span', {}, '需求'), objective),
     objectiveMeta,
-    el('div', { class: 'as-row' },
+    el('div', { class: 'as-row as-idea-required' },
       el('label', { class: 'field-row' }, el('span', {}, '工作区'), workspace),
-      workspaceNameRow),
-    el('label', { class: 'field-row' }, el('span', {}, '参考附件'),
-      el('div', { class: 'as-row' }, assetSelect, addReference, referenceCount)),
-    referenceList,
-    el('div', { class: 'as-row' },
-      // A <label> cannot wrap a group of labelled chips (label inside label), and the group
-      // carries its own accessible name, so this row is a plain .field-row container.
-      el('div', { class: 'field-row' }, el('span', {}, '输出类型'), outputType),
+      workspaceNameRow,
       el('label', { class: 'field-row' }, el('span', {}, '记录人'), author)),
-    more,
-    formError,
-    formStatus,
-    el('div', { class: 'as-actions' }, submit, cancelEdit));
+    el('div', { class: 'field-row' }, el('span', {}, '输出类型（保存时必选）'), outputType),
+    formError, formStatus,
+    el('div', { class: 'as-actions as-idea-save' }, submit, cancelEdit),
+    creativeDetails, referenceDetails, more,
+    el('p', { class: 'view-hint' }, '工具与模型不必现在决定；准备好以后再进入制作与交接。'));
 
   // ---- 最近的方案 ------------------------------------------------------------
   // ---- 方案找回（DL-KB-12）----------------------------------------------------
@@ -5673,10 +5813,11 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   planSearch.addEventListener('input', () => { keepFilters(); renderPlans(); });
   planTypeFilter.addEventListener('change', () => { keepFilters(); renderPlans(); });
   planStateFilter.addEventListener('change', () => { keepFilters(); renderPlans(); });
-  const planList = el('ul', { class: 'list', id: 'as-list' });
+  const planList = el('ul', { class: 'list', id: 'as-list', tabindex: '0',
+    'aria-label': '已读回方案列表（可滚动）' });
   const listMeta = el('p', { class: 'view-hint', id: 'as-list-meta' });
-  const listPanel = el('section', { class: 'panel' },
-    el('h3', {}, '最近的方案'),
+  const listPanel = el('section', { class: 'panel as-recent-plans' },
+    el('h3', {}, '最近的方案与灵感'),
     el('div', { class: 'as-row' },
       el('label', { class: 'field-row' }, el('span', {}, '找回'), planSearch),
       el('label', { class: 'field-row' }, el('span', {}, '类型'), planTypeFilter),
@@ -5710,6 +5851,10 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   // 方案编号，用来把成功话说准（新建了一条，编号是服务铸的）。它不改变提交走哪条路由。
   let duplicateFrom = '';
   let busy = false;
+  let workspaceRevision = 0;
+  let referenceRevision = 0;
+  let plansRevision = 0;
+  let detailRevision = 0;
   let vocabularyNotice = '';
   let workspaceNotice = '';
   let plansNotice = '';
@@ -5730,18 +5875,16 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
     return answer;
   }
 
-  async function loadPlans(projectId: string): Promise<AssistancePlanListView> {
+  async function loadPlans(projectId: string): Promise<{ answer: AssistancePlanListView; notice: string }> {
     const answer = await apiOrEmpty<AssistancePlanListView>(
       `/projects/${projectId}/assistance-plans?limit=20`, OFFLINE.assistancePlans);
-    plansNotice = shapeNotice(answer);
-    return answer;
+    return { answer, notice: shapeNotice(answer) };
   }
 
-  async function loadAssets(projectId: string): Promise<AssetListResponse> {
+  async function loadAssets(projectId: string): Promise<{ answer: AssetListResponse; notice: string }> {
     const answer = await apiOrEmpty<AssetListResponse>(
       `/projects/${projectId}/assets`, OFFLINE.assets);
-    assetsNotice = shapeNotice(answer);
-    return answer;
+    return { answer, notice: shapeNotice(answer) };
   }
 
   // The knowledge library is global, so this is read once per screen rather than per
@@ -5761,13 +5904,14 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   // 参考可以是五种类型，服务五种都收（`REFERENCE_KINDS`）。之前选择器只给得出两种，
   // 于是"真实需求与参考"这一环在界面上是断的：brief、方向、提示词结果都在这个项目里存着，
   // 也各有读路由，用户却没法把它们挂进方案。三条清单一起读，一条读不到不拖垮另外两条。
-  async function loadProjectChoices(projectId: string): Promise<void> {
+  async function loadProjectChoices(projectId: string, revision: number): Promise<void> {
     const [briefs, directions, results] = await Promise.all([
       apiOrEmpty<BriefListResponse>(`/projects/${projectId}/briefs`, OFFLINE.briefs),
       apiOrEmpty<DirectionListResponse>(`/projects/${projectId}/directions`, OFFLINE.directions),
       apiOrEmpty<PromptResultsResponse>(`/projects/${projectId}/prompt-results`,
                                         OFFLINE.promptResults),
     ]);
+    if (revision !== referenceRevision || projectId !== selected) return;
     // 每个 result_id 在服务里按修订存成多行，而方案引用它时钉的是当时最大的那一版，
     // 所以一个编号只在清单里出现一次。
     const latestResult = new Map<string, PromptResultRow>();
@@ -5995,14 +6139,21 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   }
 
   async function refreshPlans(): Promise<void> {
-    if (!selected) {
+    const revision = ++plansRevision;
+    const projectId = selected;
+    if (!projectId) {
       plans = [];
       planAnswer = OFFLINE.assistancePlans;
       plansNotice = '';
       renderPlans();
       return;
     }
-    const answer = await loadPlans(selected);
+    plans = [];
+    plansNotice = '正在读回这个工作区的方案…';
+    renderPlans();
+    const { answer, notice } = await loadPlans(projectId);
+    if (revision !== plansRevision || projectId !== selected) return;
+    plansNotice = notice;
     plans = answer.plans;
     planAnswer = answer;
     renderPlans();
@@ -6011,7 +6162,9 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   // 换工作区时要重读的是"这一份方案能引用什么"：素材、它自己的 brief／方向／提示词结果，
   // 外加全局库（那一份由 loadKnowledgeChoices 读一次，不随工作区变）。
   async function refreshReferenceSources(): Promise<void> {
-    if (!selected) {
+    const revision = ++referenceRevision;
+    const projectId = selected;
+    if (!projectId) {
       assets = [];
       assetAnswer = OFFLINE.assets;
       assetsNotice = '';
@@ -6021,10 +6174,19 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
       renderReferences();
       return;
     }
-    const answer = await loadAssets(selected);
+    assets = [];
+    assetAnswer = OFFLINE.assets;
+    projectChoices = [];
+    assetsNotice = '正在读回这个工作区的素材…';
+    projectNotice = '正在读回这个工作区的需求、方向和提示词…';
+    fillAssets();
+    renderReferences();
+    const { answer, notice } = await loadAssets(projectId);
+    if (revision !== referenceRevision || projectId !== selected) return;
+    assetsNotice = notice;
     assets = answer.assets;
     assetAnswer = answer;
-    await loadProjectChoices(selected);
+    await loadProjectChoices(projectId, revision);
   }
 
   // ---- 方案详情 --------------------------------------------------------------
@@ -6762,6 +6924,7 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
       // out of the field the designer is most likely to continue from.
       objective.focus();
     }
+    if (creative.value.trim()) creativeDetails.open = true;
     formStatus.textContent = `这台机器上有一份未完成的编辑（${new Date(saved.savedAt)
       .toLocaleString()}），已经放回表单：它只在本机，超过 24 小时就不再拿回来，保存成功后会清掉。`
       + '输出类型按这条方案原本的类型与服务读回的词表，参考与附件不在草稿里，需要重新挑。';
@@ -6818,6 +6981,8 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
     submit.textContent = submitLabel;
     cancelEdit.classList.remove('as-hidden');
     more.open = true;
+    creativeDetails.open = focusTarget === creative || Boolean(creative.value.trim());
+    referenceDetails.open = references.length > 0;
     formStatus.textContent = statusLine;
     clearFieldRefusal();
     // The draft comes last: it is the work this person did after opening this revision, so it goes
@@ -6852,14 +7017,21 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
   }
 
   async function openPlan(planId: string): Promise<void> {
-    if (!selected) return;
+    const projectId = selected;
+    const revision = ++detailRevision;
+    if (!projectId) return;
     detailHost.replaceChildren(el('p', { class: 'view-loading' }, '正在读回方案…'));
     try {
       const answer = await api<AssistancePlanReadback>(
-        `/projects/${selected}/assistance-plans/${planId}`);
+        `/projects/${projectId}/assistance-plans/${planId}`);
+      if (revision !== detailRevision || projectId !== selected || !detailHost.isConnected) return;
+      if (answer.project_id !== projectId || answer.plan_id !== planId) {
+        throw new Error('读回方案身份与所选工作区或方案不符');
+      }
       renderDetail(answer);
-      document.getElementById('as-plan')?.scrollIntoView({ block: 'start' });
+      detailHost.querySelector<HTMLElement>('#as-plan')?.scrollIntoView({ block: 'start' });
     } catch (error) {
+      if (revision !== detailRevision || projectId !== selected || !detailHost.isConnected) return;
       detailHost.replaceChildren(
         el('p', { class: 'error' }, `方案读回失败：${assistanceRefusal(error)}`),
         el('button', { type: 'button', class: 'ghost-btn',
@@ -7032,15 +7204,27 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
     renderReferences();
   };
   workspace.onchange = () => {
+    if (workspace.value === selected) return;
+    if (editing || duplicateFrom || busy) {
+      workspace.value = selected;
+      formStatus.textContent = busy
+        ? '正在保存，请等待读回后再切换工作区。'
+        : '当前正在修订或复制方案。请先保存或明确取消；未切换工作区，输入仍在。';
+      return;
+    }
     selected = workspace.value;
+    const revision = ++workspaceRevision;
+    ++detailRevision;
+    detailHost.replaceChildren();
     workspaceNameRow.classList.toggle('as-hidden', selected !== '');
     references = [];
     void (async () => {
       try {
-        await refreshReferenceSources();
-        await refreshPlans();
+        await Promise.all([refreshReferenceSources(), refreshPlans()]);
       } catch (error) {
-        showFieldRefusal(workspace, `工作区读数失败：${assistanceRefusal(error)}`);
+        if (revision === workspaceRevision) {
+          showFieldRefusal(workspace, `工作区读数失败：${assistanceRefusal(error)}`);
+        }
       }
     })();
   };
@@ -7101,8 +7285,10 @@ export async function renderDesignAssistant(target: HTMLElement): Promise<void> 
     el('div', { class: 'page-head as-head' },
       el('div', {},
         el('h2', {}, '设计辅助'),
-        el('p', {}, '写下一个目标，保存为一条可读的方案：先有需求、参考附件与输出类型，'
-          + '工具与模型稍后再选。页面不做聊天气泡流、节点画布或多 Agent 控制台。'))),
+        el('p', {}, '先整理灵感与已有方案，再决定是否进入专业软件制作。')),
+      el('div', { class: 'page-actions' },
+        el('a', { class: 'ghost-btn', href: '#/knowledge' }, '找参考与提示词'),
+        el('a', { class: 'ghost-btn', href: '#/target-profiles' }, '选择制作目标'))),
     el('div', { class: 'split as-split' }, form, listPanel),
     detailHost,
     meta);
@@ -7330,6 +7516,7 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
   let answer: TargetProfileValidateView | null = null;
   let stale = false;
   let busy = false;
+  let detailRevision = 0;
   const askedInputs = new Map<string, HTMLInputElement>();
 
   // ---- 第一步：软件 / Agent --------------------------------------------------
@@ -7684,9 +7871,17 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
     verdictHost.replaceChildren();
   }
 
+  function openVerifySettings(): void {
+    const settings = dimensionHost.closest<HTMLDetailsElement>('#tp-more-settings');
+    if (!settings) return;
+    settings.open = true;
+    dimensionHost.querySelector<HTMLInputElement>('input[type=checkbox]')?.focus();
+  }
+
   async function runValidate(): Promise<void> {
     const subject = resolved;
     if (!subject) return;
+    const revision = detailRevision;
     busy = true;
     validate.disabled = true;
     verifyError.textContent = '';
@@ -7700,18 +7895,24 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
     if (!Object.keys(dimensions).length) {
       // 一个维度都没勾就不发请求：空 dimensions 服务回空 verdicts，那会被读成"校验通过"。
       verifyError.textContent = '先在「更多设置」里勾出要问的维度，再校验。';
+      openVerifySettings();
       busy = false;
       renderVerify();
       return;
     }
     try {
-      answer = await api<TargetProfileValidateView>(
+      const returned = await api<TargetProfileValidateView>(
         `/target-profiles/${subject.profile_id}/validate`, { dimensions });
-      stale = false;
+      if (resolved?.profile_id === subject.profile_id && revision === detailRevision) {
+        answer = returned;
+        stale = false;
+      }
     } catch (error) {
-      answer = null;
-      stale = true;
-      verifyError.textContent = `校验没有回来：${errMsg(error)}`;
+      if (revision === detailRevision) {
+        answer = null;
+        stale = true;
+        verifyError.textContent = `校验没有回来：${errMsg(error)}`;
+      }
     } finally {
       busy = false;
     }
@@ -7721,7 +7922,7 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
 
   // ---- 更多设置：13 个能力字段 + 校验维度 + 草稿目标写 ------------------------
   async function loadDetail(profile: TargetProfileDocument | null): Promise<void> {
-    askedInputs.clear();
+    const revision = ++detailRevision;
     if (!profile) {
       fieldHost.replaceChildren(el('p', { class: 'tp-line' },
         '还没唯一到一个目标：单份档案的完整字段读回要先有一个 profile_id。'));
@@ -7734,10 +7935,12 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
       // 不是可能被分页窗口截断的那份副本。
       document = await api<TargetProfileDocument>(`/target-profiles/${profile.profile_id}`);
     } catch (error) {
+      if (revision !== detailRevision) return;
       fieldHost.replaceChildren(el('p', { class: 'error' },
         `单份档案读回失败：${errMsg(error)}`));
       return;
     }
+    if (revision !== detailRevision) return;
     const reasons = Object.entries(document.axis_reasons);
     const keys = axes.capability_fields.length
       ? axes.capability_fields.map((option) => option.key)
@@ -7901,58 +8104,52 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
         el('h2', {}, '目标组合选择面板'),
         el('p', {}, '先选软件与 Agent，再只看这个入口真的被记过的模型、接入方式与任务模式。'
           + '官方写了什么、本项目测过什么，是两栏，不是一个分数。'))),
-    el('div', { class: 'split kb-split' },
-      el('section', { class: 'panel' },
-        el('h3', {}, '第一步：软件 / Agent'),
-        el('p', { class: 'view-hint' },
-          '顺序来自屏幕三那句「用户先选软件/Agent，再看到该入口可用的模型/模式」。'
-          + '「暂不指定」与「仅规划」是这一屏上的两个显式状态，不是一次可运行的选择。'),
-        el('div', { class: 'tp-row' },
-          el('label', { class: 'field-row' },
-            el('span', {}, axisLabel.get('software') ?? '软件'), software),
-          el('label', { class: 'field-row' },
-            el('span', {}, axisLabel.get('agent') ?? 'Agent'), agent)),
-        el('h3', {}, '第二步：这个入口可用的接入方式 / 模型 / 任务模式'),
-        el('div', { class: 'tp-row' },
-          el('label', { class: 'field-row' },
-            el('span', {}, axisLabel.get('entry') ?? '入口'), entry),
-          el('label', { class: 'field-row' },
-            el('span', {}, axisLabel.get('model') ?? '模型'), model),
-          el('label', { class: 'field-row' },
-            el('span', {}, axisLabel.get('task_mode') ?? '任务模式'), taskMode)),
-        el('label', { class: 'tp-plan' }, planOnlyBox,
-          el('span', {}, '仅规划：这个组合只作为规划材料保留，不标为可执行')),
-        combination,
-        limits,
-        // 08:9（屏幕一）那句「方案助手模型是另一种配置，不混进同一菜单」在这一屏照样成立：
-        // 这里选的是外部制作目标（软件 × 模型 × 接入方式 × 任务模式），助手模型在 #/models 与
-        // #/assistant 那一屏配置，两个菜单不合并成一个。
-        el('p', { class: 'view-hint' },
-          '这里的模型是"外部制作目标"，不是方案助手模型：助手模型在「模型选择」那一屏配置，'
-          + '两个菜单不合并（这条规则出自 08 line 9，不是屏幕三那一句）。')),
-      el('section', { class: 'panel' },
-        el('h3', {}, '创意方向与品牌约束（切换目标后仍在原位）'),
-        el('p', { class: 'view-hint' },
-          '06:20 验收 B2「切换目标模型，原创意和品牌约束保留，参数及参考角色重新校验」；'
-          + '02:68 也说更换模型时保留故事、品牌、镜头目的与素材角色，不把旧参数原样搬到新模型。'
-          + '这两栏是本屏的规划文本，不写进服务，也不冒充一条已保存的方案。'),
-        el('label', { class: 'field-row' }, el('span', {}, '创意方向'), creative),
-        el('label', { class: 'field-row' }, el('span', {}, '品牌约束'), brand),
-        el('h3', {}, '参数与参考角色的重新校验'),
-        verifyState,
-        verdictHost,
-        el('div', { class: 'as-actions' }, validate),
-        verifyError)),
-    el('div', { class: 'two-col kb-split' }, officialPanel, untestedPanel),
+    el('section', { class: 'panel tp-intent' },
+      el('h3', {}, '先记录创意方向'),
+      el('p', { class: 'view-hint' },
+        '不必先选软件。创意与品牌约束保留在本页，尚未保存到服务。'),
+      el('label', { class: 'field-row' }, el('span', {}, '创意方向'), creative),
+      el('details', { class: 'advanced' }, el('summary', {}, '品牌约束（可选）'),
+        el('div', { class: 'advanced-body' },
+          el('label', { class: 'field-row' }, el('span', {}, '品牌约束'), brand),
+          el('p', { class: 'view-hint' },
+            '切换目标时保留故事、品牌、镜头目的与素材角色；只重新校验参数与参考角色。')))),
+    el('section', { class: 'panel' },
+      el('h3', {}, '选择制作目标'),
+      el('div', { class: 'tp-row' },
+        el('label', { class: 'field-row' },
+          el('span', {}, axisLabel.get('software') ?? '软件'), software),
+        el('label', { class: 'field-row' },
+          el('span', {}, axisLabel.get('agent') ?? 'Agent'), agent)),
+      el('details', { class: 'advanced' }, el('summary', {}, '接入方式、模型与任务模式'),
+        el('div', { class: 'advanced-body' },
+          el('div', { class: 'tp-row' },
+            el('label', { class: 'field-row' },
+              el('span', {}, axisLabel.get('entry') ?? '入口'), entry),
+            el('label', { class: 'field-row' },
+              el('span', {}, axisLabel.get('model') ?? '模型'), model),
+            el('label', { class: 'field-row' },
+              el('span', {}, axisLabel.get('task_mode') ?? '任务模式'), taskMode)),
+          el('p', { class: 'view-hint' },
+            '外部制作目标与方案助手模型不同；后者在模型选择中配置。'))),
+      el('label', { class: 'tp-plan' }, planOnlyBox,
+        el('span', {}, '仅规划：这个组合只作为规划材料保留，不标为可执行')),
+      combination, limits),
+    el('section', { class: 'panel' },
+      el('h3', {}, '参数与参考角色的重新校验'),
+      verifyState, verdictHost,
+      el('div', { class: 'as-actions' }, validate,
+        el('button', { type: 'button', class: 'ghost-btn', onclick: openVerifySettings }, '查看或填写校验参数')), verifyError),
+    el('p', { class: 'view-hint' }, `官方支持不等于项目实测；本项目全部档案实测字段：${numberOr(measuredFields)}。`),
+    el('details', { class: 'advanced' }, el('summary', {}, '官方支持与本项目未测试 · 查看依据'),
+      el('div', { class: 'advanced-body two-col kb-split' }, officialPanel, untestedPanel)),
     el('section', { class: 'panel' },
       el('h3', {}, '推荐路线（最多两条，并列，不排名）'),
-      routeNote,
-      routeHost),
-    el('details', { class: 'advanced' },
+      routeNote, routeHost),
+    el('details', { class: 'advanced', id: 'tp-more-settings' },
       el('summary', {}, '更多设置（专业参数、校验维度与草稿目标）'),
       el('div', { class: 'advanced-body as-more' },
-        fieldHost,
-        dimensionHost,
+        fieldHost, dimensionHost,
         el('h4', { class: 'tp-name' }, '把当前组合登记为草稿目标'),
         el('p', { class: 'view-hint' },
           '草稿写进服务的 target_profile_draft，支持状态由存储侧固定成 USER_DRAFT：'
@@ -7961,8 +8158,7 @@ export async function renderTargetProfiles(target: HTMLElement): Promise<void> {
           el('label', { class: 'field-row' }, el('span', {}, '记录人'), actor),
           el('label', { class: 'field-row' },
             el('span', {}, '外部作业编号（可留空＝不使用）'), sourceRef)),
-        el('div', { class: 'kb-actions' }, draftSave),
-        draftOut)),
+        el('div', { class: 'kb-actions' }, draftSave), draftOut)),
     meta);
 }
 
@@ -8183,6 +8379,17 @@ function toolDirectoryPanel(hash: string): HTMLElement {
   const groups: readonly ToolRegistryKind[] = focus.length === 1
     ? [focus[0][0] as ToolRegistryKind] : ['connection', 'tool'];
   const body = el('div', { class: 'tool-directory-groups' + (focus.length ? ' tool-directory-exact' : ''), 'aria-live': 'polite' });
+  const toolInspector = el('aside', { class:'studio-tool-inspector', 'aria-label':'工具登记核对' });
+  let selectedTool: { node: HTMLElement; trigger: HTMLButtonElement } | undefined;
+  function clearTool() {
+    selectedTool?.trigger.setAttribute('aria-pressed','false'); selectedTool=undefined;
+    toolInspector.scrollTop = 0;
+    toolInspector.replaceChildren(el('span', { class:'studio-detail-kicker' }, 'TOOL RECORD / 工具检视'),
+      el('h4', {}, '选择登记项'), el('p', {}, '核对当前候选、能力、资格、连接、授权和证据。'),
+      el('ol', {class:'studio-inspection-guide'}, el('li', {}, '能力与操作'), el('li', {}, '资格、依赖与授权'), el('li', {}, '证据及固定读回')),
+      el('p', {class:'view-hint'}, '这里仅核对本机登记，不启动外部工具。'));
+  }
+  clearTool();
   const search = el('input', { type: 'search', class: 'input', maxlength: 160,
     placeholder: '搜索软件、适配器、能力或状态', 'aria-label': '搜索工具目录' });
   const scope = el('select', { class: 'input', 'aria-label': '工具所属领域' },
@@ -8200,6 +8407,7 @@ function toolDirectoryPanel(hash: string): HTMLElement {
       group.count.textContent = `显示 ${shown}/${group.rows.length} 条已读回目录记录`;
       group.empty.hidden = shown !== 0 || group.rows.length === 0;
     }
+    if (selectedTool?.node.hidden) clearTool();
   };
   search.oninput = filter;
   scope.onchange = filter;
@@ -8217,7 +8425,7 @@ function toolDirectoryPanel(hash: string): HTMLElement {
       el('a', { href: '#/knowledge', class: 'ghost-btn' }, '查看本机知识与来源'),
       el('a', { href: '#/knowledge?scope=prompt', class: 'ghost-btn' }, '浏览提示词资产')),
     ...(!focus.length && valid ? [el('div', { class: 'tool-directory-filters' }, search, scope)] : []),
-    body);
+    focus.length ? body : el('div', {class:'studio-tool-workspace'}, body, toolInspector));
   const label = { tool: '本机处理组件', connection: '外部连接' } as const;
   const rowId = (row: ToolRegistryReading, kind: ToolRegistryKind) =>
     kind === 'tool' ? row.tool_id : row.connection_id;
@@ -8255,14 +8463,20 @@ function toolDirectoryPanel(hash: string): HTMLElement {
             ...(typeof row.entry === 'string' && row.entry ? [el('p', {}, '登记入口：' + row.entry)] : []),
             ...(typeof row.note === 'string' && row.note ? [el('p', {}, '登记备注：' + row.note)] : []));
           const title = toolDirectoryTitle(row, kind);
-          const node = el('li', { class: 'list-item tool-directory-row', dataset: { registryId: id } }, el('div', {},
-            el('strong', {}, title),
-            el('small', {}, title === id ? '' : id),
-            el('small', {}, `${row.bound_capability} · ${row.operation}`),
-            el('small', {}, `资格 ${row.qualification} · 连接 ${row.state} · 授权 ${row.authorization} · 依赖 ${row.dependency}`),
-            evidence), ...(exact ? [] : [el('a', { class: 'ghost-btn',
-              href: '#/tools?' + new URLSearchParams({ [kind]: id }),
-              'aria-label': `查看固定读回 · ${id}` }, '固定读回')]));
+          const fixedHref = '#/tools?' + new URLSearchParams({ [kind]: id });
+          const facts = () => el('dl', {class:'studio-tool-facts'}, ...[['能力',row.bound_capability],['操作',row.operation],['资格',row.qualification],['连接',row.state],['授权',row.authorization],['依赖',row.dependency],['候选',row.candidate_version]].map(([key,value]) => el('div', {}, el('dt', {}, key), el('dd', {}, value))));
+          const node = el('li', { class: 'list-item tool-directory-row', dataset: { registryId: id } });
+          const trigger = el('button', {type:'button',class:'tool-directory-trigger', 'aria-pressed':'false', onclick: () => {
+            if (selectedTool?.node === node) return;
+            selectedTool?.trigger.setAttribute('aria-pressed','false');
+            selectedTool={node,trigger}; trigger.setAttribute('aria-pressed','true');
+            toolInspector.scrollTop = 0;
+            evidence.open=true;
+            toolInspector.replaceChildren(el('span', {class:'studio-detail-kicker'}, 'TOOL RECORD / 固定登记'), el('h4', {}, title), el('p', {class:'view-hint'}, id),
+              facts(), evidence, el('div', {class:'actions'}, el('a', {class:'ghost-btn',href:fixedHref,'aria-label':`查看固定读回 · ${id}`}, '打开固定读回')));
+          }}, el('strong', {}, title), el('small', {}, `${row.bound_capability} · ${row.operation}`), el('small', {class:'studio-tool-status'}, row.state));
+          node.append(...(exact ? [el('div', {}, el('strong', {}, title), el('small', {}, id), facts(), evidence)] : [trigger,
+            el('a', {class:'ghost-btn tool-fixed-link',href:fixedHref,'aria-label':`查看固定读回 · ${id}`}, '固定读回')]));
           return { row, node };
         });
       const count = el('small', { class: 'tool-directory-count', role: 'status' });
@@ -8280,6 +8494,7 @@ function toolDirectoryPanel(hash: string): HTMLElement {
   async function refresh() {
     reload.disabled = true;
     loaded.clear();
+    clearTool();
     const holders = groups.map(kind => el('section', { class: 'tool-directory-group', dataset: { registryKind: kind } }));
     body.replaceChildren(...holders);
     try { await Promise.all(groups.map((kind, i) => renderGroup(kind, holders[i]))); }
@@ -10432,7 +10647,7 @@ export function resolveAppView(hash: string): AppView {
   if (capabilityDetailId(hash)) return 'capability-detail';
   if (domainDetailId(hash)) return 'domain-detail';
   const path = hashPath(hash);
-  if (path === '#/compatibility') return 'workbench';
+  if (path === '#/compatibility' || path === '#/workbench') return 'workbench';
   if (path === '#/result-canvas') return 'result-canvas';
   return ROUTE_VIEWS.find(route => route.hash === path)?.view ?? 'unknown-route';
 }
@@ -10745,6 +10960,10 @@ export function mountAppShell(): void {
   // and the B10 topbar handlers exist before the first route renders into them.
   mountB10Overlays();
   window.addEventListener('hashchange', show);
+  // Palette changes only change chrome ownership; keep the existing route and in-flight reads.
+  if (b10 && typeof MutationObserver !== 'undefined')
+    new MutationObserver(() => b10.sync(current())).observe(document.documentElement,
+      { attributes: true, attributeFilter: ['data-palette'] });
   show();
 }
 
@@ -10866,12 +11085,13 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // 这一侧不再需要它，条目可见性完全由 applyGroupFold 的 is-folded 决定。
   applyGroupFold();
 
+  const compatEntry = el('a', { class: 'ghost-btn v3-compat-entry', href: '#/compatibility' }, '项目与参考工作台');
   const sidebar = el('aside', { class: 'sidebar', id: 'app-sidebar' },
     el('div', { class: 'brand' },
       el('div', { class: 'brand-mark fusion-mark', 'aria-hidden': 'true' }, 'AW'),
       el('div', {},
         el('h1', {}, el('span', { class: 'legacy-brand-title' }, 'AIWORKLAB'), el('span', { class: 'v3-index-brand-title' }, 'AIWORK')), el('small', {}, '个人工作台'))),
-    navList,
+    navList, compatEntry,
     // No identity route exists (/api/health returns status/version/scope only),
     // so the footer cannot name a logged-in workspace owner. 'Alex / Personal
     // Workspace' was leftover B10 mock-up content presented as fact.
@@ -10948,12 +11168,52 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     ],
     common: [['settings', '⚙', '设置', '#/settings']],
   };
-  const v3Rail = Object.entries(v3RailLinks).flatMap(([area, links]) => links.map(([view, icon, label, href]) =>
+  // Original, consistent outline glyphs. Labels and route semantics remain authoritative.
+  const railGlyphs: Record<string, string[]> = {
+    dashboard: ['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
+    projects: ['M3 7V5h7l2 2h9v13H3z','M3 10h18'],
+    intake: ['M12 2.8 14.3 9.7 21.2 12l-6.9 2.3L12 21.2l-2.3-6.9L2.8 12l6.9-2.3z'],
+    handoffs: ['M3 8h15m-4-4 4 4-4 4M21 16H6m4-4-4 4 4 4'],
+    'result-canvas': ['M3 5h18v14H3z','M6 15l4-4 3 3 2-2 3 3','M8 8h.1'],
+    records: ['M3 12a9 9 0 1 0 2.5-6.2L3 8','M3 3v5h5M12 7v5l3 2'],
+    'current-work': ['M8 5h13M8 12h13M8 19h13','M3 5h.1M3 12h.1M3 19h.1'],
+    executions: ['M3 12h3l3-6 4 12 3-6h5'],
+    evidence: ['M6 3h9l4 4v14H6zM15 3v5h4M9 14l2 2 4-4'],
+    'automation-connectors': ['M10 14l4-4','M8 16l-2 2a3.5 3.5 0 0 1-5-5l5-5a3.5 3.5 0 0 1 5 0M16 8l2-2a3.5 3.5 0 0 1 5 5l-5 5a3.5 3.5 0 0 1-5 0'],
+    knowledge: ['M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3z','M12 7v14'],
+    'prompt-intelligence': ['M4 5h16v12H9l-5 4z','M8 9l-2 2 2 2m8-4 2 2-2 2m-4-4-2 4'],
+    'brand-systems': ['M12 3 21 8l-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5'],
+    'creative-tools': ['M4 20l8-8m1-8a5 5 0 0 0-4 6l5 5a5 5 0 0 0 6-4l-4 1-4-4z'],
+    capabilities: ['M12 3 21 8v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8'],
+    settings: ['M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1','M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'],
+    menu: ['M4 6h16M4 12h16M4 18h16'],
+  };
+  const railGlyph = (view: string): SVGSVGElement => {
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [key,value] of Object.entries({ viewBox:'0 0 24 24', class:'v3-rail-glyph', 'aria-hidden':'true',
+      focusable:'false', fill:'none', stroke:'currentColor', 'stroke-width':'1.65', 'stroke-linecap':'round', 'stroke-linejoin':'round' })) icon.setAttribute(key,value);
+    for (const d of railGlyphs[view] ?? railGlyphs.menu!) {
+      const shape = document.createElementNS('http://www.w3.org/2000/svg','path');
+      shape.setAttribute('d',d);icon.append(shape);
+    }
+    return icon;
+  };
+  // Project-owned AIWORK mark, from docs/aiwork-v3-desktop-reference/assets/mark.svg.
+  // Exact contour retained; currentColor follows the user-controlled appearance palette.
+  const brandMark = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  brandMark.setAttribute('viewBox','0 0 40 34');brandMark.setAttribute('class','v3-brand-mark');
+  brandMark.setAttribute('aria-hidden','true');brandMark.setAttribute('focusable','false');
+  const brandPath = document.createElementNS('http://www.w3.org/2000/svg','path');
+  brandPath.setAttribute('fill','currentColor');brandPath.setAttribute('d','M0 31 13 3h8L8 31zm12 0L25 3h8L20 31zm12 0 8-17 8 17z');
+  brandMark.append(brandPath);
+  // Use the same already-mounted outline glyph system in both navigation levels.
+  ['brand-systems','automation-connectors','knowledge'].forEach((icon,i) => v3Tabs[i]!.prepend(railGlyph(icon)));
+  const v3Rail = Object.entries(v3RailLinks).flatMap(([area, links]) => links.map(([view, , label, href]) =>
     el('a', { href, dataset: { v3Route: view, v3RailArea: area } },
-      el('span', { 'aria-hidden': 'true' }, icon!), el('strong', {}, label!))));
+      railGlyph(view!), el('strong', {}, label!))));
   const v3Menu = el('button', { type: 'button', class: 'v3-index-trigger',
     'aria-expanded': 'false', 'aria-controls': 'app-sidebar' },
-    el('span', { 'aria-hidden': 'true' }, '☰'), el('strong', {}, '全功能'));
+    railGlyph('menu'), el('strong', {}, '全功能'));
   function closeV3Index(restoreFocus = false): void {
     sidebar.classList.remove('v3-index-open');
     v3Menu.setAttribute('aria-expanded', 'false');
@@ -10970,11 +11230,11 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   });
   sidebar.addEventListener('click', (event: Event) => {
     if (sidebar.classList.contains('v3-index-open') &&
-        (event.target as HTMLElement).closest('button[data-route]')) closeV3Index(true);
+        (event.target as HTMLElement).closest('button[data-route],a.v3-compat-entry')) closeV3Index(true);
   });
   const v3Toolbar = el('div', { class: 'v3-toolbar' },
     el('a', { class: 'v3-brand', href: '#/dashboard', 'aria-label': 'AIWORK 工作台' },
-      el('span', { 'aria-hidden': 'true' }, '///'), 'AIWORK'),
+      brandMark, el('span', { class:'v3-brand-word' }, 'AIWORK')),
     el('a', { class: 'v3-project', href: '#/projects' }, '项目'),
     el('nav', { class: 'v3-primary-nav', 'aria-label': '工作区一级导航' }, ...v3Tabs));
   const topbar = el('header', { class: 'topbar' },
@@ -11008,6 +11268,10 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     '未连接本机服务，当前显示的是空占位，不是真实数据。');
   const v3Breadcrumb = el('nav', { class: 'v3-route-context', 'aria-label': '当前功能位置' });
   v3Breadcrumb.hidden = true;
+  const compatibilityTitle = el('div', { class: 'page-head v3-compat-heading' },
+    el('div', {}, el('h2', {}, '项目与参考工作台'), el('p', {}, '参考原件、持久化方案与历史专用操作。')));
+  const compatibilityBody = el('div', { class: 'v3-compat-body' });
+  const compatibilityHost = el('section', { class: 'route-view v3-compat-host', hidden: '' }, compatibilityTitle, compatibilityBody);
   const app = el('div', { class: 'app', id: 'b10-app' },
     el('div', { class: 'ambient' }),
     el('div', { class: 'grid-bg' }),
@@ -11015,7 +11279,7 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     sidebar,
     el('main', { class: 'main' },
       topbar,
-      el('section', { class: 'content', id: 'content', tabindex: '-1' }, offlineNotice, v3Breadcrumb, routeView)));
+      el('section', { class: 'content', id: 'content', tabindex: '-1' }, offlineNotice, v3Breadcrumb, routeView, compatibilityHost)));
   document.body.append(app);
 
   // The sidebar nav is `overflow:auto`, and the destinations in ROUTE_VIEWS need far more
@@ -11040,12 +11304,46 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
   // Legacy chrome that owns the default (empty-hash) workbench view.
   const legacyNav = document.querySelector<HTMLElement>('.app-nav');
   const legacyChrome = Array.from(document.querySelectorAll<HTMLElement>('body > header, body > main, body > footer'));
-
+  const legacyMain = document.querySelector<HTMLElement>('body > main');
+  const legacyNodes = legacyMain ? Array.from(legacyMain.childNodes) : [];
+  const badge = byId<HTMLElement>('connection');
+  const badgeParent = badge.parentNode;
+  // Native disclosure wraps original nodes only on the unified V3 reference page.
+  const legacyGroups = [
+    { node: document.getElementById('create-form'), title: '新建项目' },
+    { node: document.getElementById('import-form'), title: '导入参考原件' },
+    { node: document.getElementById('tasks')?.closest('section'), title: '任务与事件 · 历史记录' },
+    { node: document.getElementById('native-assets')?.closest('section'), title: '已登记 AI / PSD · 原件版本' },
+    { node: document.getElementById('design-brief-form')?.closest('section'), title: '设计简报、方向与设计系统 · 详细编辑' },
+  ].filter((group): group is { node: HTMLElement; title: string } => group.node instanceof HTMLElement)
+    .map(group => ({ ...group, disclosure: el('details', { class: 'v3-compat-disclosure' }, el('summary', {}, group.title)) }));
+  function groupLegacyControls(show: boolean): void {
+    for (const { node, disclosure } of legacyGroups) {
+      if (show && node.parentElement !== disclosure) { node.before(disclosure); disclosure.append(node); }
+      else if (!show && node.parentElement === disclosure) disclosure.replaceWith(node);
+    }
+  }
+  let embedded = false;
   const sync = (view: string): void => {
     const routed = view !== 'workbench';
+    const useEmbedded = !routed && !!legacyMain && document.documentElement.getAttribute('data-palette') === 'aiwork-v3';
+    if (useEmbedded !== embedded) {
+      // Move the genuine controls and status node, preserving values and handlers.
+      const active = document.activeElement as HTMLElement | null;
+      if (useEmbedded) { compatibilityBody.append(...legacyNodes); compatibilityTitle.append(badge); groupLegacyControls(true); }
+      else { groupLegacyControls(false); legacyMain?.append(...legacyNodes); badgeParent?.appendChild(badge); }
+      embedded = useEmbedded;
+      // On a palette change, retain focus if it was on a moved control.
+      if (active && legacyNodes.some(node => node instanceof HTMLElement && node.contains(active)))
+        requestAnimationFrame(() => { if (active.isConnected && !active.closest('[hidden]')) active.focus({ preventScroll: true }); });
+    }
+    compatibilityHost.hidden = !embedded;
+    routeView.hidden = embedded;
+    compatEntry.hidden = document.documentElement.getAttribute('data-palette') !== 'aiwork-v3';
+    if (embedded) compatEntry.setAttribute('aria-current','page'); else compatEntry.removeAttribute('aria-current');
     // `hidden` on .app needs an explicit rule (an author `display:grid` beats
     // the UA [hidden] rule) — see `.app[hidden]` in style.css.
-    app.hidden = !routed;
+    app.hidden = !routed && !embedded;
     app.dataset.v3View = view;
     const selectedArea = v3Area(view);
     app.dataset.v3Area = selectedArea;
@@ -11055,9 +11353,9 @@ function mountB10Shell(routeView: HTMLElement, syncLegacyNavCue: () => void): B1
     }
     syncV3RouteLocation(view, selectedArea, v3Rail, v3Breadcrumb);
     offlineNotice.hidden = Boolean(token) || !devMode();
-    if (legacyNav) legacyNav.toggleAttribute('hidden', routed);
-    for (const node of legacyChrome) node.toggleAttribute('hidden', routed);
-    if (!routed) syncLegacyNavCue();
+    if (legacyNav) legacyNav.toggleAttribute('hidden', routed || embedded);
+    for (const node of legacyChrome) node.toggleAttribute('hidden', routed || embedded);
+    if (!routed && !embedded) syncLegacyNavCue();
     // The topbar identity block used to read a static "无身份路由 · 未读回" on every
     // route. The connection state is real and already known here, so show it.
     byId<HTMLElement>('personal-connection').textContent =
@@ -13873,6 +14171,13 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
   const submit = el('button', { type: 'button', class: 'primary-btn',
     id: 'prompt-review-submit', disabled: '' }, '记录人工签署');
 
+  const resultButtons = rows.map(row => el('button', {
+    type: 'button', class: 'prompt-result-row', 'aria-pressed': 'false', disabled: verified(row) ? null : '',
+    onclick: () => { if (!reviewing && verified(row)) { target.value = row.result_id; updatePreview(); } }
+  }, el('strong', {}, 'v' + (row.revision ?? '?') + ' · ' + (row.kind === 'COMPOSITION' ? '装配' : row.kind === 'REVERSAL' ? '反推' : '类型未核对')),
+    ...(verified(row) && 'target' in row.document ? [el('span', { class: 'prompt-result-target' }, row.document.target)] : []),
+    el('small', {}, promptReviewStateLabel(row) + ' · ' + (row.result_id ?? '未登记').slice(-8))));
+  const resultList = el('nav', { class: 'prompt-version-list', 'aria-label': '已存固定版本' }, ...resultButtons);
   const preview = el('section', { class: 'panel', id: 'prompt-fixed-preview' },
     el('p', { class: 'view-hint' }, '请先选择并审阅固定结果；不会使用其他版本代替。'));
   function selected(): PromptResultRow | undefined {
@@ -13882,6 +14187,7 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
   let reviewing = false;
   const updatePreview = () => {
     const row = selected();
+    resultButtons.forEach((button,index) => button.setAttribute('aria-pressed', String(rows[index] === row && verified(row))));
     submit.disabled = reviewing || !verified(row);
     if (!verified(row)) {
       preview.replaceChildren(el('p', { class: 'view-hint' }, '未读回可核验固定正文，不可签署或复制。'));
@@ -13909,8 +14215,26 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
   // Preview only; never sign or send automatically. Preserve exact selection on readback.
   const initial = previousId === undefined ? (verifiedRows.length === 1 ? verifiedRows[0].result_id : '')
     : verifiedRows.some(row => row.result_id === previousId) ? previousId : '';
-  target.onchange = updatePreview;
-  if (initial) { target.value = initial; updatePreview(); }
+  // Reveal precisely the selected fixed result within its own scroll container.
+  // Do not scroll the route or transfer focus away from the explicit selector.
+  function revealSelectedVersion(): void {
+    const row = selected();
+    if (!verified(row)) return;
+    const button = resultButtons[rows.indexOf(row)];
+    if (!button || typeof button.getBoundingClientRect !== 'function' || typeof resultList.getBoundingClientRect !== 'function') return;
+    const bounds = resultList.getBoundingClientRect();
+    const item = button.getBoundingClientRect();
+    if (bounds.bottom <= bounds.top || item.bottom <= item.top) return;
+    if (item.top < bounds.top) resultList.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) resultList.scrollTop += item.bottom - bounds.bottom;
+  }
+  target.onchange = () => { if (!reviewing) { updatePreview(); revealSelectedVersion(); } };
+  if (initial) {
+    target.value = initial; updatePreview();
+    if (previousId !== undefined && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
+      if (resultList.isConnected && target.value === initial) revealSelectedVersion();
+    });
+  }
   const reviewHistory = Array.isArray(data.reviews) ? data.reviews : null;
   const history = el('details', { class: 'advanced', id: 'prompt-review-history' },
     el('summary', {}, '历史签署记录（不等同当前正文）'),
@@ -13966,10 +14290,12 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
     el('p', { class: 'view-hint' },
       `${flags.countUnread ? '结果数未读回' : `读回 ${data.result_count ?? 0} 条结果`}，`
       + `${flags.acceptedUnread ? '接受数未读回' : `其中 ${data.accepted_count ?? 0} 条有人工接受`}`
-      + (data.unreadable_count ? `；另有 ${data.unreadable_count} 行的文档读不出来` : '')
-      + '。每条结果的身份就是文档自带的 ID：同样的存过记录与同样的目标重新装配，得到的是同一条，'
-        + '而不是第二份。'),
-    el('label', { class: 'prompt-version-select' }, '固定版本', target), preview, history,
+      + (data.unreadable_count ? `；另有 ${data.unreadable_count} 行的文档读不出来` : '') + '。'),
+    el('div', { class: 'prompt-result-workspace' },
+      el('aside', { class: 'prompt-result-sidebar' }, el('h4', {}, '固定结果'),
+        ...(resultButtons.length ? [resultList] : []),
+        el('details', { class: 'prompt-version-fallback' }, el('summary', {}, '按编号选择'), el('label', { class: 'prompt-version-select' }, '固定版本', target))),
+      preview), history,
     offline
       ? stateBlock({ kind: 'error', title: '没有读到服务端的结果清单', weight: 'bad',
         producer: 'GET /api/projects/{id}/prompt-results 没有返回可读回复。',
@@ -13998,7 +14324,10 @@ function promptResultsBody(projectId: string, data: PromptResultsResponse,
         ? 'results 字段未读回：这一屏不知道库里有没有结果，界面不替服务端填一个空清单。'
         : data.unreadable_count ? '已存结果无法核验：旧签署保留，但不可用旧版正文代替。'
           : '表里没有行：不是"没有可签的"，而是这台服务还没为该项目产出过提示词。')]),
-    ...(data.does_not_say ?? []).map((line) => el('p', { class: 'uif-spec-note' }, line)),
+    el('details', { class: 'advanced prompt-boundary-notes' },
+      el('summary', {}, '结果口径与安全边界'),
+      el('p', { class: 'uif-spec-note' }, '每条结果的身份就是文档自带的 ID：同样的存过记录与同样的目标重新装配，得到的是同一条，而不是第二份。'),
+      ...(data.does_not_say ?? []).map((line) => el('p', { class: 'uif-spec-note' }, line))),
     el('details', { class: 'advanced', id: 'prompt-human-signature' },
       el('summary', {}, '记录人工签署'),
       el('div', { class: 'uif-spec-block' },
@@ -14369,10 +14698,13 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
     'aria-label': '按读回的族过滤候选' },
     el('option', { value: '' }, families.length ? '全部族' : '族未读回'),
     ...families.map((family) => el('option', { value: family }, family)));
-  const modelTable = el('div', { class: 'table-wrap', tabindex: '0', role: 'region',
+  const search = el('input', { class: 'input', id: 'model-search', type: 'search',
+    placeholder: '模型、族、来源或许可', 'aria-label': '搜索模型候选' });
+  const matches = el('span', { class: 'view-hint', role: 'status' });
+  const modelTable = el('div', { class: 'table-wrap model-directory-table', tabindex: '0', role: 'region',
     'aria-label': '模型候选读回表（可横向滚动）' });
   const MODEL_COLUMNS = ['候选', '族', '来源位置', 'radar 状态', '机器状态',
-    '许可 · 商用位', '默认启用', '权重摘要数', '阻塞原因'] as const;
+    '详情与限制'] as const;
 
   // 三个状态词各说一件事：0 条摘要可能是"登记了空列表"，也可能是"这一格没人说过"。
   const WEIGHTS_STATE_LABELS: Record<string, string> = {
@@ -14384,13 +14716,18 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
 
   const paint = (): void => {
     const keep = familyFilter.value;
-    const rows = catalog.models.filter((row) => !keep || (row.family ?? '') === keep);
+    const term = search.value.trim().toLocaleLowerCase();
+    const rows = catalog.models.filter((row) => (!keep || (row.family ?? '') === keep)
+      && (!term || [row.model_id, row.family, row.placement, row.radar_state, row.machine_state,
+        row.license_id, row.blocking_reason].some((value) => String(value ?? '').toLocaleLowerCase().includes(term))));
+    matches.textContent = modelsUnread ? '未读回' : `显示 ${rows.length} / ${catalog.models.length} 项`;
     if (!rows.length) {
       // 空表也要说清是哪一种空：读不到、和读到"这份登记确实没有行"，是两句不同的话。
       modelTable.replaceChildren(el('table', { class: 'table' },
         el('tbody', {}, el('tr', {}, emptyTd(catalog,
-          modelsUnread ? '未读回' : '本目录无模型候选行',
+          modelsUnread ? '未读回' : catalog.models.length ? '没有符合检索条件的候选' : '本目录无模型候选行',
           modelsUnread ? 'GET /api/models 没有把 models 带回来，本页不补任何名字。'
+            : catalog.models.length ? '清除检索词或选择其他族。'
             : '这份读回里一行都没有；服务端在目录为空时本身会拒绝并命名原因，所以这一行值得核对生成处。',
           MODEL_COLUMNS.length)))));
       return;
@@ -14405,13 +14742,17 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
           el('td', {}, row.placement ? en(row.placement) : '未记录'),
           el('td', {}, en(row.radar_state ?? '未记录')),
           el('td', {}, row.machine_state ? en(row.machine_state) : '未记录'),
-          el('td', {}, row.license_id ?? '未记录许可'),
-          el('td', {}, String(row.default_enabled)),
-          el('td', {}, `${String(row.weights_recorded)} · `
-            + `${row.weights_state ? (WEIGHTS_STATE_LABELS[row.weights_state] ?? '未识别状态') : '未记录'}`),
-          el('td', {}, row.blocking_reason ?? '（无记录）'))))));
+          el('td', {}, el('details', { class: 'model-row-detail' },
+            el('summary', {}, row.blocking_reason ? '查看限制与许可' : '查看详情'),
+            el('div', { class: 'model-row-facts' },
+              el('p', {}, `许可 · 商用位：${row.license_id ?? '未记录许可'}`),
+              el('p', {}, `默认启用：${String(row.default_enabled)}`),
+              el('p', {}, `权重摘要：${String(row.weights_recorded)} · `
+                + `${row.weights_state ? (WEIGHTS_STATE_LABELS[row.weights_state] ?? '未识别状态') : '未记录'}`),
+              el('p', {}, `阻塞原因：${row.blocking_reason ?? '（无记录）'}`)))))))));
   };
   familyFilter.onchange = paint;
+  search.oninput = paint;
   paint();
 
   const endpointColumns = ['提供方', '端点引用', '能力（读回）', 'local_first',
@@ -14452,8 +14793,11 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
   const selectionHost = el('div', { class: 'panel' },
     el('h3', {}, '本项目的选择（读回 + 记录）'),
     el('p', { class: 'view-hint' }, '先选一个项目：选择是记在项目上的，不是一个全局开关。'));
+  let selectionRevision = 0;
   const loadSelection = async (): Promise<void> => {
-    if (!projectSelect.value) {
+    const revision = ++selectionRevision;
+    const projectId = projectSelect.value;
+    if (!projectId) {
       selectionHost.replaceChildren(
         el('h3', {}, '本项目的选择（读回 + 记录）'),
         el('p', { class: 'view-hint' },
@@ -14461,10 +14805,15 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
             : '尚无项目可读回：没有项目就没有可记录选择的作用域。'));
       return;
     }
+    const loading = el('p', { class: 'view-loading' }, '正在读回当前选择…');
     selectionHost.replaceChildren(
       el('h3', {}, '本项目的选择（读回 + 记录）'),
-      el('p', { class: 'view-loading' }, '正在读回当前选择…'));
-    selectionHost.append(await modelSelectionPanel(projectSelect.value, catalog.models));
+      loading);
+    const panel = await modelSelectionPanel(projectId, catalog.models);
+    if (revision === selectionRevision && projectSelect.value === projectId) {
+      loading.remove();
+      selectionHost.append(panel);
+    }
   };
   projectSelect.onchange = () => void loadSelection();
   void loadSelection();
@@ -14482,7 +14831,9 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
           + `有权重摘要 ${String(catalog.counts.weights_recorded)} · `
           + `来源位置 ${modelPlacementLine(catalog.counts.placement)}。`
           + '这些数是从登记里数出来的，不是本页判定的：本目录不为任何一行提升资格。'),
-    el('label', { class: 'capability-filter' }, '族（取自读回值）', familyFilter),
+    el('div', { class: 'model-directory-filter' },
+      el('label', { class: 'capability-filter' }, '查找模型', search),
+      el('label', { class: 'capability-filter' }, '族（取自读回值）', familyFilter), matches),
     modelTable);
 
   const joinLine = shapeFieldMissing(catalog, 'join') || offline
@@ -14564,7 +14915,10 @@ export async function renderModelSelection(target: HTMLElement): Promise<void> {
       '本机运行、真实推理、资格判定与许可接受都在别处取证：本页不安装、不取证、不代签许可，'
       + '也不把目录里的行数说成可用模型数。'));
 
-  target.replaceChildren(head, candidatePanel, endpointPanel, choicePanel,
-    selectionPanel, crossPanel,
+  target.replaceChildren(head, candidatePanel, choicePanel,
+    el('details', { class: 'advanced' }, el('summary', {}, '可调用端点 · 独立清单'),
+      el('div', { class: 'advanced-body' }, endpointPanel)),
+    el('details', { class: 'advanced' }, el('summary', {}, '选择规则、许可与环境依据'),
+      el('div', { class: 'advanced-body' }, selectionPanel, crossPanel)),
     ...shapeNoticeRows(catalog, caps, env, projects));
 }

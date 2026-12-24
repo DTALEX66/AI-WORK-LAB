@@ -1,0 +1,73 @@
+{
+  "format": "aiwork-r10-cloud-source-only/v1",
+  "base_r8_sha256": "2e199f4c2c26950c6afead10dc64b75d4e10daa3d9b5ffa6fad93e8d4c991bc8",
+  "base_r9_sha256": "1eb14ddddcceb3b971f8a7d98413d5efd77af1a8ea5fe7cb2e387bc84ea1ca8a",
+  "files": {
+    "apps/workbench/handoffs.ts": {
+      "r8_sha256": "985a64df11b417b5736fd2d524ab665426d5bfe504534014407332d0fc7f62b4",
+      "r9_sha256": "3d1282655a5b4d6d4485e8e7a10c2af4b8c1cc720a88b7a1329077d381261392",
+      "r10_sha256": "8047a6e8a688229fb0b9805168c920d77f63666a25980161890f1a69e73aace4",
+      "bytes": 187732
+    },
+    "apps/workbench/shell.ts": {
+      "r8_sha256": "1ac80fb563b5b43e4db918505be3567d00419204ba00cd2f76e12a3d03de6f60",
+      "r9_sha256": "1356a3b5db65127add729476c507ae44f393de42b891c4f179510ebde437732d",
+      "r10_sha256": "b42a770b5877536329fd789a1b1453dd9abdb7334fe9f80a596dccfc31148045",
+      "bytes": 871443
+    },
+    "apps/workbench/style.css": {
+      "r8_sha256": "8fda6fd994c0f79e53ff3e9fa8198c2fd83ac7d92ff6dfe273126d5202c0752e",
+      "r9_sha256": "cb009c8f18c6efff517ff25101d665320cd5962861c6cbe9c492efc3eecd8dc8",
+      "r10_sha256": "cb009c8f18c6efff517ff25101d665320cd5962861c6cbe9c492efc3eecd8dc8",
+      "bytes": 298094
+    },
+    "apps/workbench/tests/governance-ledger-layout.mjs": {
+      "r8_sha256": "e0eb3cd4a31f6f8ac8840a62515fdf485e2723fba7370b03d9ea82888a08525c",
+      "r9_sha256": "9645bfbab733cb361887b68ce659b132a47b214b68ab8710dddfce3be57993cf",
+      "r10_sha256": "862325958e653cba993b4c388890b5be9fbcd18ce300cc2da74cec68e0238e36",
+      "bytes": 7039
+    },
+    "apps/workbench/tests/knowledge-readback-race.mjs": {
+      "r8_sha256": "ef41fa79f9919fe2213b79d853b8b8fc6579739fceb1ea431466c8d704445bd6",
+      "r9_sha256": "c4b5032bd4c70a3c144374f278cd61488a99e2e31268cd3e0b8643da046cc899",
+      "r10_sha256": "c911b746d2ea29b3721d5e93c87a2452b672f0e0ac1c2e067d02aad029001e97",
+      "bytes": 12840
+    },
+    "apps/workbench/tests/prompt-fixed-readback.cjs": {
+      "r8_sha256": "fa18802513d73a6f5e47af60ad71b983c5a5886b76655df3571588e7ee6d75f2",
+      "r9_sha256": "fa18802513d73a6f5e47af60ad71b983c5a5886b76655df3571588e7ee6d75f2",
+      "r10_sha256": "1b921a73aafeb67290e237c5a2d96ae816be08b4e4d98563c96d6a1255be5f31",
+      "bytes": 6701
+    }
+  },
+  "patches": {
+    "r8-to-r10.patch": {
+      "sha256": "59b9ce042b86f2e47ff02929689f48664a0995f8e3a6087b204aead4d602c2ee",
+      "changed": 6
+    },
+    "r9-to-r10.patch": {
+      "sha256": "f9ef16385e81abe0ffa57a18de83b329a12650172e4861dcef9dc7121c4d4e31",
+      "changed": 5
+    }
+  },
+  "recovery": "Both R8\u2192R10 and R9\u2192R10 isolated check, forward, reverse, forward exact all 14 preserved paths",
+  "status": "R10 source-level negative regression R9 red / R10 green: governance 6/6, knowledge 18/18, fixed prompt incl. geometry, route, preview batch, motion. TS syntax extraction PASS. TypeScript supplemental 5.9.3 semantic check exact original tsconfig/13 required f523 Git-blob matched small source dependencies: R8/R9/R10 each one identical legacy Uint8Array<ArrayBufferLike> vs BufferSource TS2345 error (declared official ~5.6.3); Vite cached 5.4 vs declared 6; browser wrapper exec127 missing native binary. No official TSC/Vite/real browser/native acceptance R10. No package install, full clone or external actual execution.",
+  "logs": {
+    "testing/canvas-preview-batch.mjs.log": "f1f655ca5c1a9d541c3b8fff2b1361704af26f8daa34f2e9a75644ab4ec1a7f0",
+    "testing/chromium-probe.log": "054a7447dbb06ca11a2056ffa2a45d2e2557b2ab435110352cd71d8d427c651f",
+    "testing/governance-ledger-layout.mjs.log": "59df622861976f9745d9b5d2fadc854a3f4fedc4afae2acf861e8b121c233489",
+    "testing/knowledge-readback-race.mjs.log": "cec073cbc793e5c51dabe97c00caac2f08b5731a9ddcea3ad1c203d6cdd0ecd1",
+    "testing/motion-particle-lifecycle.mjs.log": "609680af71effe8459d72bafcf5605e7bd01025d833ccda43a2e17b6d03b3394",
+    "testing/prompt-fixed-readback.cjs.log": "f6feed8a7ee433b317f881b9c9dddc861b395018e9ce72f9ff363a8b1fae36af",
+    "testing/r9-red-governance-ledger-layout.mjs.log": "6bc195022b0bfa9527a626a765bc37bad508d4a0da6eb5a4008c0dfe474530e2",
+    "testing/r9-red-knowledge-readback-race.mjs.log": "ae2e87e59c4a0756bb1a8be68372bebd0ce9ccf1425c0ad804289c0cc7eddc21",
+    "testing/r9-red-prompt-fixed-readback.cjs.log": "4d125b1de04f48bf25db574f43f9b44456db97855384be138aad00c365702f5c",
+    "testing/strict-ts-5.9-r10.log": "b5fde39760b786b89d9c2545459aeb18281e6b9f448913d0ad065feaa187da71",
+    "testing/v3-route-context.mjs.log": "2673681dc5f4de412ab7e3e02bc4d983c6a027777fec6911481c106958b7f1a6",
+    "testing/strict-ts-5.9-r8.log": "71081416f8daad5b03379a52668003b551b47d910b91ec58b63fac6b2fbbebc0",
+    "testing/strict-ts-5.9-r9.log": "6beae1a1e6b389cb9ca851e426b23e24c7cfe6ba158efa8afd22a704ec4854a1",
+    "base/base-recovery-part1.json": "396e4d1a42c55ceea75db3d0c084aebe311239c5a3dffd549a2090edf3ca5668",
+    "base/base-recovery-part2.json": "ec45953801c3456ed1ec3b1d7273099f7e996e8886ff7f839071080bf3f2aa14",
+    "base/base-recovery-part3.json": "45a9c6b65b93b4167848f7377cc09d53de80de2d4effcb00ec1455bb345320a2"
+  }
+}

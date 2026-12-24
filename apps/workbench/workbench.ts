@@ -65,9 +65,8 @@ export const setStatus = (text: string, error = false) => {
   // exists on both paths.
   // Guarded like the rest of the shell: the vm smoke's Mock document has
   // getElementById but no querySelector.
-  const main = typeof document.querySelector === 'function'
-    ? document.querySelector('body > main') as HTMLElement | null : null;
-  if (main && main.hidden) {
+  // The same status may live in the V3 shell or legacy main; use actual visibility.
+  if (typeof el.closest === 'function' && el.closest('[hidden]')) {
     const live = document.querySelector('.sr-status');
     if (live) live.textContent = text;
   }
@@ -605,7 +604,7 @@ function hydrateLegacyProject(retryIfDeferred = false): void {
     if (retryIfDeferred && error instanceof PageReadCancelledError) {
       deferredLegacyProjectRead = true;
       const hash = window.location.hash.split('?')[0];
-      if (hash === '' || hash === '#/compatibility') resumeDeferredLegacyProject();
+      if (hash === '' || hash === '#/compatibility' || hash === '#/workbench') resumeDeferredLegacyProject();
       return;
     }
     setStatus(`已连接，项目读回失败：${errMsg(error)}`, true);

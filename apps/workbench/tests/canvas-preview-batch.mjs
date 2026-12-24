@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {stripTypeScriptTypes} from 'node:module';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../result-canvas.ts',import.meta.url),'utf8');
+const a=src.indexOf('const imageBatchLimit = '),b=src.indexOf('function resultBoard(',a);
+assert.ok(a>=0&&b>a);
+const ctx=vm.createContext({});vm.runInContext(stripTypeScriptTypes(src.slice(a,b)+'\nglobalThis.choose=chooseCanvasImageBatch;'),ctx);
+const row=(id,extra={})=>({id,selected:true,image:true,visible:true,state:'unread',blocked:false,...extra});
+const pick=rows=>JSON.parse(JSON.stringify(ctx.choose(rows)));
+assert.deepEqual(pick([row('a'),row('b',{selected:false}),row('c',{image:false}),row('d',{visible:false}),row('e',{state:'ready',blocked:true}),row('f',{state:'loading',blocked:true})]),{pending:['a'],overLimit:false,available:1,skipped:4});
+assert.equal(pick(Array.from({length:8},(_,i)=>row(String(i)))).pending.length,8);
+assert.deepEqual(pick(Array.from({length:9},(_,i)=>row(String(i)))),{pending:[],overLimit:true,available:9,skipped:0});
+assert.deepEqual(pick([row('retry',{state:'failed'}),row('released',{state:'released'})]).pending,['retry','released']);
+console.log('PASS selected visible images, ready/loading/video exclusion, cap8 atomic refusal, retry/released');
