@@ -30,3 +30,7 @@
 | `closure-20261105` | `74c9e50783a95f28fa46e88181f80f68cf42365b` | `7583042659f7c324fb984df2c641065b7348be49` |
 | `cut-independent-20261102` | `b52764b5cfad1e2d2ced80e01f719f00e4069d75` | `b52764b5cfad1e2d2ced80e01f719f00e4069d75` |
 | `fusion-candidate-20261102` | `c4752cd147350f9befc70c66a2b93e8c13df376e` | `69de0e093b414433268e0313bbe47198b91f9453` |
+
+## 前身与融合项目历史（2026-12-25 复核）
+
+- [2026-07-24～11-03 脱敏工程历史、来源类型与封存范围](../owner-project-archive-summary-20261225.md)，仅历史摘要，不是当前产品资格。
