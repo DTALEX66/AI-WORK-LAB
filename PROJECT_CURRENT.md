@@ -7,6 +7,8 @@
 
 **本轮 R11 源码候选（集成线交接、未发布）**：最新权威、精确源码、历史视觉证据、调研与未完成项见[最终交接](docs/acceptance/20261224/DOT-FINAL-HANDOFF.md)。尚未重建正式 bundle，旧绑定收据只代表旧候选；不能将 R11 源码交接当新构建、Windows 实机或 owner 签字。历史云端融合见[接续记录](docs/CODEX-AUDIT-ENTRY.md#dot-cloud-candidate-20261223)。
 
+**后续实施方法**：[成熟开源方案优先与自研例外](INTEGRATION_POLICY.md#owner-reuse-first-20261225)；本轮只更新权威，现冻结与验收状态不变。
+
 本文件是薄入口：只给结论、关键未完成项与可到达的链接。数字一律指向下方"唯一维护位置"里的
 登记表，不在这里复制维护；本文件的每个数字都由 `scripts/check_project_current.py` 与寄存器
 现值比对，对不上即为红。
@@ -59,7 +61,7 @@ capability_families = 30
 capability_implemented_verified = 18
 capability_partial = 12
 crlf_tracked_files = 94
-lf_tracked_files = 698
+lf_tracked_files = 740
 route_endpoints = 189
 spdx_claimed_files = 268
 spdx_malformed_lines = 0

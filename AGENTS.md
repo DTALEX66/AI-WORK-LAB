@@ -12,7 +12,7 @@ AIWORKLAB / AI-WORK-LAB 是独立的融合项目。开发、运行、索引与�
 ## 1. 必读顺序（按序号读，不要跳）
 
 1. [PROJECT_CURRENT.md](PROJECT_CURRENT.md) — 根入口（顶层权威只有那一份）：现在成立什么、还差什么、下一步。
-2. [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md) — 执行边界与授权沿革（含 §6 的首次上传放行）。
+2. [INTEGRATION_POLICY.md](INTEGRATION_POLICY.md) — 执行边界与授权沿革（含 §6 的首次上传放行）。 实施方法须沿[成熟开源方案优先与自研例外](INTEGRATION_POLICY.md#owner-reuse-first-20261225)：已有成熟合法可用方案优先，剩余缺口才自研；本轮不恢复开发。
 3. [新检出复验](CONTRIBUTING.md#新检出复验) — 当前环境要跑的检查；[历史审计记录](docs/CODEX-AUDIT-ENTRY.md) — 逐轮实测与**收回记录**，旧流程只用于追溯。
 4. [docs/AUDIT-STATE.json](docs/AUDIT-STATE.json) — 已绑定的受测提交和历史审计、上传观察（机器可读）。不是当前分支或当前授权；将受测提交与本次 `git rev-parse HEAD` 对照。
 5. 与任务相关的**现行寄存器**（唯一维护位置见 §3），不要凭记忆报数字。
